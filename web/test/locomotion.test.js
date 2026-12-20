@@ -112,3 +112,27 @@ test('a rotated box still blocks hands', () => {
   assert.ok(hit);
   near(hit.distance, 2 - 0.15 * Math.SQRT2, 0.01);
 });
+
+test('a quick touch while flying keeps most of your speed', () => {
+  const s = defaultSettings(); s.gravity.set(0, 0, 0);
+  const loco = new ArmLocomotion(floorWorld(), s, V(0, -0.9, 0)); // head at 0.7, hands just above the floor
+  const air = (y) => [L(y, 0.2), R(y, 0.2)];
+  loco.step(DT, HEAD, ...air(1.0));
+  loco.velocity.set(0, 0, 5);
+  for (let i = 0; i < 20; i++) loco.step(DT, HEAD, ...air(1.0));
+  near(loco.velocity.z, 5, 0.001);
+  // Brush the floor for two frames, then lift off again.
+  for (let i = 0; i < 2; i++) loco.step(DT, HEAD, ...air(0.88));
+  assert.ok(loco.isGripping, 'the hands should have touched the floor');
+  loco.step(DT, HEAD, ...air(1.0));
+  assert.ok(!loco.isGripping);
+  assert.ok(loco.velocity.z > 3, `kept ${loco.velocity.z.toFixed(2)} m/s of 5`);
+});
+
+test('launches are capped', () => {
+  const loco = standing();
+  for (let i = 1; i <= 4; i++) { const y = REST - 1.2 * i / 4; loco.step(DT, HEAD, L(y, 0.3), R(y, 0.3)); }
+  loco.step(DT, HEAD, UP, UP);
+  assert.ok(loco.velocity.length() <= defaultSettings().maxJumpSpeed + 1e-6);
+  assert.ok(loco.velocity.y > 6, `launch ${loco.velocity.y}`);
+});

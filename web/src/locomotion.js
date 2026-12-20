@@ -2,6 +2,10 @@
 // world, so a hand on a surface sticks there and moving the controller moves your body
 // instead. Push down to rise, drag back to go forward, let go mid-push to launch.
 //
+// Launches use how fast your body moved over the last moment, flying or touching, so you keep
+// your speed through a quick touch and each push adds to the one before: swing after swing,
+// like running on your hands.
+//
 // Each frame you pass the head and controller positions in tracking space (relative to the
 // rig). It works out where the rig should be and where each hand should be drawn.
 // The rig never rotates: you turn by turning around for real.
@@ -12,12 +16,12 @@ export const defaultSettings = () => ({
   handRadius: 0.05,
   maxArmLength: 1.5,
   gravity: new THREE.Vector3(0, -9.81, 0),
-  jumpMultiplier: 1.1,
-  minJumpSpeed: 1.5,
-  maxJumpSpeed: 6.5,
-  velocityHistorySize: 6,
+  jumpMultiplier: 1.3,   // a launch is this much faster than the push that made it
+  minJumpSpeed: 0.5,     // slower pushes than this just carry you, without the boost
+  maxJumpSpeed: 8.5,
+  velocityWindow: 0.09,  // seconds of body movement (flying or touching) a launch is taken from
   releaseDistance: 0.02, // pull this far off a surface and the hand lets go
-  maxStretch: 0.3,       // controller this far from a stuck hand and it lets go
+  maxStretch: 0.6,       // controller this far from a stuck hand and it lets go
   skinWidth: 0.005,
   maxDeltaTime: 1 / 30,
 });
@@ -46,7 +50,7 @@ export class ArmLocomotion {
     this.right = new Hand();
     this.head = new THREE.Vector3();
     this._headInit = false;
-    this._history = [];
+    this._history = []; // [{v, dt}] how fast the body moved each recent frame, newest last
   }
 
   get isGripping() { return this.left.isTouching || this.right.isTouching; }
@@ -90,15 +94,25 @@ export class ArmLocomotion {
     if (touching > 0) {
       this._moveRoot(offset.divideScalar(touching), headLocal, false);
       this.velocity.set(0, 0, 0);
-      this._history.push(this.root.clone().sub(rootAtStart).divideScalar(dt));
-      if (this._history.length > s.velocityHistorySize) this._history.shift();
     } else if (wasGripping) {
-      // 5. Let go of everything: launch with the speed of the last few frames.
+      // 5. Let go of everything: launch with the speed of the last moment (including any speed
+      // you had before you touched down).
       this.velocity.copy(this._launchVelocity());
-      this._history.length = 0;
     }
+    this._remember(this.root.clone().sub(rootAtStart).divideScalar(dt), dt);
 
     this.head.copy(this.root).add(headLocal);
+  }
+
+  /** Note how fast the body moved this frame; forget what's older than the launch window. */
+  _remember(v, dt) {
+    const h = this._history;
+    h.push({ v, dt });
+    let t = 0;
+    for (let i = h.length - 1; i >= 0; i--) {
+      t += h[i].dt;
+      if (t >= this.settings.velocityWindow) { if (i > 0) h.splice(0, i); break; }
+    }
   }
 
   _updateHand(hand, headWorld, controllerWorld, offset) {
@@ -196,10 +210,11 @@ export class ArmLocomotion {
 
   _launchVelocity() {
     const s = this.settings;
-    if (!this._history.length) return new THREE.Vector3();
     const avg = new THREE.Vector3();
-    for (const v of this._history) avg.add(v);
-    avg.divideScalar(this._history.length);
+    let time = 0;
+    for (const { v, dt } of this._history) { avg.addScaledVector(v, dt); time += dt; }
+    if (!(time > 0)) return avg;
+    avg.divideScalar(time);
     if (avg.length() > s.minJumpSpeed) avg.multiplyScalar(s.jumpMultiplier);
     if (avg.length() > s.maxJumpSpeed) avg.setLength(s.maxJumpSpeed);
     return avg;
