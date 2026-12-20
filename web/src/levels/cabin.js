@@ -462,12 +462,14 @@ export class CabinLevel extends Level {
   }
 
   update(dt) {
+    // Multiplayer: on everyone but the host this cabin only mirrors the host's night.
+    if (this.mirror) { this.mirror.update(dt); this.director.animateTeammate(dt); return; }
     const player = this.ctx.player;
-    const head = player.headPos;
+    const heads = this.ctx.net?.allHeads() || [{ pos: player.headPos }];
 
     // Who is watching which entrance (the creature remembers the neglected ones).
     for (const e of this.entrances) {
-      if (head.distanceTo(e.center) < 3) e.lastWatched = this.director.time;
+      if (heads.some(h => h.pos.distanceTo(e.center) < 3)) e.lastWatched = this.director.time;
     }
 
     // Doors: held shut by any hand on them.
@@ -478,7 +480,7 @@ export class CabinLevel extends Level {
         if (h.collider === e.door.collider) held = true;
         if (h.gripping && h.position.distanceTo(e.door.handle.getWorldPosition(_v)) < 0.25) held = true;
       }
-      e.model.held = held;
+      e.model.held = held || !!this.ctx.net?.doorHeld(e.id); // other players' hands count too
       e.model.update(dt);
       if (e.door.rattle > 0 && e.door.rattle - dt <= 0.9 && e.door.rattle > 0.9) this.ctx.sfx.play('door_creak', e.center, { volume: 0.6 });
       e.door.rattle = Math.max(0, e.door.rattle - dt);
@@ -501,7 +503,7 @@ export class CabinLevel extends Level {
           .addScaledVector(it.slot ? it.slot.entrance.normal : _v.set(0, 0, 0), -Math.sin(it.shake * 40) * 0.015);
       }
     }
-    if (this.hammer.heldBy && this.hammer.heldBy !== 'desktop') {
+    if (this.hammer.heldBy === 'left' || this.hammer.heldBy === 'right') { // your own hands only
       this.hammer.track(dt);
       this._tryHammer(this.hammer);
     }

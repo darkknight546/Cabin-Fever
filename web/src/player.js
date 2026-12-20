@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { ArmLocomotion, defaultSettings } from './locomotion.js';
 import { textPanel } from './levels/common.js';
-import { PlayerAvatar } from './avatar.js';
+import { PlayerAvatar, PALM_IN_GRIP } from './avatar.js';
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -11,7 +11,6 @@ const _v = new THREE.Vector3();
 const _s = new THREE.Vector3(1, 1, 1);
 
 // Where the hand's collision sphere sits in WebXR grip space: a little in front of the fist, at the palm.
-const PALM_IN_GRIP = new THREE.Vector3(0, -0.01, -0.03);
 const VELOCITY_WINDOW = 0.08; // seconds of hand movement averaged into a throw
 
 class HandState {
@@ -318,9 +317,8 @@ export class Player {
     if (!av.visible) return;
     const pose = { head: { pos: this.headPos, quat: this.headQuat } };
     for (const h of this.hands) {
-      // The avatar wants the grip pose; the hand position is the palm, a little in front of it.
       pose[h.name] = {
-        pos: _v.copy(PALM_IN_GRIP).applyQuaternion(h.quat).negate().add(h.position).clone(),
+        pos: h.position,
         quat: h.quat, grip: h.held ? Math.max(h.grip, 0.85) : h.grip, trigger: h.held ? Math.max(h.trigger, 0.6) : h.trigger,
         thumb: h.thumb || (h.held ? 1 : 0), touching: h.loco.isTouching && !this.frozen,
       };

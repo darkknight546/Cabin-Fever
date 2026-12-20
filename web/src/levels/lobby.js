@@ -28,7 +28,7 @@ export class LobbyLevel extends Level {
     this.spawn = new THREE.Vector3(0, 0, 2.6); // facing -Z, straight at the fire
     this.firePos = FIRE.clone();
     // Where the multiplayer room board stands (right of spawn, facing it). Kept clear of props.
-    this.roomBoardSpot = { pos: new THREE.Vector3(2.8, 0, 2.3), rotY: Math.atan2(-2.8, 0.3) };
+    this.roomBoardSpot = new THREE.Vector3(2.8, 0, 2.3);
     this.chosen = null;
     this.rnd = seeded(5);
 

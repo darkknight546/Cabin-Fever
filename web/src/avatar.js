@@ -7,7 +7,9 @@
 //   new PlayerAvatar(parent)                    another player: the whole figure, with eyes in the
 //                                               dark of the hood that glow and widen while they talk
 // Each frame: setPose({ head: {pos, quat}, left: {pos, quat, grip, trigger, thumb, touching},
-// right: {...} }) with world-space poses (hands as WebXR grip poses), setVoiceLevel(0..1), update(dt).
+// right: {...} }) with world-space poses, setVoiceLevel(0..1), update(dt). A hand's pos is the
+// game's hand point, the middle of the palm (what player.js and the network use); its quat is
+// the WebXR grip orientation.
 //
 // Bones (T-pose, facing -Z, palms down, thumbs forward): Hips, Spine, Chest, Neck, Head,
 // Shoulder/UpperArm/LowerArm/Hand .L/.R, Thumb1-3/Index1-3/Middle1-3/Ring1-3/Pinky1-3 .L/.R.
@@ -20,6 +22,8 @@ import * as PS1 from './ps1.js';
 
 const SIDES = ['L', 'R'];
 const SIGN = { L: -1, R: 1 };          // the character's left is -X (it faces -Z)
+// The game's hand point (the palm) in WebXR grip space: a little in front of the grip origin.
+export const PALM_IN_GRIP = new THREE.Vector3(0, -0.01, -0.03);
 // Where the wrist sits in WebXR grip space (origin = middle of the fist; +Y runs up the forearm).
 const WRIST_IN_GRIP = { L: new THREE.Vector3(-0.01, 0.075, 0.015), R: new THREE.Vector3(0.01, 0.075, 0.015) };
 const ARM_BONES = /^(Shoulder|UpperArm|LowerArm|Hand|Thumb|Index|Middle|Ring|Pinky)/;
@@ -278,7 +282,8 @@ export class PlayerAvatar {
     for (const [key, s] of [['left', 'L'], ['right', 'R']]) {
       const h = p[key];
       if (!h) continue;
-      P[s].pos.copy(h.pos); P[s].quat.copy(h.quat);
+      P[s].quat.copy(h.quat);
+      P[s].pos.copy(h.pos).sub(_v.copy(PALM_IN_GRIP).applyQuaternion(P[s].quat)); // palm -> grip pose
       P[s].grip = h.grip ?? 0; P[s].trigger = h.trigger ?? 0; P[s].thumb = h.thumb ?? 0;
       P[s].touching = !!h.touching;
     }

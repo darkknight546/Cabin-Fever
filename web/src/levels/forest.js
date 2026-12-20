@@ -164,9 +164,9 @@ export function buildForest(level, opts = {}) {
   }
 
   // Leaf litter patches and a wall of dark trunks past the edge (simple shapes, no props).
-  const litterMat = PS1.material({ map: tex('ForestFloor', 1, 1), color: 0xa88a62 });
+  const litterMat = PS1.material({ map: tex('ForestFloor', 1, 1), color: 0xd2bd96 }); // only a shade off the ground
   const litter = [];
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < 55; i++) {
     const [x, z] = spot(4.5, FAR);
     if (exclude(x, z, 1)) continue;
     const sc = 0.6 + rnd() * 1.6;

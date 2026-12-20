@@ -6,14 +6,15 @@ CC0 needs no attribution, but the authors are credited here anyway.
 
 | Source pack (OpenGameArt, CC0) | Author | Used for |
 |---|---|---|
-| [Photo Texture Pack](https://opengameart.org/content/photo-texture-pack) | Drummyfish | Bark, Firewood (tree_bark), Curtain, LogEnd (stump), HearthBrick (wall_bricks), RoofTin (metal_rusty), Dirt (ground_dirt), Flame (fire, fire2), DoorWood iron fittings (metal_rusty) |
-| [Yet Another Photo Texture Pack](https://opengameart.org/content/yet-another-photo-texture-pack) | Drummyfish | Chinking (wall_dirty), Needles (conifers2) |
-| [Seamless Realistic Texture Pack Vol. 1](https://opengameart.org/content/seamless-realistic-texture-pack-vol-1) | ZaninDevelopers | Stone (Cobblestone), ForestFloor (Mulch), Ash (Cement2) |
-| [Free texture resource pack: metal, nature, wood and structures](https://opengameart.org/content/free-texture-resource-pack-metal-nature-wood-and-structures) | rubberduck | LogWall, CharredWood (old sleepers), FloorBoards, Planks, RoofShingles, WindowFrame, DoorWood (weathered boards) |
-| [Free texture resource pack: moss, rock, patterns and misc](https://opengameart.org/content/free-texture-resource-pack-moss-rock-patterns-and-misc) | rubberduck | RoofShingles moss, FireStone (rock) |
+| [Photo Texture Pack](https://opengameart.org/content/photo-texture-pack) | Drummyfish | Bark, Firewood (tree_bark), Curtain, LogEnd (stump), HearthBrick (wall_bricks), RoofTin (metal_rusty), Dirt (ground_dirt), Flame (fire, fire2), DoorWood iron fittings (metal_rusty); ForestAtlas leaves and fern pinnae (weed_leaf), grass blades (hay); avatar hands (skin); Hollow flesh (moss_red, sausages) and dead grass (hay); Stilt skin pores (skin) |
+| [Yet Another Photo Texture Pack](https://opengameart.org/content/yet-another-photo-texture-pack) | Drummyfish | Chinking (wall_dirty), Needles and spruce branches (conifers2), Hollow mask and bone (wall_light_cracks) |
+| [Revised Texture Photo Pack](https://opengameart.org/content/revised-texture-photo-pack) | Drummyfish | Avatar Cloak (old burlap bag), avatar boots (dark leather bag), Hollow mask mould (dirty mold wall), Hollow roots (palm root bark), Stilt skin wrinkles (elephant) |
+| [Seamless Realistic Texture Pack Vol. 1](https://opengameart.org/content/seamless-realistic-texture-pack-vol-1) | ZaninDevelopers | Stone (Cobblestone), ForestFloor (Mulch), Ash (Cement2), grass card fibres (Grass) |
+| [Free texture resource pack: metal, nature, wood and structures](https://opengameart.org/content/free-texture-resource-pack-metal-nature-wood-and-structures) | rubberduck | LogWall, CharredWood (old sleepers), FloorBoards, Planks, RoofShingles, WindowFrame, DoorWood (weathered boards), ForestAtlas dead wood |
+| [Free texture resource pack: moss, rock, patterns and misc](https://opengameart.org/content/free-texture-resource-pack-moss-rock-patterns-and-misc) | rubberduck | RoofShingles moss, FireStone (rock), ForestAtlas moss and rock, Hollow moss |
 | [Free texture resource pack: wood, structure, walls and textile](https://opengameart.org/content/free-texture-resource-pack-wood-structure-walls-and-textile) | rubberduck | Rug (woven rag rug) |
 | [Tileable Dirt Textures](https://opengameart.org/content/tileable-dirt-textures) | Cethiel | ForestFloor leaves and needles |
 | [Night Sky Stars and Galaxies](https://opengameart.org/content/night-sky-stars-and-galaxies) | Fupi | NightSky |
-| ForestAtlas (forest props: bark strips, spruce branch, fern, grass and leaf cards) | Drummyfish, ZaninDevelopers, rubberduck | Same packs as above: tree_bark and weed_leaf (Photo Texture Pack), Grass (Seamless Realistic Vol. 1), old sleepers and moss (rubberduck) |
 
-The scripts that build them are in `ps1-horror/source/textures/`.
+The scripts that build them are in `ps1-horror/source/textures/` (and `source/models/avatar.py`,
+`source/hollow.py`, `source/props/forest_props_textured.py` for the models that use them).
