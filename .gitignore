@@ -1,0 +1,35 @@
+# Unity generated
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+*.apk
+*.aab
+*.unitypackage
+
+# IDE files Unity regenerates
+.vs/
+.idea/
+.vscode/
+*.csproj
+!Tests/**/*.csproj
+*.sln
+*.suo
+*.user
+*.pidb
+*.booproj
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Plain .NET test build output
+Tests/**/bin/
+Tests/**/obj/
+
+.DS_Store
