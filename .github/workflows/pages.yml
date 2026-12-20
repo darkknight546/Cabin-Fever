@@ -1,0 +1,58 @@
+# Publishes the game to GitHub Pages: https://darkknight546.github.io/Cabin-Fever/
+#
+# Every push to main runs the game's tests, builds the site from web/ (plus the web-app files in
+# store/site/, see store/README.md) and deploys it. Players get the new version the next time they
+# open the game, in the browser and in the Meta Quest store app alike.
+#
+# One-time setup in the repository: Settings > Pages > Source = "GitHub Actions".
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Only one deployment at a time; a newer push waits for the running one instead of cancelling it.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Run the game's tests
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+
+      - name: Build the site
+        run: node store/build-site.mjs web _site
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
