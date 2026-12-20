@@ -1,0 +1,7 @@
+{
+  "name": "cabin-fever-web",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.js" },
+  "devDependencies": { "three": "0.187.0" }
+}

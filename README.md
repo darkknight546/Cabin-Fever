@@ -1,7 +1,15 @@
 # Cabin Fever
 
-A Meta Quest 3 VR game with Gorilla Tag–style arm movement. Right now it's just the
-movement prototype: plain shapes on a flat white grid.
+A Meta Quest 3 VR horror game with Gorilla Tag–style arm movement.
+
+**The playable version is the WebXR build in `web/`**: open it in the Quest browser and press
+Enter VR. Run it locally with any static server from `web/` (for example
+`npx serve web`), and run its tests with `cd web && npm install && npm test`.
+It has a lobby, a full night in the cabin (dusk, nightfall, midnight, deep night, sunrise),
+boards, hammer and nails, doors you hold shut, Hollows that sneak tree to tree to attack the
+cabin, and the Stilt, which hunts anyone who strays into the woods.
+
+The Unity project below was the first movement prototype and is kept for reference.
 
 ## How you move
 

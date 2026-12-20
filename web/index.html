@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cabin Fever</title>
+<meta name="claude:search" content="Cabin Fever is a VR horror game for the Meta Quest 3 browser with Gorilla Tag style arm movement. You warm up in a white grid lobby, then survive a night in a cabin in the woods: board up windows with a hammer and nails, hold the doors shut, and keep out masked moss creatures until sunrise. It has a low-poly PS1 look and can also be tried with mouse and keyboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#07090b;--ink:#e9e4d8;--dim:#9a968c;--blood:#a3241a;--moss:#3c4a2c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+#stage canvas{display:block;position:fixed;inset:0;width:100%;height:100%}
+#menu{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:linear-gradient(180deg,rgba(7,9,11,.55),rgba(7,9,11,.92) 70%)}
+.card{width:min(560px,100%);display:grid;gap:18px}
+h1{font:400 clamp(44px,9vw,76px)/1 'Special Elite',Georgia,serif;margin:0;letter-spacing:.02em}
+h1 span{color:var(--blood)}
+.lede{margin:0;color:var(--ink);font-size:17px;max-width:46ch}
+.row{display:flex;flex-wrap:wrap;gap:12px}
+button{font:600 16px Inter,system-ui,sans-serif;min-height:48px;padding:0 22px;border-radius:6px;border:1px solid #3a3b3c;background:#16191c;color:var(--ink);cursor:pointer}
+button:focus-visible{outline:2px solid #e9e4d8;outline-offset:2px}
+button.go{background:var(--blood);border-color:var(--blood);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+#vr-note{margin:0;color:var(--dim);font-size:14px;min-height:1.5em}
+ol{margin:0;padding-left:1.2em;color:var(--dim);font-size:14.5px;display:grid;gap:4px}
+ol b{color:var(--ink);font-weight:600}
+details{color:var(--dim);font-size:14px}
+summary{cursor:pointer;color:var(--ink)}
+#hud,#menu-btn,#banner{position:fixed;display:none}
+body.playing #menu{display:none}
+body.playing:not(.in-vr) #hud,body.playing:not(.in-vr) #menu-btn{display:block}
+#hud{left:12px;top:12px;background:rgba(7,9,11,.7);padding:10px 14px;border-radius:6px;max-width:min(380px,calc(100% - 120px))}
+#hud-phase{font:400 24px/1.1 'Special Elite',Georgia,serif}
+#hud-time{font-size:20px;font-weight:600}
+#hud-hint,#keys{font-size:13px;color:var(--dim)}
+#skip{margin-top:8px;min-height:36px;padding:0 12px;font-size:13px}
+#menu-btn{right:12px;top:12px;min-height:40px}
+#banner{left:50%;bottom:24px;transform:translateX(-50%);background:rgba(7,9,11,.8);padding:10px 18px;border-radius:6px;font:400 20px 'Special Elite',Georgia,serif;opacity:0;transition:opacity .4s;max-width:calc(100% - 24px);text-align:center}
+body.playing:not(.in-vr) #banner{display:block}
+#banner.show{opacity:1}
+@media (prefers-reduced-motion:reduce){#banner{transition:none}}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="menu">
+  <div class="card">
+    <h1>Cabin <span>Fever</span></h1>
+    <p class="lede">Move with your arms. Board up the cabin. Keep the door shut. Something in the woods wants in, and it only moves when you aren't looking.</p>
+    <div class="row">
+      <button id="enter-vr" class="go" disabled>Enter VR</button>
+      <button id="desktop">Try it on this screen</button>
+    </div>
+    <p id="vr-note">Open this page in the Meta Quest browser to play in VR.</p>
+    <ol>
+      <li><b>Move:</b> push the ground with your hands, drag them back to go forward. Let go mid-swing to jump.</li>
+      <li><b>Lobby:</b> slap the red button for a full night (about 8 minutes) or the blue one for a short night.</li>
+      <li><b>Boards:</b> squeeze grip to pick one up, hold it over a window or door and let go. Hit it twice with the hammer.</li>
+      <li><b>Doors:</b> keep a hand on a door to hold it shut when something pushes.</li>
+      <li><b>Night:</b> dusk, nightfall, midnight, deep night. If the power dies, slap the breaker box by the back door.</li>
+      <li><b>Woods:</b> don't wander far from the cabin after dark.</li>
+    </ol>
+    <details><summary>Keyboard and mouse controls</summary>
+      Drag to look, WASD to walk, E to pick up or drop, click or F to place a board, hammer it, press a button or hit the breaker, hold Space by a door to hold it shut.
+    </details>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="hud-phase"></div>
+  <div id="hud-time"></div>
+  <div id="hud-hint"></div>
+  <div id="keys">WASD walk · drag look · E grab · click use · Space hold door</div>
+  <button id="skip" hidden>Skip to next phase</button>
+</div>
+<button id="menu-btn">Menu</button>
+<div id="banner"></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
