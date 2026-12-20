@@ -4,7 +4,8 @@
 
 Writes store/site/icons/icon-512.png, icon-192.png and icon-maskable-512.png (used by the website
 and the Quest app), plus store/listing/art/store-icon-512.png (the store listing icon: solid, no
-transparency, square corners). Needs Pillow. The drawing is made at 1024 px and reduced, then
+transparency, square corners) and the spatialized icon pair (spatial-icon-background-512.png,
+spatial-icon-foreground-512.png). Needs Pillow. The drawing is made at 1024 px and reduced, then
 given a light PS1-style pixel and dither pass to match the game.
 """
 import math
@@ -165,6 +166,29 @@ def compose(maskable=False):
     return img
 
 
+def spatial_icons(art):
+    """Meta's spatialized icon pair: a solid background, and a transparent foreground whose
+    artwork stays inside the central 392x392 px (the headset adds its own shadow)."""
+    vig = radial((S, S), (S // 2, S // 2), S * 0.75, (255, 255, 255), (70, 70, 70)).convert('L')
+    back = ImageChops.multiply(background(scale=1.3), Image.merge('RGB', [vig] * 3))
+    ps1(back, 512).save(art / 'spatial-icon-background-512.png', optimize=True)
+
+    fg = mask_layer()
+    trunk = trunk_layer()
+    # Only the trunk's edge comes along, fading out to the left, top and bottom.
+    fade = Image.new('L', (S, S), 0)
+    ImageDraw.Draw(fade).rectangle([330, 250, S, 690], fill=255)
+    fade = fade.filter(ImageFilter.GaussianBlur(45))
+    trunk.putalpha(ImageChops.multiply(trunk.getchannel('A'), fade))
+    fg.alpha_composite(trunk)
+    box = (250, 140, 890, 780)  # 640 px square around the mask
+    crop = fg.crop(box).resize((392, 392), Image.LANCZOS)
+    rgb = ps1(Image.merge('RGB', crop.split()[:3]).resize((S, S), Image.NEAREST), 392)
+    out = Image.new('RGBA', (512, 512), (0, 0, 0, 0))
+    out.paste(Image.merge('RGBA', (*rgb.split(), crop.getchannel('A'))), (60, 60))
+    out.save(art / 'spatial-icon-foreground-512.png', optimize=True)
+
+
 def main():
     icons = ROOT / 'site' / 'icons'
     art = ROOT / 'listing' / 'art'
@@ -176,7 +200,8 @@ def main():
     big.save(art / 'store-icon-512.png', optimize=True)
     full.resize((192, 192), Image.LANCZOS).save(icons / 'icon-192.png', optimize=True)
     ps1(compose(maskable=True), 512).save(icons / 'icon-maskable-512.png', optimize=True)
-    print('wrote', icons, 'and', art / 'store-icon-512.png')
+    spatial_icons(art)
+    print('wrote', icons, 'and', art / 'store-icon-512.png', 'and the spatialized icon pair')
 
 
 if __name__ == '__main__':
