@@ -9,7 +9,7 @@ import * as PS1 from '../ps1.js';
 import { tex } from './common.js';
 import { BoxCollider } from '../collision.js';
 
-const CLEARING = 8;     // no trees closer than this to the cabin
+const CLEARING_DEFAULT = 8;     // no trees closer than this to the cabin
 const FAR = 52;         // forest edge (beyond is the dark wall)
 const COLLIDE = 30;     // trunks closer than this can be climbed and hidden behind
 
@@ -51,8 +51,13 @@ const STANDIN_COLOR = {
 
 // ---------- placement ----------
 
-export function buildForest(level) {
-  let seed = 7;
+/**
+ * Fill the woods around a level. opts: clearing (radius kept open), seed, exclude(x, z, pad)
+ * for spots to keep clear (default: the cabin), extra(place, climbable) to add props of your own.
+ */
+export function buildForest(level, opts = {}) {
+  const CLEARING = opts.clearing ?? CLEARING_DEFAULT;
+  let seed = opts.seed ?? 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const group = level.group;
@@ -60,6 +65,7 @@ export function buildForest(level) {
   const taken = [];
   const free = (x, z, r) => taken.every(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) > r + tr);
   const inCabin = (x, z, pad = 0.6) => Math.abs(x) < 3 + pad && Math.abs(z) < 2.5 + pad;
+  const exclude = opts.exclude ?? inCabin;
   const spot = (min, max) => {
     const a = rnd() * Math.PI * 2, d = min + Math.sqrt(rnd()) * (max - min);
     return [Math.cos(a) * d, Math.sin(a) * d, d];
@@ -116,7 +122,7 @@ export function buildForest(level) {
   // Rocks: pebbles to boulders you can stand on.
   for (let i = 0; i < 80; i++) {
     const [x, z, d] = spot(5, FAR);
-    if (inCabin(x, z, 2)) continue;
+    if (exclude(x, z, 2)) continue;
     const r = rnd(), kind = r < 0.55 ? 'rock_small' : r < 0.85 ? 'rock_medium' : 'boulder';
     const size = { rock_small: 0.4, rock_medium: 1, boulder: 1.8 }[kind];
     if (!free(x, z, size * 0.8)) continue;
@@ -133,12 +139,12 @@ export function buildForest(level) {
     const [cx, cz] = spot(6.5, FAR);
     for (let k = 0, n = 1 + Math.floor(rnd() * 3); k < n; k++) {
       const x = cx + (rnd() - 0.5) * 2.5, z = cz + (rnd() - 0.5) * 2.5;
-      if (!inCabin(x, z, 2)) place(pick(['bush_a', 'bush_b']), x, 0, z, rnd() * 6.28, 0.6 + rnd() * 0.6);
+      if (!exclude(x, z, 2)) place(pick(['bush_a', 'bush_b']), x, 0, z, rnd() * 6.28, 0.6 + rnd() * 0.6);
     }
   }
   for (let i = 0; i < 520; i++) {
     const [x, z, d] = spot(i < 90 ? 3.8 : 6.5, FAR);
-    if (inCabin(x, z, 0.8)) continue;
+    if (exclude(x, z, 0.8)) continue;
     const kind = d < 8 ? 'grass_tuft' : pick(['fern_a', 'fern_b', 'grass_tuft', 'grass_tuft']);
     place(kind, x, 0, z, rnd() * 6.28, 0.7 + rnd() * 0.7);
   }
@@ -152,7 +158,7 @@ export function buildForest(level) {
   const litter = [];
   for (let i = 0; i < 110; i++) {
     const [x, z] = spot(4.5, FAR);
-    if (inCabin(x, z, 1)) continue;
+    if (exclude(x, z, 1)) continue;
     const sc = 0.6 + rnd() * 1.6;
     q.setFromEuler(e.set(0, rnd() * 6.28, 0));
     litter.push(m4.compose(p.set(x, 0.04 + rnd() * 0.01, z), q, s.set(sc, 1, sc * (0.6 + rnd() * 0.6))).clone());
@@ -165,6 +171,8 @@ export function buildForest(level) {
     wall.push(m4.compose(p.set(Math.cos(a) * d, 0, Math.sin(a) * d), q, s.set(sc * 1.6, sc, sc * 1.6)).clone());
   }
   addInstanced(group, new THREE.ConeGeometry(1.5, 16, 5, 1).translate(0, 8, 0), PS1.material({ color: 0x0d140f }), wall);
+
+  opts.extra?.(place, climbable, level);
 
   // Draw each prop kind: stand-in now, the real prop as soon as it loads.
   const loader = new GLTFLoader();

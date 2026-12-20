@@ -36,6 +36,7 @@ export const SOUND_FILES = {
   crickets: many('ambience', ['crickets_loop']),
   drone: many('ambience', ['horror_drone']),
   music: many('music', ['depth_of_despair']),
+  campfire: many('ambience', ['campfire_loop']),
 };
 
 // Loaded first, in the background, so the first scare isn't silent.

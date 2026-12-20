@@ -10,6 +10,7 @@ and loudness-normalised. Nothing was synthesised or added. Files are renamed; `m
 | Files | Source pack | Author | License |
 |---|---|---|---|
 | `ambience/forest_wind_loop.ogg` | [windy ambient noise](https://opengameart.org/content/windy-ambient-noise) | Some Weirdo | CC0 |
+| `ambience/campfire_loop.ogg` | [Fireplace Sound loop](https://opengameart.org/content/fireplace-sound-loop) | PagDev | CC0 |
 | `ambience/crickets_loop.ogg` | [Crickets Ambient Noise - loopable](https://opengameart.org/content/crickets-ambient-noise-loopable) | Wolfgang_ | CC0 |
 | `ambience/horror_drone.ogg` | [Ambient horror](https://opengameart.org/content/ambient-horror) | techiew | CC0 |
 | `ambience/low_rumble.ogg` | [Low Rumbling](https://opengameart.org/content/low-rumbling) | Musheran | CC0 |

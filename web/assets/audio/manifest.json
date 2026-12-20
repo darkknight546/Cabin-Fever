@@ -484,5 +484,11 @@
   "category": "footsteps",
   "source": "footsteps-0",
   "original": "06-footstep.ogg"
+ },
+ {
+  "file": "ambience/campfire_loop.ogg",
+  "category": "ambience",
+  "source": "fireplace-sound-loop",
+  "original": "fire.wav"
  }
 ]
