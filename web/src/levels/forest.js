@@ -13,18 +13,8 @@ const CLEARING = 8;     // no trees closer than this to the cabin
 const FAR = 52;         // forest edge (beyond is the dark wall)
 const COLLIDE = 30;     // trunks closer than this can be climbed and hidden behind
 
-// Hosted copies (the Claude artifact stores .glb files as assets), then local files.
-const PROP_BLOBS = {
-  boulder: 'a9c4c6b18d92db5b1ff74ea361de7fdb', bush_a: '809dd4cfd7012ef859cc1db79ac89e5b',
-  bush_b: '28c98ac5abce9f404990d4b663123b4e', dead_birch: 'ed57ccfb80628894bb089e479eb0db11',
-  dead_tree_a: 'fcd7a98e5edb9b74cb46ada092e23973', dead_tree_b: '539695c9e715c66db7feae6152fad545',
-  fern_a: '9ba700a4f692c69c2b4e1fa106fdba7b', fern_b: '5a571329d8485a3d11296934729c49aa',
-  grass_tuft: '9b4059b031008116cb26062f53e5b7ed', log_fallen: '05183d3414d9d4ad2e071109add69521',
-  mushrooms: '09b2fe5e9924c8ca0aea35d091f63d02', pine_medium: '563c6501d8e3da75418c5f6c3bc8c9b9',
-  pine_scraggly: '053015db129d82a1d58ca0e132bb7c25', pine_tall: 'f36be0527361ce27bb7b820badc5480d',
-  rock_medium: '62893d9af970e6a78e22076bdfb58ae9', rock_small: '21ba58bfbab93e14eda00c2cfa2170e3',
-  stump: '10900598a5b7a64da41da39d2eaf5671',
-};
+// Props are shipped as embedded glTF JSON (text files the artifact host can serve and review),
+// with the original .glb beside them as a fallback.
 
 // ---------- stand-ins, the same size and orientation as the props ----------
 
@@ -203,7 +193,7 @@ function addInstanced(group, geo, mat, matrices, colors) {
 const geoCache = new Map();
 function loadProp(loader, name, done, i = 0) {
   if (geoCache.has(name)) { done(geoCache.get(name)); return; }
-  const url = [`/_blob/${PROP_BLOBS[name]}`, `assets/props/${name}.glb`][i];
+  const url = [`assets/props/${name}.json`, `assets/props/${name}.glb`][i];
   if (!url) return;
   loader.load(url, (gltf) => {
     let geo = null;

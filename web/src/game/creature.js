@@ -46,10 +46,10 @@ function stiltPlaceholder() {
   return g;
 }
 
-// Each model is tried at its hosted address first (the Claude artifact stores .glb files as
-// assets), then at its path in this folder (local copies, e.g. when served from GitHub).
-export const HOLLOW = { name: 'hollow', models: ['/_blob/566e40a9e3adc4cd34d3a1246c298849', 'assets/models/hollow.glb'], snapScale: 0.6, placeholder: hollowPlaceholder };
-export const STILT = { name: 'stilt', models: ['/_blob/3a94b201e634e774f8457a0ff9703f09', 'assets/models/stilt.glb'], snapScale: 0.6, placeholder: stiltPlaceholder };
+// Each model is tried as embedded glTF JSON first (a text file the artifact host serves),
+// then as the original .glb.
+export const HOLLOW = { name: 'hollow', models: ['assets/models/hollow.json', 'assets/models/hollow.glb'], snapScale: 0.6, placeholder: hollowPlaceholder };
+export const STILT = { name: 'stilt', models: ['assets/models/stilt.json', 'assets/models/stilt.glb'], snapScale: 0.6, placeholder: stiltPlaceholder };
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
