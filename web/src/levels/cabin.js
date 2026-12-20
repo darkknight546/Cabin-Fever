@@ -7,7 +7,7 @@ import { BoxCollider } from '../collision.js';
 import { Entrance } from '../game/barricade.js';
 import { Board, Hammer, BOARD_SIZE } from '../game/items.js';
 import { Director } from '../game/director.js';
-import { buildForest, forestMaterials } from './forest.js';
+import { buildForest } from './forest.js';
 
 const H = 2.6;          // wall height
 const T = 0.2;          // wall thickness
@@ -79,7 +79,7 @@ export class CabinLevel extends Level {
   }
 
   _buildTrees() {
-    this.treeline = buildForest(this, forestMaterials());
+    this.treeline = buildForest(this);
   }
 
   _wallBox(wall, u0, u1, y0, y1) {
