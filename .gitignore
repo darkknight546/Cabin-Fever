@@ -38,3 +38,4 @@ Tests/**/obj/
 /_site/
 *.keystore
 *.jks
+/store/quest/build/
