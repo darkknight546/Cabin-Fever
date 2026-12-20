@@ -1,0 +1,97 @@
+// Compact encodings for network messages. Plain logic, no three.js, so it can be tested on
+// its own and works with any transport (WebRTC data channels or Claude's room).
+//
+// Everything is sent as small JSON: positions in millimetres and quaternions times 10000,
+// rounded to integers. A player's pose is about 200 bytes; the host's world snapshot about 1 KB.
+
+export const MM = 1000;   // metres -> millimetres
+export const QS = 10000;  // quaternion component scale
+
+const r = Math.round;
+
+/** [x, y, z] in metres -> [mm, mm, mm] */
+export const packV = (v) => [r(v.x * MM), r(v.y * MM), r(v.z * MM)];
+/** [mm, mm, mm] -> {x, y, z} in metres (into `out` if given) */
+export function unpackV(a, out = {}, i = 0) {
+  out.x = a[i] / MM; out.y = a[i + 1] / MM; out.z = a[i + 2] / MM;
+  return out;
+}
+export const packQ = (q) => [r(q.x * QS), r(q.y * QS), r(q.z * QS), r(q.w * QS)];
+export function unpackQ(a, out = {}, i = 0) {
+  let x = a[i] / QS, y = a[i + 1] / QS, z = a[i + 2] / QS, w = a[i + 3] / QS;
+  const n = Math.hypot(x, y, z, w) || 1;
+  out.x = x / n; out.y = y / n; out.z = z / n; out.w = w / n;
+  return out;
+}
+/** Position and rotation together: 7 integers. */
+export const packPQ = (p, q) => [...packV(p), ...packQ(q)];
+export function unpackPQ(a, i = 0) {
+  return { pos: unpackV(a, {}, i), quat: unpackQ(a, {}, i + 3) };
+}
+
+const clamp01 = (v) => Math.min(1, Math.max(0, v || 0));
+
+// ---------- player pose ----------
+
+/**
+ * A player's pose for one moment.
+ * @param {object} p {t, lv: level key, head: {pos, quat}, left/right: {pos, quat, grip, trigger},
+ *                    voice: 0..1, vr: bool, held: [{i, a, pos, quat}], doors: [entranceId]}
+ *   held: items in their hands: item index, anchor (0 left hand, 1 right hand, 2 head) and
+ *   the item's position and rotation relative to that anchor, so it moves exactly with it.
+ */
+export function packPose(p) {
+  const hand = (h) => [...packPQ(h.pos, h.quat), r(clamp01(h.grip) * 100), r(clamp01(h.trigger) * 100)];
+  const out = {
+    t: r(p.t),
+    lv: p.lv,
+    h: packPQ(p.head.pos, p.head.quat),
+    L: hand(p.left),
+    R: hand(p.right),
+    v: r(clamp01(p.voice) * 100),
+  };
+  if (p.vr) out.vr = 1;
+  if (p.held?.length) out.hi = p.held.map(it => [it.i, it.a | 0, ...packPQ(it.pos, it.quat)]);
+  if (p.doors?.length) out.d = p.doors.slice();
+  return out;
+}
+
+export function unpackPose(o) {
+  if (!o || !Array.isArray(o.h) || !Array.isArray(o.L) || !Array.isArray(o.R)) return null;
+  const hand = (a) => ({ ...unpackPQ(a), grip: (a[7] || 0) / 100, trigger: (a[8] || 0) / 100 });
+  return {
+    t: +o.t || 0,
+    lv: typeof o.lv === 'string' ? o.lv : '',
+    head: unpackPQ(o.h),
+    left: hand(o.L),
+    right: hand(o.R),
+    voice: (o.v || 0) / 100,
+    vr: !!o.vr,
+    held: Array.isArray(o.hi) ? o.hi.filter(a => Array.isArray(a) && a.length >= 9)
+      .map(a => ({ i: a[0] | 0, a: a[1] | 0, ...unpackPQ(a, 2) })) : [],
+    doors: Array.isArray(o.d) ? o.d.filter(d => typeof d === 'string') : [],
+  };
+}
+
+// ---------- level key ----------
+
+/** Which level a player is in: kind plus the host's level counter, e.g. "cabin:3". */
+export const levelKey = (kind, epoch) => `${kind}:${epoch}`;
+export function parseLevelKey(k) {
+  const [kind, e] = String(k || '').split(':');
+  return { kind: kind || '', epoch: +e || 0 };
+}
+
+// ---------- room codes ----------
+
+// Room codes are 4 digits: quick to read out over voice and to slap in on the keypad at the
+// campfire (the store version of the game has no 2D menu to type into).
+export const CODE_LENGTH = 4;
+export function randomRoomCode(rng = Math.random) {
+  return String(1000 + Math.floor(rng() * 9000)); // never starts with 0
+}
+/** Normalise what someone typed: digits only, exactly CODE_LENGTH long, or '' if not valid. */
+export function cleanRoomCode(s) {
+  const c = String(s ?? '').replace(/\D/g, '');
+  return c.length === CODE_LENGTH ? c : '';
+}

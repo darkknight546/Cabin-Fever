@@ -6,6 +6,7 @@ import { Player } from './player.js';
 import { Sfx } from './sfx.js';
 import { LobbyLevel } from './levels/lobby.js';
 import { CabinLevel } from './levels/cabin.js';
+import { Multiplayer } from './net/multiplayer.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -62,6 +63,17 @@ ctx.onBanner = (title, sub) => {
 ctx.level = new LobbyLevel(ctx);
 ctx.player.teleport(ctx.level.spawn);
 
+// Testing shortcut: jump to the next phase of the night.
+ctx.skipPhase = () => {
+  const d = ctx.level?.director;
+  if (!d || d.clock.state !== 'running') return;
+  const next = ['nightfall', 'midnight', 'deepnight', 'sunrise'][['dusk', 'nightfall', 'midnight', 'deepnight'].indexOf(d.clock.phase.id)];
+  if (next) { d.clock.skipTo(next); if (next === 'sunrise') d._win(); else { ctx.player.banner(d.clock.phase.name, d.clock.phase.hint); d._ambience(); } }
+};
+
+// Playing together: room codes, voice chat, keeping everyone's game in step (src/net/).
+try { new Multiplayer(ctx); } catch (err) { console.warn('Multiplayer is off:', err); }
+
 // ---------- menu ----------
 
 async function enterVR() {
@@ -87,13 +99,7 @@ function playDesktop() {
 $('enter-vr').addEventListener('click', enterVR);
 $('desktop').addEventListener('click', playDesktop);
 $('menu-btn').addEventListener('click', () => document.body.classList.remove('playing'));
-$('skip').addEventListener('click', () => {
-  // Testing shortcut: jump to the next phase of the night.
-  const d = ctx.level?.director;
-  if (!d || d.clock.state !== 'running') return;
-  const next = ['nightfall', 'midnight', 'deepnight', 'sunrise'][['dusk', 'nightfall', 'midnight', 'deepnight'].indexOf(d.clock.phase.id)];
-  if (next) { d.clock.skipTo(next); if (next === 'sunrise') d._win(); else { ctx.player.banner(d.clock.phase.name, d.clock.phase.hint); d._ambience(); } }
-});
+$('skip').addEventListener('click', () => ctx.skipPhase());
 
 if (navigator.xr) {
   navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
@@ -116,8 +122,10 @@ renderer.setAnimationLoop((t, frame) => {
   const now = performance.now();
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
+  ctx.net?.beforeUpdate(dt);
   ctx.player.update(dt, frame);
   if (!switching) ctx.level.update(dt);
+  ctx.net?.afterUpdate(dt);
   PS1.update(renderer, ctx.player.camera);
   ctx.sfx.updateListener(ctx.player.headPos, ctx.player.headDir, up.set(0, 1, 0).applyQuaternion(ctx.player.camera.getWorldQuaternion(upQ)));
   renderer.render(scene, ctx.player.camera);

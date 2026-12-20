@@ -2,6 +2,16 @@
   "name": "cabin-fever-web",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test/*.test.js" },
-  "devDependencies": { "three": "0.187.0" }
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "e2e": "node test/e2e/multiplayer.e2e.mjs",
+    "vendor": "node scripts/build-vendor.mjs"
+  },
+  "devDependencies": {
+    "@trystero-p2p/ws-relay": "^0.27.0",
+    "esbuild": "^0.28.2",
+    "three": "0.187.0",
+    "trystero": "^0.27.0",
+    "ws": "^8.23.4"
+  }
 }
