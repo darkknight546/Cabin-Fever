@@ -66,10 +66,18 @@ jobs:
           VERSION_CODE: ${{ inputs.version_code }}
         run: |
           mkdir -p build && cp store/quest/twa-manifest.json build/
+          # The app's icons come from this commit (store/site/icons), not from the live website, so
+          # a new icon goes into the app even before the website has it. The server keeps running for
+          # the build step too.
+          nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory store/site/icons > /dev/null 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8765/icon-512.png && break; sleep 0.5; done
           cd build
-          if [ -n "$VERSION_CODE" ]; then
-            node -e 'const f="twa-manifest.json",fs=require("fs"),m=JSON.parse(fs.readFileSync(f));m.appVersionCode=Number(process.env.VERSION_CODE);fs.writeFileSync(f,JSON.stringify(m,null,2))'
-          fi
+          node -e '
+            const f = "twa-manifest.json", fs = require("fs"), m = JSON.parse(fs.readFileSync(f));
+            if (process.env.VERSION_CODE) m.appVersionCode = Number(process.env.VERSION_CODE);
+            m.iconUrl = "http://127.0.0.1:8765/icon-512.png";
+            m.maskableIconUrl = "http://127.0.0.1:8765/icon-maskable-512.png";
+            fs.writeFileSync(f, JSON.stringify(m, null, 2));'
           bubblewrap update --skipVersionUpgrade --manifest=twa-manifest.json
           node ../store/quest/patch-android.mjs .
 
@@ -97,6 +105,7 @@ jobs:
           grep -A1 '"android.hardware.vr.headtracking"' <<<"$XML" | grep -q "required(0x0101028e)=true" \
             || { echo "::error::Missing: head tracking required"; fail=1; }
           if grep -q "POST_NOTIFICATIONS" <<<"$BADGING"; then echo "::error::Unneeded notifications permission"; fail=1; fi
+          if grep -qi "handtracking\|HAND_TRACKING" <<<"$XML"; then echo "::error::Declares hand tracking, but the game needs controllers"; fail=1; fi
           if unzip -Z1 app-release-unsigned-aligned.apk | grep '^lib/' | grep -v '^lib/arm64-v8a/'; then
             echo "::error::Native code for other processors than 64-bit ARM"; fail=1
           fi

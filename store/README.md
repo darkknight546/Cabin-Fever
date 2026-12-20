@@ -46,8 +46,8 @@ or version number.
 | File | What it does |
 | --- | --- |
 | `quest/twa-manifest.json` | The app's settings: package `io.github.darkknight546.cabinfever`, name, icon, start URL, immersive mode, version code and name, and the SHA-256 fingerprint of the signing key. |
-| `quest/patch-android.mjs` | Edits the Android project Bubblewrap generates so it passes Meta's checks: target SDK 34, minimum 32, 64-bit ARM code only, Quest 2, Pro, 3 and 3S listed, head tracking required, no notification permission, installs anywhere, launcher hidden from recents. |
-| `../.github/workflows/quest-apk.yml` | "Build Quest app (unsigned)". Runs on pushes that touch `store/quest/`, or by hand from the Actions tab. Builds the APK, checks what it declares against Meta's rules, and attaches it unsigned to the draft release `quest-apk-draft`. |
+| `quest/patch-android.mjs` | Edits the Android project Bubblewrap generates so it passes Meta's checks: target SDK 34, minimum 32, 64-bit ARM code only, Quest 2, Pro, 3 and 3S listed, head tracking required, no notification permission, no hand tracking (the game needs controllers), installs anywhere, launcher hidden from recents. |
+| `../.github/workflows/quest-apk.yml` | "Build Quest app (unsigned)". Runs on pushes that touch `store/quest/`, or by hand from the Actions tab. Builds the APK with the icons in `site/icons/` at that commit, checks what it declares against Meta's rules, and attaches it unsigned to the draft release `quest-apk-draft`. |
 | `quest/sign-apk.sh` | Signs that APK with the release key (v1, v2 and v3 signatures) and checks that the certificate matches `twa-manifest.json`. |
 | `quest/build-apk.mjs` | Builds and signs in one step on a computer, with Bubblewrap's own JDK and Android SDK. |
 
@@ -78,8 +78,7 @@ Change both together if the key ever changes.
   (`tools/keyart/icon.js`) into `tools/icon/`, which is only needed when the Stilt changes.
   `python3 store/tools/make-icons.py` then makes the website and app icons in `site/icons/`, and
   the store icon and the two layers of the spatialized icon in `listing/art/`. Needs Pillow. The
-  Quest app takes its icon from the website when it is built, so rebuild it after a new icon is
-  live.
+  next Quest app build picks up the new icon.
 - `tools/keyart/` renders the cover images from the game's own models and textures: a Hollow behind
   a tree, caught in a flashlight, with the lit cabin behind it. Needs `npm ci` in `web/`, Playwright
   with Chromium, and Pillow.

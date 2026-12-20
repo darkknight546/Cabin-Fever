@@ -9,7 +9,8 @@
 // changed Bubblewrap template stops the build here instead of producing an app the store rejects.
 //
 // Sources: Meta "Package a PWA" (targetSdk 34, jcenter -> mavenCentral) and Meta "Mobile manifest
-// requirements" (supportedDevices, installLocation, head tracking, excludeFromRecents, SDK levels).
+// requirements" (supportedDevices, installLocation, head tracking, excludeFromRecents, SDK levels),
+// and VRC.Quest.Input.7 (hand tracking).
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -68,6 +69,16 @@ await edit('app/src/main/AndroidManifest.xml', [
   ['no notifications permission (the game sends none)',
     (t) => !t.includes('android.permission.POST_NOTIFICATIONS'),
     (t) => t.replace(/[ \t]*<uses-permission android:name="android\.permission\.POST_NOTIFICATIONS"\s*\/>[ \t]*\r?\n?/, '')],
+  // The game needs controllers (you grip to climb and swing), so the app must not tell the headset
+  // it supports hands. An app that declares hand tracking is reviewed as one that works when the
+  // player puts the controllers down (VRC.Quest.Input.7); without these two entries the game only
+  // ever sees controllers. Bubblewrap's Quest template adds both.
+  ['controllers only: no hand tracking permission',
+    (t) => !t.includes('com.oculus.permission.HAND_TRACKING'),
+    (t) => t.replace(/[ \t]*<uses-permission android:name="com\.oculus\.permission\.HAND_TRACKING"\s*\/>[ \t]*\r?\n?/, '')],
+  ['controllers only: no hand tracking feature',
+    (t) => !t.includes('oculus.software.handtracking'),
+    (t) => t.replace(/[ \t]*<uses-feature\s+android:name="oculus\.software\.handtracking"\s+android:required="false"\s*\/>[ \t]*\r?\n?/, '')],
 ]);
 
 console.log('Android project ready for the Meta Horizon Store.');
