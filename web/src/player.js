@@ -5,6 +5,11 @@ import { ArmLocomotion, defaultSettings } from './locomotion.js';
 import { textPanel } from './levels/common.js';
 import { PlayerAvatar, PALM_IN_GRIP } from './avatar.js';
 
+// Render layers. Your own first-person arms and the panels on your head are drawn for your eyes
+// only, never in a mirror; your full figure (MIRROR_LAYER) is drawn only in mirrors.
+export const FIRST_PERSON_LAYER = 4;
+export const MIRROR_LAYER = 3;
+
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
@@ -61,8 +66,12 @@ export class Player {
     this.hands = [this.left, this.right];
 
     // Your own arms and hands: the cloaked figure's sleeves and bare hands.
-    this.avatar = new PlayerAvatar(ctx.scene, { local: true });
+    this.avatar = new PlayerAvatar(ctx.scene, { local: true, layer: FIRST_PERSON_LAYER });
     this.avatar.visible = false;
+    this.camera.layers.enable(FIRST_PERSON_LAYER);
+    // Where your head and hands are, with grip and fingers: what a figure of you is posed from
+    // (your arms, and you in the mirror). Filled every frame.
+    this.bodyPose = { head: { pos: this.headPos, quat: this.headQuat }, left: {}, right: {} };
 
     // Wrist clock on the back of the left wrist, readable when you turn it toward you.
     this.wrist = textPanel(0.15, 0.088, { px: 256, font: 'bold 30px system-ui, sans-serif' });
@@ -93,6 +102,7 @@ export class Player {
     this.fade.renderOrder = 1000;
     this.camera.add(this.fade);
     this.fadeTarget = 0; this.fadeSpeed = 1;
+    for (const o of [this.wrist, this.bannerPanel, this.loadingPanel, this.fade]) o.traverse((c) => c.layers.set(FIRST_PERSON_LAYER));
 
     // Paused (headset menu up, or the in-game menu open): no walking, no grabbing.
     this.frozen = false;
@@ -312,17 +322,19 @@ export class Player {
   }
 
   _updateAvatar(dt, xr) {
+    const pose = this.bodyPose;
+    for (const h of this.hands) {
+      const p = pose[h.name];
+      p.pos = h.position;
+      p.quat = h.quat;
+      p.grip = h.held ? Math.max(h.grip, 0.85) : h.grip;
+      p.trigger = h.held ? Math.max(h.trigger, 0.6) : h.trigger;
+      p.thumb = h.thumb || (h.held ? 1 : 0);
+      p.touching = h.loco.isTouching && !this.frozen;
+    }
     const av = this.avatar;
     av.visible = xr && !this.hidden;
     if (!av.visible) return;
-    const pose = { head: { pos: this.headPos, quat: this.headQuat } };
-    for (const h of this.hands) {
-      pose[h.name] = {
-        pos: h.position,
-        quat: h.quat, grip: h.held ? Math.max(h.grip, 0.85) : h.grip, trigger: h.held ? Math.max(h.trigger, 0.6) : h.trigger,
-        thumb: h.thumb || (h.held ? 1 : 0), touching: h.loco.isTouching && !this.frozen,
-      };
-    }
     av.setPose(pose);
     av.update(dt);
   }

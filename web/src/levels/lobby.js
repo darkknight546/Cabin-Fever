@@ -9,6 +9,7 @@ import { Batch, box, slab, log, rock, projectUV, between, xform, seeded, noiseCo
 import { buildForest } from './forest.js';
 import { Campfire } from '../game/fire.js';
 import { Offering } from '../game/offering.js';
+import { Mirror } from '../mirror.js';
 
 export const OPTIONS = {
   full: { lengthScale: 1.0, title: 'FULL NIGHT', sub: 'about 8 minutes', shape: 'log', how: 'throw the log into the fire' },
@@ -57,6 +58,7 @@ export class LobbyLevel extends Level {
     this._campsite();
     this._offerings();
     this._signs();
+    this._mirror();
     this.batch.build(this.group, mats);
 
     buildForest(this, {
@@ -347,6 +349,42 @@ export class LobbyLevel extends Level {
     this.group.add(grp);
   }
 
+  /**
+   * An old standing mirror at the edge of the camp, turned toward the fire: walk up to it and you
+   * see yourself as the others see you, with the fire behind you.
+   */
+  _mirror() {
+    const b = this.batch;
+    const x = -3.35, z = 0.2;
+    const grp = new THREE.Group();
+    grp.position.set(x, 0, z);
+    grp.rotation.y = Math.atan2(0.4 - x, 1.2 - z); // faces a spot between the fire and spawn
+    grp.updateMatrixWorld();
+    const W = 0.7, GH = 1.45, y0 = 0.3;      // the glass: width, height, bottom edge
+    const fw = 0.075, fd = 0.05;             // frame: width of the moulding, depth
+    const pivotY = y0 + GH * 0.55, lean = -0.05;
+    const place = (m) => new THREE.Matrix4().multiplyMatrices(grp.matrixWorld, m);
+    // The mirror hangs between two posts on pins, leaning back a little.
+    const tilt = new THREE.Matrix4().makeTranslation(0, pivotY, 0)
+      .multiply(new THREE.Matrix4().makeRotationX(lean))
+      .multiply(new THREE.Matrix4().makeTranslation(0, -pivotY, 0));
+    const onPanel = (m) => place(tilt.clone().multiply(m));
+    b.add('wood', box(W + fw * 2, fw, fd, 0.5), onPanel(xform([0, y0 - fw / 2, -fd / 2])), 0.5);
+    b.add('wood', box(W + fw * 2, fw * 1.4, fd, 0.5), onPanel(xform([0, y0 + GH + fw * 0.7, -fd / 2])), 0.5);
+    b.add('wood', box(W * 0.5, fw * 0.8, fd * 0.8, 0.5), onPanel(xform([0, y0 + GH + fw * 1.75, -fd / 2])), 0.46); // crest
+    for (const s of [-1, 1]) b.add('wood', box(fw, GH, fd, 0.5), onPanel(xform([s * (W / 2 + fw / 2), y0 + GH / 2, -fd / 2])), 0.5);
+    b.add('wood', box(W, GH, 0.012, 0.5), onPanel(xform([0, y0 + GH / 2, -fd + 0.006])), 0.32); // backing
+    for (const s of [-1, 1]) {
+      const px = s * (W / 2 + fw + 0.03);
+      b.add('wood', box(0.045, pivotY + 0.14, 0.045, 0.5), place(xform([px, (pivotY + 0.14) / 2, -fd / 2])), 0.45);
+      b.add('wood', box(0.055, 0.05, 0.46, 0.5), place(xform([px, 0.025, -fd / 2])), 0.4); // foot
+      b.add('metal', new THREE.CylinderGeometry(0.017, 0.017, 0.05, 6), place(xform([px - s * 0.03, pivotY, -fd / 2], [0, 0, Math.PI / 2])), 0x2a2622);
+    }
+    const half = new THREE.Vector3(W / 2 + fw + 0.06, (y0 + GH + 0.2) / 2, 0.09);
+    this.addCollider(new BoxCollider(new THREE.Vector3(0, half.y, -fd / 2).applyMatrix4(grp.matrixWorld), half, grp.quaternion));
+    this.mirror = new Mirror(this.ctx, this.group, { matrix: onPanel(xform([0, y0 + GH / 2, 0.001])), width: W, height: GH });
+  }
+
   // ---------- play ----------
 
   /** Start the night chosen by `id` ('full' or 'short'). Returns false if one's already chosen. */
@@ -397,6 +435,7 @@ export class LobbyLevel extends Level {
     this.sky.position.copy(this.ctx.player.headPos).setY(0);
     this.stars.position.copy(this.sky.position);
     this.fire.update(dt);
+    this.mirror.update(dt);
     const fire = { position: FIRE, radius: 0.6, height: 0.95 };
     for (const it of this.items) {
       if (it.kind !== 'offering') { it.updateLoose?.(dt, 0); continue; }
@@ -422,6 +461,7 @@ export class LobbyLevel extends Level {
 
   dispose(scene) {
     this.fire.dispose();
+    this.mirror.dispose();
     super.dispose(scene);
   }
 }

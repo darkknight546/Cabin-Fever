@@ -6,6 +6,8 @@
 //                                               the hood, so the rest is cut away)
 //   new PlayerAvatar(parent)                    another player: the whole figure, with eyes in the
 //                                               dark of the hood that glow and widen while they talk
+//   new PlayerAvatar(parent, { layer: 3 })      drawn only by cameras that see that layer (the
+//                                               mirror at the campfire shows you this way)
 // Each frame: setPose({ head: {pos, quat}, left: {pos, quat, grip, trigger, thumb, touching},
 // right: {...} }) with world-space poses, setVoiceLevel(0..1), update(dt). A hand's pos is the
 // game's hand point, the middle of the palm (what player.js and the network use); its quat is
@@ -68,8 +70,12 @@ function loadModel() {
 }
 
 export class PlayerAvatar {
-  constructor(parent, { local = false } = {}) {
+  /** Height of the ground under a world point. main.js points it at the current level. */
+  static groundAt = () => 0;
+
+  constructor(parent, { local = false, layer = null } = {}) {
     this.local = local;
+    this.layer = layer;
     this.root = new THREE.Group();
     this.root.name = local ? 'avatar-local' : 'avatar';
     parent.add(this.root);
@@ -204,6 +210,13 @@ export class PlayerAvatar {
       put('Head', new THREE.SphereGeometry(0.14, 10, 8).translate(0, 1.6, 0.02), cloth);
     }
     this._measure(hips, new THREE.Vector3(0, 1.636, -0.09));
+    this._applyLayer();
+  }
+
+  /** Put every part on this avatar's layer, if it has one. */
+  _applyLayer() {
+    if (this.layer === null) return;
+    this.root.traverse((o) => o.layers.set(this.layer));
   }
 
   // ---------- the real model ----------
@@ -250,6 +263,7 @@ export class PlayerAvatar {
       this.eyes = { mesh: eyesMesh, wide: dict.Wide, narrow: dict.Narrow, mat: eyesMesh.material };
       eyesMesh.material.emissiveIntensity = 0.6;
     }
+    this._applyLayer();
     this.modelLoaded = true;
   }
 
@@ -317,14 +331,23 @@ export class PlayerAvatar {
     if (!this.local) this._face(dt);
   }
 
-  /** Torso and head of another player's figure: hung from the shoulders, turned with the body. */
+  /**
+   * Torso and head of another player's figure: hung from the shoulders, turned with the body.
+   * With the head low (walking on your hands keeps it about a metre up), the robe folds down
+   * onto the ground instead of going through it: the hips squash, and the spine undoes the
+   * squash so the chest, arms and head keep their shape.
+   */
   _torso(chestTop, bodyQ) {
     const D = this.dims, head = this.pose.head;
+    let fold = 1;
     for (const name of ['Hips', 'Spine', 'Chest', 'Neck']) {
       const b = this.bone(name);
       if (!b) continue;
       const pos = _v.copy(b.userData.restPos).sub(D.chestTop).applyQuaternion(bodyQ).add(chestTop);
+      if (name === 'Hips') fold = this._fold(pos, b.userData.restPos.y);
       this._setWorld(b, pos, _q.copy(bodyQ).multiply(b.userData.restWorldQuat));
+      const sy = name === 'Hips' ? fold : name === 'Spine' ? 1 / fold : 1;
+      if (b.scale.y !== sy) { b.scale.set(1, sy, 1); b.updateMatrixWorld(true); }
     }
     const hb = this.bone('Head');
     const hp = _v.copy(hb.userData.restPos).sub(D.eyes).applyQuaternion(head.quat).add(head.pos);
@@ -332,8 +355,24 @@ export class PlayerAvatar {
     if (this.standinRobe) {
       this.standinRobe.position.copy(chestTop);
       this.standinRobe.quaternion.copy(bodyQ);
-      this.standinRobe.scale.set(1, Math.max(0.3, chestTop.y - 0.02), 1);
+      this.standinRobe.scale.set(1, Math.max(0.3, chestTop.y - this._groundY(chestTop) - 0.02), 1);
     }
+  }
+
+  /** Ground height under a point in avatar space, in avatar space. */
+  _groundY(p) {
+    const w = _w.copy(p).applyMatrix4(this.root.matrixWorld);
+    const g = PlayerAvatar.groundAt(w.x, w.z);
+    const e = this.root.matrixWorld.elements;
+    const sy = Math.hypot(e[4], e[5], e[6]) || 1;
+    return p.y - (w.y - g) / sy;
+  }
+
+  /** How far the robe below the hips has to fold (1 = not at all) for its hem to stay on the ground. */
+  _fold(hips, restHipsY) {
+    if (restHipsY <= 0.05) return 1;
+    const above = hips.y - this._groundY(hips);
+    return THREE.MathUtils.clamp(above / restHipsY, 0.15, 1);
   }
 
   /** Two-bone arm: shoulder to the wrist under your controller, elbow bent the natural way. */

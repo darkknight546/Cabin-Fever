@@ -8,6 +8,7 @@ import { LobbyLevel } from './levels/lobby.js';
 import { CabinLevel } from './levels/cabin.js';
 import { VRMenu } from './vrmenu.js';
 import { Multiplayer } from './net/multiplayer.js';
+import { PlayerAvatar } from './avatar.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -91,6 +92,9 @@ ctx.onBanner = (title, sub) => {
   clearTimeout(ctx._bt);
   ctx._bt = setTimeout(() => $('banner').classList.remove('show'), 4000);
 };
+
+// Figures of players fold their robes onto whatever floor is under them.
+PlayerAvatar.groundAt = (x, z) => ctx.level?.groundAt?.(x, z) ?? 0;
 
 ctx.level = new LobbyLevel(ctx);
 ctx.player.teleport(ctx.level.spawn);
