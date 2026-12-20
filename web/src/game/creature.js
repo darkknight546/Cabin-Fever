@@ -197,6 +197,8 @@ export class Creature {
     this.speed = speed;
     this.path = this._planPath(entrance);
     this.pathIndex = 0;
+    this.viaIndex = 0;
+    this.leaveVia = null;
     this.root.position.set(this.path[0].x, 0, this.path[0].z);
     this.root.visible = true;
     this.state = 'sneak';
@@ -234,6 +236,7 @@ export class Creature {
   /** Stilt only: give up the hunt and fade back into the trees. */
   callOff() {
     if (this.state !== 'lurk') return;
+    this.leaveVia = null;
     this.leaveTree = this._nearestTree(this.root.position);
     this.state = 'leave';
     this.play('Walk');
@@ -299,6 +302,12 @@ export class Creature {
       }
 
       case 'approach': {
+        // Round obstacles first (the gap in the porch railing), then up to the entrance.
+        const via = this.entrance.via;
+        if (via && this.viaIndex < via.length) {
+          if (this._atOrMove(dt, via[this.viaIndex], seen, 'Walk', 2.5)) this.viaIndex++;
+          break;
+        }
         if (this._atOrMove(dt, this.entrance.outside, seen, 'Walk', 2.5)) {
           this.faceTowards(this.entrance.center);
           ctx.noteVisit(this.entrance);
@@ -365,16 +374,24 @@ export class Creature {
       }
 
       case 'leave': {
-        // Back to the nearest cover, then gone.
+        // Back out the way it came, then to the nearest cover, then gone.
+        if (this.leaveVia && this.leaveIndex < this.leaveVia.length) {
+          if (this._atOrMove(dt, this.leaveVia[this.leaveIndex], false, 'Walk', 0, 1.6)) this.leaveIndex++;
+          break;
+        }
         const spot = this.hideSpot(this.leaveTree, ctx.headPos, 0, this.target);
         if (this._atOrMove(dt, spot, false, 'Walk', 0, 1.6)) this.hide();
         break;
       }
     }
+    // Stand on whatever is underfoot (the porch deck, the cabin floor).
+    if (this.root.visible && ctx.groundAt) this.root.position.y = ctx.groundAt(this.root.position.x, this.root.position.z);
   }
 
   _leave(ctx) {
     if (this.entrance?.model.kind === 'door') this.entrance.model.pushing = false;
+    this.leaveVia = this.entrance?.via ? [...this.entrance.via].reverse() : null;
+    this.leaveIndex = 0;
     this.leaveTree = this._nearestTree(this.root.position);
     this.state = 'leave';
     this.play('Walk');

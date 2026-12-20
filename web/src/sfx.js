@@ -1,7 +1,6 @@
 // Sound. Every sound is a CC0 recording from OpenGameArt (see assets/audio/LICENSES.md);
 // nothing is generated. The game calls sfx.play('hook', position); each hook picks one of
-// its recordings at random. Hooks with no recordings (wood and hammer sounds, until some
-// are found) stay silent.
+// its recordings at random. Hooks with no recordings stay silent.
 //
 // Positional sounds use the browser's 3D audio (HRTF), so in the headset you can tell
 // which window it's at.
@@ -37,11 +36,26 @@ export const SOUND_FILES = {
   drone: many('ambience', ['horror_drone']),
   music: many('music', ['depth_of_despair']),
   campfire: many('ambience', ['campfire_loop']),
+  // Fire, wood and tools
+  fire_catch: many('fire', ['catch_fire', 'flare_ignite']),
+  fire_crackle: many('fire', ['fire_crackle']),
+  item_land: many('wood', ['wood_fall_1', 'wood_fall_2', 'wood_fall_3']),
+  grab: many('wood', ['grab_1']),
+  board_place: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']),
+  nail_hit: many('wood', ['nail_hit_1', 'nail_hit_2']),
+  board_nailed: many('wood', ['hammer_ring_1']),
+  board_crack: many('wood', ['wood_crack_1', 'wood_crack_2', 'wood_crack_3']),
+  board_break: many('wood', ['wood_break_1', 'wood_break_2']),
+  door_creak: many('wood', ['door_creak_1', 'door_creak_2']),
+  door_slam: many('wood', ['door_slam_1']),
+  power_on: many('wood', ['metal_clank_1']),
 };
 
 // Loaded first, in the background, so the first scare isn't silent.
 const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
-  'stilt_spotted', 'hollow_scream', 'stilt_scream', 'jumpscare', 'phase_change', 'knock', 'crickets', 'wind', 'drone'];
+  'stilt_spotted', 'hollow_scream', 'stilt_scream', 'jumpscare', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
+  'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
+  'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on'];
 
 export class Sfx {
   constructor(listenerObject) {
@@ -101,29 +115,37 @@ export class Sfx {
     const gain = this.ctx.createGain();
     gain.gain.value = volume;
     let node = src.connect(gain);
-    if (position) {
-      const p = this.ctx.createPanner();
-      p.panningModel = 'HRTF';
-      p.distanceModel = 'inverse';
-      p.refDistance = 1.5;
-      p.rolloffFactor = 1.2;
-      if (p.positionX) { p.positionX.value = position.x; p.positionY.value = position.y; p.positionZ.value = position.z; }
-      else p.setPosition(position.x, position.y, position.z);
-      node = node.connect(p);
-    }
+    if (position) node = node.connect(this._panner(position));
     node.connect(this.master);
     src.start();
   }
 
-  /** Start (or re-level) a looping background sound. */
-  loop(name, volume = 1, fade = 2) {
+  _panner(position, refDistance = 1.5) {
+    const p = this.ctx.createPanner();
+    p.panningModel = 'HRTF';
+    p.distanceModel = 'inverse';
+    p.refDistance = refDistance;
+    p.rolloffFactor = 1.2;
+    if (p.positionX) { p.positionX.value = position.x; p.positionY.value = position.y; p.positionZ.value = position.z; }
+    else p.setPosition(position.x, position.y, position.z);
+    return p;
+  }
+
+  /**
+   * Start (or re-level) a looping sound. With a position ({x,y,z}) it plays from that spot in
+   * the world (the campfire crackles from the fire), otherwise everywhere at once.
+   */
+  loop(name, volume = 1, fade = 2, position = null) {
     const e = this.loops.get(name);
     if (e) {
       e.volume = volume;
       if (e.gain) e.gain.gain.setTargetAtTime(volume, this.ctx.currentTime, fade / 3);
+      if (position && e.panner?.positionX) {
+        e.panner.positionX.value = position.x; e.panner.positionY.value = position.y; e.panner.positionZ.value = position.z;
+      }
       return;
     }
-    const entry = { volume, fade };
+    const entry = { volume, fade, position: position ? { x: position.x, y: position.y, z: position.z } : null };
     this.loops.set(name, entry);
     if (this.ctx) this._startLoop(name, entry);
   }
@@ -139,9 +161,12 @@ export class Sfx {
     const gain = this.ctx.createGain();
     gain.gain.value = 0;
     gain.gain.setTargetAtTime(entry.volume, this.ctx.currentTime, entry.fade / 3);
-    src.connect(gain).connect(this.master);
-    src.start();
-    Object.assign(entry, { src, gain });
+    let node = src.connect(gain);
+    let panner = null;
+    if (entry.position) node = node.connect(panner = this._panner(entry.position, 2.5));
+    node.connect(this.master);
+    src.start(0, Math.random() * buf.duration); // loops start at a random point, so two never line up
+    Object.assign(entry, { src, gain, panner });
   }
 
   /** Fade every loop not named here to silence. */

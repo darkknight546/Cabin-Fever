@@ -1,4 +1,6 @@
-// Cabin Fever: PS1-era look for three.js (tested with r187), WebXR / Quest 3 friendly.
+// Cabin Fever: low-poly PS1-era horror look for three.js (tested with r187), WebXR / Quest 3 friendly.
+// Aimed at the feel of Chilla's Art and Puppet Combo games: photo-sourced, slightly crunchy textures,
+// heavy dark fog, 15-bit colour with ordered dither, a little vertex wobble and texture warp.
 //
 //   import * as PS1 from './ps1.js';
 //   PS1.setup(renderer, scene);                 // fog colour, background, render scale
@@ -7,24 +9,33 @@
 //   // every frame, before renderer.render:
 //   PS1.update(renderer, camera);
 //
-// What it does (all inside a patched MeshLambertMaterial, so lights, fog and skinning still work):
+// What it does (all inside a patched MeshLambertMaterial, so lights, fog, skinning, instancing and
+// normal maps still work):
 //  - Vertex wobble: positions snap to a grid in WORLD space around the head. The PS1 snapped to
 //    screen pixels; doing that per eye in VR makes the eyes disagree and shimmer, so we don't.
-//    The grid grows with distance, so far things wobble more.
-//  - Affine texture warp: the PS1's un-corrected texture mapping, blendable (full strength is
-//    very strong on big floor polygons in VR).
-//  - 15-bit colour (32 levels per channel) with 4x4 ordered (Bayer) dithering.
-//  - Pixelated textures: PS1.texture() sets nearest filtering.
+//    The grid grows with distance, so the wobble is the same size on screen near and far.
+//  - Affine texture warp: the PS1's un-corrected texture mapping, blended in and capped at a couple of
+//    texels, so big floor polygons can't swim (uncapped, it slides the ground around as you look).
+//  - 15-bit colour (32 levels per channel) with 4x4 ordered (Bayer) dithering, optional film grain.
+//  - Crunchy textures up close (nearest), smooth at a distance (trilinear mipmaps), so far
+//    textures don't sparkle when you move your head.
 //  - Linear fog to a flat colour, using three's own scene.fog.
 import * as THREE from 'three';
 
 // Shared by every PS1 material; change these live (e.g. PS1.uniforms.uSnap.value = 0).
 export const uniforms = {
-  uHead: { value: new THREE.Vector3() },   // centre of the head, world space
-  uSnap: { value: 0.012 },                 // wobble grid in metres at 1 m (0 = off). GUESS: tune in headset
-  uAffine: { value: 0.6 },                 // 0 = correct textures, 1 = full PS1 warp
+  uHead: { value: new THREE.Vector3() },   // centre of the head, world space (set by update())
+  uTime: { value: 0 },                     // seconds (set by update()), drives the grain
+  // Wobble grid at 1 m from the head, in metres (0 = off). 2026-12-20: cut from 0.012 to 0.002 at
+  // Conner's request ("tone it down a bunch but keep a little"): about 1 pixel of wobble in the headset.
+  uSnap: { value: 0.002 },
+  // Texture warp: how much of the PS1 affine error to apply (0 = none, 1 = full), and the most it
+  // may move a texture, in texels. Was 0.6 with no cap, which made the ground swim.
+  uAffine: { value: 0.35 },
+  uWarpTexels: { value: 1.5 },
   uSteps: { value: 31.0 },                 // colour levels per channel - 1 (31 = PS1 15-bit; 0 = off)
-  uDither: { value: 1.0 },                 // 0..1 dither strength
+  uDither: { value: 1.0 },                 // 0..1 ordered-dither strength
+  uGrain: { value: 0.0 },                  // 0..0.1 animated film grain (try 0.035 on desktop; subtle in VR)
 };
 
 export const settings = {
@@ -32,8 +43,11 @@ export const settings = {
   fogNear: 4,
   fogFar: 28,
   // Lower = chunkier and faster. In a headset this reads as softer, not blocky: the browser
-  // scales the eye image up smoothly. GUESS: 0.6 looks PS1-ish and frees GPU time on Quest 3.
+  // scales the eye image up smoothly. 0.6 looks PS1-ish and frees GPU time on Quest 3.
   xrFramebufferScale: 0.6,
+  // true: far textures are smoothed (no sparkle in VR). false: PS1-accurate nearest mipmaps.
+  smoothFar: true,
+  maxAnisotropy: 1,                        // filled in by setup() from the GPU
 };
 
 export function setup(renderer, scene, opts = {}) {
@@ -41,25 +55,33 @@ export function setup(renderer, scene, opts = {}) {
   scene.background = new THREE.Color(settings.fogColor);
   scene.fog = new THREE.Fog(settings.fogColor, settings.fogNear, settings.fogFar);
   renderer.antialias = false;
+  settings.maxAnisotropy = renderer.capabilities?.getMaxAnisotropy?.() || 1;
   if (renderer.xr && renderer.xr.setFramebufferScaleFactor) {
     renderer.xr.setFramebufferScaleFactor(settings.xrFramebufferScale); // must be before entering VR
   }
 }
 
 const _head = new THREE.Vector3();
+const _t0 = performance.now();
 export function update(renderer, camera) {
   // In VR, the XR camera's position is the centre between the eyes: both eyes share one grid.
   const cam = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
   cam.getWorldPosition(_head);
   uniforms.uHead.value.copy(_head);
+  uniforms.uTime.value = (performance.now() - _t0) / 1000;
 }
 
-export function texture(tex) {
+/**
+ * Set a texture up the PS1 way: tiling, sRGB, crunchy up close.
+ * opts.anisotropy (e.g. 4 for ground and floors seen at a slant), opts.data (true for normal maps:
+ * keeps them linear).
+ */
+export function texture(tex, opts = {}) {
   tex.magFilter = THREE.NearestFilter;
-  // Mipmaps stay on: PS1 had none, but without them far textures sparkle badly in a headset.
-  tex.minFilter = THREE.NearestMipmapNearestFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = settings.smoothFar ? THREE.LinearMipmapLinearFilter : THREE.NearestMipmapNearestFilter;
+  tex.colorSpace = opts.data ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  if (opts.anisotropy) tex.anisotropy = Math.min(opts.anisotropy, settings.maxAnisotropy);
   return tex;
 }
 
@@ -94,8 +116,12 @@ gl_Position = projectionMatrix * mvPosition;
 `;
 const FRAG_HEAD = /* glsl */`
 uniform float uAffine;
+uniform float uWarpTexels;
 uniform float uSteps;
 uniform float uDither;
+uniform float uGrain;
+uniform float uTime;
+uniform float uWarpScale;
 varying vec3 vAffineUv;
 float ps1Bayer( vec2 p ) {
   // 4x4 ordered dither, returns -0.5..0.5
@@ -108,12 +134,23 @@ float ps1Bayer( vec2 p ) {
 const FRAG_MAP = /* glsl */`
 #ifdef USE_MAP
   // uv*w / w after perspective-correct interpolation undoes the correction: PS1 affine mapping.
-  vec2 ps1Uv = mix( vMapUv, vAffineUv.xy / vAffineUv.z, uAffine );
-  diffuseColor *= texture2D( map, ps1Uv );
+  // The difference from the correct uv is scaled, then capped to uWarpTexels so it stays a wobble.
+  vec2 ps1Size = vec2( textureSize( map, 0 ) );
+  vec2 ps1Warp = ( vAffineUv.xy / vAffineUv.z - vMapUv ) * uAffine * uWarpScale * ps1Size;
+  ps1Warp = clamp( ps1Warp, -uWarpTexels, uWarpTexels ) / ps1Size;
+  vec4 ps1Texel = texture2D( map, vMapUv + ps1Warp );
+  #ifdef DECODE_VIDEO_TEXTURE
+    ps1Texel = sRGBTransferEOTF( ps1Texel );
+  #endif
+  diffuseColor *= ps1Texel;
 #endif
 `;
 const FRAG_END = /* glsl */`
 #include <dithering_fragment>
+if ( uGrain > 0.0 ) {
+  vec2 gp = floor( gl_FragCoord.xy ) + floor( uTime * 24.0 ) * vec2( 37.0, 17.0 );
+  gl_FragColor.rgb += ( fract( sin( dot( gp, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) - 0.5 ) * uGrain;
+}
 if ( uSteps > 0.0 ) {
   vec3 c = gl_FragColor.rgb + ps1Bayer( gl_FragCoord.xy ) * uDither / uSteps;
   gl_FragColor.rgb = floor( c * uSteps + 0.5 ) / uSteps;
@@ -121,37 +158,46 @@ if ( uSteps > 0.0 ) {
 `;
 
 /**
- * A PS1 material. Options are MeshLambertMaterial's (map, color, emissive, vertexColors,
- * transparent, alphaTest, side...) plus: snapScale (multiplies the global wobble, default 1).
+ * A PS1 material. Options are MeshLambertMaterial's (map, normalMap, color, emissive, vertexColors,
+ * transparent, alphaTest, side...) plus:
+ *   snapScale: multiplies the global wobble (default 1; 0 = rock steady, e.g. for UI and hands)
+ *   warpScale: multiplies the global texture warp (default 1; 0 = none)
  */
 export function material(opts = {}) {
-  const { snapScale = 1, ...rest } = opts;
+  const { snapScale = 1, warpScale = 1, ...rest } = opts;
   const mat = new THREE.MeshLambertMaterial(rest);
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale } });
+    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale } });
     shader.vertexShader = VERT_HEAD + shader.vertexShader.replace('#include <project_vertex>', VERT_PROJECT);
     shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
       .replace('#include <map_fragment>', FRAG_MAP)
       .replace('#include <dithering_fragment>', FRAG_END);
   };
-  mat.customProgramCacheKey = () => 'ps1-' + snapScale;
+  mat.customProgramCacheKey = () => 'ps1b-' + snapScale + '-' + warpScale;
   return mat;
 }
 
-/** Swap every mesh material under root for a PS1 one, keeping its texture, colour and vertex colours. */
+/** Swap every mesh material under root for a PS1 one, keeping its textures, colour and vertex colours. */
 export function convert(root, opts = {}) {
   root.traverse((o) => {
     if (!o.isMesh) return;
     const old = o.material;
     if (old && old.map) texture(old.map);
+    if (old && old.normalMap) texture(old.normalMap, { data: true });
     o.material = material({
       map: old ? old.map : null,
+      normalMap: old && old.normalMap ? old.normalMap : null,
       color: old && old.color ? old.color.clone() : 0xffffff,
+      emissive: old && old.emissive ? old.emissive.clone() : 0x000000,
+      emissiveMap: old && old.emissiveMap ? old.emissiveMap : null,
+      emissiveIntensity: old && old.emissiveIntensity !== undefined ? old.emissiveIntensity : 1,
       vertexColors: !!(o.geometry.attributes.color),
       side: old ? old.side : THREE.FrontSide,
       alphaTest: old ? old.alphaTest : 0,
+      transparent: old ? old.transparent : false,
       ...opts,
     });
+    o.material.name = old ? old.name : '';
     if (old) old.dispose();
   });
   return root;

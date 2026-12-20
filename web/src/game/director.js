@@ -210,6 +210,7 @@ export class Director {
       world: this.ctx.world,
       noteVisit: (e) => this.brain.noteVisit(e.id, this.time - e.lastWatched < 4),
       caught: () => this._caught(),
+      groundAt: (x, z) => this.level.groundAt?.(x, z) ?? 0,
     };
   }
 

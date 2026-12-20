@@ -1,5 +1,9 @@
-// The match: a cabin in a clearing in the woods. Board up the windows, hold the doors,
+// The match: a log cabin in a clearing in the woods. Board up the windows, hold the doors,
 // survive until sunrise.
+//
+// The scenery (log walls, roof, porch, yard, furniture) comes from cabin-build.js, merged into a
+// handful of meshes. This file owns everything that plays: the wall colliders, the openings and
+// their board slots, the doors, the lamps and the breaker.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { Level, tex } from './common.js';
@@ -8,19 +12,29 @@ import { Entrance } from '../game/barricade.js';
 import { Board, Hammer, BOARD_SIZE } from '../game/items.js';
 import { Director } from '../game/director.js';
 import { buildForest } from './forest.js';
+import { Batch, box, xform, seeded } from './build.js';
+import {
+  H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH,
+  cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps,
+} from './cabin-build.js';
 
-const H = 2.6;          // wall height
-const T = 0.2;          // wall thickness
-const HALF_X = 3, HALF_Z = 2.5;
-const WINDOW = { w: 0.9, bottom: 0.55, top: 1.35, slots: 3 };
+const FLOOR = 0.05;     // top of the cabin floor
+const WINDOW = { w: 0.9, bottom: 0.8, top: 1.72, slots: 3 };
 const DOOR = { w: 1.0, bottom: 0, top: 2.0, slots: 2 };
+// Boards go on the inside face, just clear of the casing trim around the opening.
+const SLOT_DEPTH = R + 0.035 + BOARD_SIZE.d / 2 + 0.006;
+// The yard around the cabin that the woods keep clear of: x0, x1, z0, z1.
+const YARD = [-4.3, 5.3, -4.0, 4.9];
 
-// Openings: which wall, position along it, kind.
+// Openings: which wall, position along it, kind. Doors hinge on one side (-1/+1 along the wall)
+// and swing inward. `via`: where a creature walks through on its way in (the gap in the porch
+// railing), so it doesn't walk through the rails.
+const RAIL_GAP = [PORCH.stepX, PORCH.z1 + 0.7];
 const OPENINGS = [
-  { id: 'front-door', wall: 'front', u: 0.8, kind: 'door', name: 'front door' },
-  { id: 'front-window', wall: 'front', u: -1.6, kind: 'window', name: 'front window' },
+  { id: 'front-door', wall: 'front', u: 0.8, kind: 'door', name: 'front door', hinge: -1, via: [RAIL_GAP] },
+  { id: 'front-window', wall: 'front', u: -1.6, kind: 'window', name: 'front window', via: [RAIL_GAP, [0.45, PORCH.z0 + 1.1]] },
   { id: 'back-window', wall: 'back', u: 1.4, kind: 'window', name: 'back window' },
-  { id: 'back-door', wall: 'back', u: -1.2, kind: 'door', name: 'back door' },
+  { id: 'back-door', wall: 'back', u: -1.2, kind: 'door', name: 'back door', hinge: 1 },
   { id: 'left-window', wall: 'left', u: 0, kind: 'window', name: 'left window' },
   { id: 'right-window', wall: 'right', u: 0, kind: 'window', name: 'right window' },
 ];
@@ -34,7 +48,6 @@ const WALLS = {
 };
 
 const _v = new THREE.Vector3();
-const _q = new THREE.Quaternion();
 
 export class CabinLevel extends Level {
   constructor(ctx, { lengthScale = 1 } = {}) {
@@ -42,133 +55,156 @@ export class CabinLevel extends Level {
     this.ctx = ctx;
     this.items = [];
     this.entrances = [];
-    this.spawn = new THREE.Vector3(0, 0, 0.6);
+    this.spawn = new THREE.Vector3(0, FLOOR, 0.6);
 
-    this.mats = {
-      ground: PS1.material({ map: tex('ForestFloor', 30) }),
-      wall: PS1.material({ map: tex('Planks', 2, 1) }),
-      floor: PS1.material({ map: tex('Planks', 3, 3), color: 0xb8a58a }),
-      frame: PS1.material({ map: tex('Planks', 0.5, 0.5), color: 0x8a7258 }),
-      door: PS1.material({ map: tex('Planks', 1, 1), color: 0x9c7a56 }),
-      metal: PS1.material({ color: 0x4a4d52 }),
-      table: PS1.material({ map: tex('Planks', 1, 0.5), color: 0x7a5a3a }),
+    const mats = this.mats = cabinMaterials();
+    Object.assign(mats, {
       lamp: new THREE.MeshBasicMaterial({ color: 0xffc070 }),
       lampOff: PS1.material({ color: 0x302820 }),
       lever: PS1.material({ color: 0xaa2a1a }),
-    };
+      door: PS1.material({ map: tex('cabin/DoorWood', 1, 1, 'Planks'), vertexColors: true }),
+      iron: PS1.material({ vertexColors: true }),
+      glass: PS1.material({ color: 0xa8bcc6, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }),
+    });
 
-    this._buildGround();
-    this._buildTrees();
-    this._buildCabin();
-    this._buildInterior();
-    this._scatterBoards();
+    const b = new Batch();
+    buildYard(b, this);
+    for (const [name, w] of Object.entries(WALLS)) this._wall(b, name, w);
+    this._corners();
+    buildRoof(b, this);
+    const porch = buildPorch(b, this);
+    buildInterior(b, this);
+    this.addCollider(new BoxCollider(new THREE.Vector3(0, FLOOR / 2, 0), new THREE.Vector3(IN_X, FLOOR / 2, IN_Z)));
+    for (const e of this.entrances) if (e.kind === 'window') { curtains(b, e); this._sash(b, e); }
+    this._lamps(b);
+    this._breaker(b);
+    b.build(this.group, mats);
+    paperProps(this.group);
+    this.porchLamp = porch.lantern;
+    this.group.add(porch.lantern);
 
+    // The woods, kept off the yard and the path out to the trees from the porch step.
+    const path = Array.from({ length: 8 }, (_, i) => [PORCH.stepX, PORCH.z1 + 1.2 + i * 1.5, 1.3]);
+    this.treeline = buildForest(this, {
+      seed: 7,
+      exclude: (x, z, pad = 0.6) => x > YARD[0] - pad && x < YARD[1] + pad && z > YARD[2] - pad && z < YARD[3] + pad,
+      reserve: path,
+    });
+
+    this._items();
     this.director = new Director(this, ctx, lengthScale);
   }
 
   // ---------- building ----------
 
-  _buildGround() {
-    const g = new THREE.Mesh(new THREE.PlaneGeometry(120, 120, 60, 60).rotateX(-Math.PI / 2), this.mats.ground);
-    this.group.add(g);
-    this.addCollider(new BoxCollider(new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(60, 0.5, 60)));
-    // Cabin floor, a hair above the ground.
-    const f = new THREE.Mesh(new THREE.PlaneGeometry(HALF_X * 2, HALF_Z * 2, 4, 4).rotateX(-Math.PI / 2), this.mats.floor);
-    f.position.y = 0.05; // clear of the ground, even with the PS1 wobble
-    this.group.add(f);
-  }
-
-  _buildTrees() {
-    this.treeline = buildForest(this);
-  }
-
-  _wallBox(wall, u0, u1, y0, y1) {
-    if (u1 - u0 < 1e-3 || y1 - y0 < 1e-3) return;
-    const w = WALLS[wall];
-    const mid = (u0 + u1) / 2, len = u1 - u0;
-    const pos = w.along === 'x' ? [mid, (y0 + y1) / 2, w.fixed] : [w.fixed, (y0 + y1) / 2, mid];
-    const size = w.along === 'x' ? [len, y1 - y0, T] : [T, y1 - y0, len];
-    this.box({ pos, size, mat: this.mats.wall });
-  }
-
-  _buildCabin() {
-    for (const [name, w] of Object.entries(WALLS)) {
-      const ops = OPENINGS.filter(o => o.wall === name).sort((a, b) => a.u - b.u);
-      // Front/back walls overlap the corners so there are no gaps.
-      let cursor = w.from - (w.along === 'x' ? T / 2 : 0);
-      const end = w.to + (w.along === 'x' ? T / 2 : 0);
-      for (const o of ops) {
-        const spec = o.kind === 'door' ? DOOR : WINDOW;
-        const u0 = o.u - spec.w / 2, u1 = o.u + spec.w / 2;
-        this._wallBox(name, cursor, u0, 0, H);
-        this._wallBox(name, u0, u1, 0, spec.bottom);
-        this._wallBox(name, u0, u1, spec.top, H);
-        cursor = u1;
-        this._makeEntrance(o, w, spec);
-      }
-      this._wallBox(name, cursor, end, 0, H);
+  _wall(b, name, w) {
+    const ops = OPENINGS.filter(o => o.wall === name).sort((a, c) => a.u - c.u)
+      .map(o => ({ ...(o.kind === 'door' ? DOOR : WINDOW), ...o }));
+    buildWall(b, name, w, ops);
+    // Solid wall between and around the openings. Front and back walls run to the outer corners.
+    const ext = w.along === 'x' ? R : 0;
+    let cursor = w.from - ext;
+    for (const o of ops) {
+      const u0 = o.u - o.w / 2, u1 = o.u + o.w / 2;
+      this._wallCollider(w, cursor, u0, 0, H);
+      this._wallCollider(w, u0, u1, 0, o.bottom);
+      this._wallCollider(w, u0, u1, o.top, H);
+      cursor = u1;
+      this._makeEntrance(b, o, w);
     }
-    // Ceiling (solid, you can climb onto the roof) and a pitched roof on top.
-    this.box({ pos: [0, H + 0.1, 0], size: [HALF_X * 2 + T, 0.2, HALF_Z * 2 + T], mat: this.mats.wall });
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 1.6, 4), this.mats.wall);
-    roof.position.set(0, H + 1.0, 0); roof.rotation.y = Math.PI / 4; roof.scale.set(1, 1, 0.85);
-    this.group.add(roof);
+    this._wallCollider(w, cursor, w.to + ext, 0, H);
   }
 
-  _makeEntrance(o, w, spec) {
+  _wallCollider(w, u0, u1, y0, y1) {
+    if (u1 - u0 < 1e-3 || y1 - y0 < 1e-3) return;
+    const mid = (u0 + u1) / 2, len = u1 - u0, ym = (y0 + y1) / 2, hh = (y1 - y0) / 2;
+    const center = w.along === 'x' ? new THREE.Vector3(mid, ym, w.fixed) : new THREE.Vector3(w.fixed, ym, mid);
+    const half = w.along === 'x' ? new THREE.Vector3(len / 2, hh, T / 2) : new THREE.Vector3(T / 2, hh, len / 2);
+    this.addCollider(new BoxCollider(center, half));
+  }
+
+  /** The log ends crossing at each corner, outside the room. */
+  _corners() {
+    const ext = 0.24, half = R + ext / 2;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      this.addCollider(new BoxCollider(
+        new THREE.Vector3(sx * (HALF_X + ext / 2), H / 2, sz * (HALF_Z + ext / 2)),
+        new THREE.Vector3(half, H / 2, half)));
+    }
+  }
+
+  _makeEntrance(b, o, w) {
     const along = w.along === 'x' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
     const center = w.along === 'x'
-      ? new THREE.Vector3(o.u, (spec.bottom + spec.top) / 2, w.fixed)
-      : new THREE.Vector3(w.fixed, (spec.bottom + spec.top) / 2, o.u);
-    const model = new Entrance(o.id, o.kind, spec.slots);
+      ? new THREE.Vector3(o.u, (o.bottom + o.top) / 2, w.fixed)
+      : new THREE.Vector3(w.fixed, (o.bottom + o.top) / 2, o.u);
+    const model = new Entrance(o.id, o.kind, o.slots);
     const e = {
       id: o.id, name: o.name, kind: o.kind, model, center, normal: w.normal.clone(), along,
       outside: center.clone().addScaledVector(w.normal, 1.0).setY(0),
       inside: center.clone().addScaledVector(w.normal, -1.3).setY(0),
-      width: spec.w, boards: new Array(spec.slots).fill(null), slots: [], lastWatched: 0,
+      via: o.via ? o.via.map(([x, z]) => new THREE.Vector3(x, 0, z)) : null,
+      width: o.w, top: o.top, bottom: o.bottom,
+      boards: new Array(o.slots).fill(null), slots: [], lastWatched: 0,
     };
-    // Where boards go: across the opening, on the inside face.
+    // Where boards go: across the opening, on the inside face. Board faces point outward so
+    // the nails show on the inside.
     const rotY = w.along === 'x' ? 0 : Math.PI / 2;
     const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, 0));
-    // Board faces point outward so nails show on the inside.
     if (w.normal.x + w.normal.z < 0) quat.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0)));
     const heights = o.kind === 'door' ? [0.7, 1.4] :
-      Array.from({ length: spec.slots }, (_, i) => spec.bottom + (spec.top - spec.bottom) * (i + 0.5) / spec.slots);
+      Array.from({ length: o.slots }, (_, i) => o.bottom + (o.top - o.bottom) * (i + 0.5) / o.slots);
     for (const y of heights) {
-      const pos = center.clone().setY(y).addScaledVector(w.normal, -(T / 2 + BOARD_SIZE.d / 2 + 0.01));
-      e.slots.push({ pos, quat });
+      e.slots.push({ pos: center.clone().setY(y).addScaledVector(w.normal, -SLOT_DEPTH), quat });
     }
-    // Frame trim, so openings read clearly in the dark.
-    const trim = (dx, dy, sx, sy) => {
-      const p = center.clone().addScaledVector(along, dx).setY(center.y + dy).addScaledVector(w.normal, -T / 2 - 0.01);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, 0.04), this.mats.frame);
-      m.position.copy(p); m.quaternion.copy(quat);
-      this.group.add(m);
-    };
-    const hgt = spec.top - spec.bottom;
-    trim(-spec.w / 2 - 0.04, 0, 0.08, hgt + 0.08); trim(spec.w / 2 + 0.04, 0, 0.08, hgt + 0.08);
-    trim(0, hgt / 2 + 0.04, spec.w + 0.16, 0.08);
-    if (o.kind === 'window') trim(0, -hgt / 2 - 0.04, spec.w + 0.16, 0.08);
-
-    if (o.kind === 'door') this._makeDoor(e, w, spec);
+    if (o.kind === 'door') this._makeDoor(b, e, o);
     this.entrances.push(e);
   }
 
-  _makeDoor(e, w, spec) {
-    // Hinged on one side, swings inward. Doors only sit on the front/back walls.
+  /** A plank door, hinged on one side, swinging inward. Doors only sit in the front and back walls. */
+  _makeDoor(b, e, o) {
+    const hinge = o.hinge ?? -1, dir = -hinge, w = o.w;
     const pivot = new THREE.Group();
-    pivot.position.copy(e.center).addScaledVector(e.along, -spec.w / 2).setY(0);
+    pivot.position.copy(e.center).addScaledVector(e.along, hinge * w / 2).addScaledVector(e.normal, -(R - 0.035)).setY(0);
     this.group.add(pivot);
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1, 2, 3, 1), this.mats.door);
-    panel.scale.set(spec.w - 0.04, spec.top - 0.02, 0.06);
-    panel.position.set(spec.w / 2, spec.top / 2, 0);
-    pivot.add(panel);
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, 0.05), this.mats.metal);
-    handle.position.set(spec.w - 0.12, 1.0, -e.normal.z * 0.06);
-    pivot.add(handle);
+
+    // The panel: the door texture once across each face, hinge side at u = 0.
+    const y0 = FLOOR + 0.008, pw = w - 0.06, ph = o.top - 0.015 - y0, pd = 0.05;
+    const geo = new THREE.BoxGeometry(pw, ph, pd, 2, 4, 1).translate(dir * (0.03 + pw / 2), y0 + ph / 2, 0);
+    const pos = geo.attributes.position, n = geo.attributes.normal, uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      const u = Math.abs(pos.getX(i)) / w, v = (pos.getY(i) - y0) / ph;
+      if (Math.abs(n.getX(i)) > 0.5) uv.setXY(i, 0.02 + (pos.getZ(i) + pd / 2) * 0.4, v);
+      else if (Math.abs(n.getY(i)) > 0.5) uv.setXY(i, u, 0.97 + (pos.getZ(i) + pd / 2) * 0.4);
+      else uv.setXY(i, u, v);
+    }
+    const db = new Batch();
+    db.add('door', geo, null, 0.92);
+    // Iron pull handles on both faces, by the latch edge.
+    const hx = dir * (w - 0.13);
+    for (const face of [1, -1]) {
+      const z = face * e.normal.z;
+      db.add('iron', box(0.022, 0.2, 0.022, 1), xform([hx, 1.0, z * (pd / 2 + 0.045)]), 0x2a2a2a);
+      for (const dy of [-0.085, 0.085]) db.add('iron', box(0.018, 0.018, 0.05, 1), xform([hx, 1.0 + dy, z * (pd / 2 + 0.022)]), 0x2a2a2a);
+    }
+    db.add('iron', box(0.05, 0.03, 0.03, 1), xform([dir * (w - 0.06), 1.15, -e.normal.z * (pd / 2 + 0.015)]), 0x2a2a2a); // latch
+    db.build(pivot, { door: this.mats.door, iron: this.mats.iron });
+
+    // Collider stand-in (a unit box scaled to the panel) and the handle you grab to hold it shut.
+    const panel = new THREE.Object3D();
+    panel.position.set(dir * (0.03 + pw / 2), y0 + ph / 2, 0);
+    panel.scale.set(pw, ph, pd + 0.02);
+    const handle = new THREE.Object3D();
+    handle.position.set(hx, 1.0, -e.normal.z * (pd / 2 + 0.045));
+    pivot.add(panel, handle);
     const collider = this.addCollider(new BoxCollider(new THREE.Vector3(), new THREE.Vector3(), null, e));
-    e.door = { pivot, panel, handle, collider, sign: w.normal.z > 0 ? 1 : -1, rattle: 0 };
+    e.door = { pivot, panel, handle, collider, sign: -e.normal.z * hinge, rattle: 0 };
     this._syncDoor(e);
+
+    // Threshold board across the bottom of the opening.
+    const th = e.center.clone().setY(FLOOR / 2 + 0.005);
+    b.add('trim', box(w, FLOOR + 0.01, T + 0.04, 0.6), xform(th.toArray()), 0.5);
+    this.addCollider(new BoxCollider(th, new THREE.Vector3(w / 2, FLOOR / 2 + 0.005, T / 2 + 0.02)));
   }
 
   _syncDoor(e) {
@@ -178,59 +214,97 @@ export class CabinLevel extends Level {
     d.collider.syncFromMesh(d.panel);
   }
 
-  _buildInterior() {
-    // Table with the hammer on it.
-    this.box({ pos: [-1.9, 0.72, -1.75], size: [1.3, 0.06, 0.7], mat: this.mats.table });
-    for (const [x, z] of [[-2.45, -2.0], [-1.35, -2.0], [-2.45, -1.5], [-1.35, -1.5]]) {
-      this.box({ pos: [x, 0.35, z], size: [0.06, 0.7, 0.06], mat: this.mats.table, collide: false });
+  /** What's left of a window: the sash frame in the middle of the wall and a few shards of glass. */
+  _sash(b, e) {
+    const yaw = e.along.x ? 0 : Math.PI / 2;
+    const at = (u, y) => e.center.clone().addScaledVector(e.along, u).setY(y).toArray();
+    const w = e.width - 0.05, fw = 0.045, mid = (e.top + e.bottom) / 2;
+    const lo = e.bottom + 0.012, hi = e.top - 0.012;
+    b.add('trim', box(w, fw, 0.04, 0.6), xform(at(0, lo + fw / 2), [0, yaw, 0]), 0.72);
+    b.add('trim', box(w, fw, 0.04, 0.6), xform(at(0, hi - fw / 2), [0, yaw, 0]), 0.72);
+    b.add('trim', box(w, 0.04, 0.05, 0.6), xform(at(0, mid), [0, yaw, 0]), 0.72);
+    for (const s of [-1, 1]) b.add('trim', box(fw, hi - lo, 0.04, 0.6), xform(at(s * (w / 2 - fw / 2), mid), [0, yaw, 0]), 0.72);
+
+    // Shards still stuck in the corners of each pane.
+    const rnd = seeded(e.id.length * 13 + e.center.x * 7 + e.center.z * 3);
+    const iu = w / 2 - fw, panes = [[lo + fw, mid - 0.02], [mid + 0.02, hi - fw]];
+    const pts = [];
+    for (const [y0, y1] of panes) {
+      for (const [cu, cy, su, sy] of [[-iu, y0, 1, 1], [iu, y0, -1, 1], [-iu, y1, 1, -1], [iu, y1, -1, -1]]) {
+        if (rnd() < 0.3) continue;
+        const a = 0.06 + rnd() * 0.22, c = 0.05 + rnd() * 0.18;
+        pts.push([cu, cy], [cu + su * a, cy], [cu + su * a * 0.2 * rnd(), cy + sy * c]);
+      }
     }
+    if (!pts.length) return;
+    const arr = new Float32Array(pts.length * 3);
+    pts.forEach(([u, y], i) => {
+      const p = e.center.clone().addScaledVector(e.along, u).setY(y).addScaledVector(e.normal, 0.004);
+      p.toArray(arr, i * 3);
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    b.add('glass', g, null, 1);
+  }
+
+  /** Two shaded lamps hanging from the beams, fed by the generator out back. */
+  _lamps(b) {
+    this.lamps = [];
+    const beam = H - 0.2;
+    for (const x of [-1.5, 1.5]) {
+      const y = 2.04, z = 0.0;
+      b.add('paint', new THREE.CylinderGeometry(0.005, 0.005, beam - (y + 0.13), 3), xform([x, (beam + y + 0.13) / 2, z]), 0x141414);
+      b.add('paint', new THREE.CylinderGeometry(0.02, 0.02, 0.04, 6), xform([x, y + 0.13, z]), 0x1e1e1e);
+      b.add('paint', new THREE.ConeGeometry(0.16, 0.1, 12), xform([x, y + 0.06, z]), 0x30443a); // enamel shade
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), this.mats.lamp);
+      bulb.position.set(x, y, z);
+      const light = new THREE.PointLight(0xffb060, 3, 9, 1.4);
+      light.position.set(x, y - 0.12, z);
+      this.group.add(bulb, light);
+      this.lamps.push({ bulb, light, base: 3 });
+    }
+  }
+
+  /** Breaker box by the back window: slap it to bring the power back. */
+  _breaker(b) {
+    const pos = new THREE.Vector3(2.5, 1.15, -IN_Z + 0.055);
+    b.add('paint', box(0.32, 0.42, 0.09, 1), xform(pos.toArray()), 0x4a4d52);
+    b.add('paint', box(0.34, 0.025, 0.11, 1), xform([pos.x, pos.y + 0.22, pos.z + 0.01]), 0x3a3c40);
+    b.add('paint', box(0.03, H - 0.2 - (pos.y + 0.21), 0.03, 1), xform([pos.x + 0.11, (H - 0.2 + pos.y + 0.21) / 2, -IN_Z + 0.025]), 0x2a2a2a);
+    const collider = this.addCollider(new BoxCollider(pos.clone(), new THREE.Vector3(0.16, 0.21, 0.05), null, 'breaker'));
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.06), this.mats.lever);
+    lever.position.copy(pos).add(new THREE.Vector3(0, 0.05, 0.075));
+    this.group.add(lever);
+    this.breaker = { box: collider, lever, pos };
+  }
+
+  _items() {
     const hammer = new Hammer(this.group);
     hammer.object.position.set(-1.9, 0.77, -1.7);
     hammer.layFlat();
     this.items.push(hammer);
     this.hammer = hammer;
 
-    // Two lanterns hanging from the ceiling.
-    this.lamps = [];
-    for (const x of [-1.5, 1.5]) {
-      const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.14), this.mats.lamp);
-      bulb.position.set(x, H - 0.35, 0);
-      const cord = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.25, 0.01), this.mats.metal);
-      cord.position.set(x, H - 0.12, 0);
-      const light = new THREE.PointLight(0xffb060, 3, 9, 1.4);
-      light.position.set(x, H - 0.5, 0);
-      this.group.add(bulb, cord, light);
-      this.lamps.push({ bulb, light, base: 3 });
-    }
-
-    // Breaker box: slap it to bring the power back.
-    const breakerPos = new THREE.Vector3(2.5, 1.0, -HALF_Z + T / 2 + 0.06);
-    const box = this.box({ pos: breakerPos.toArray(), size: [0.32, 0.42, 0.1], mat: this.mats.metal, owner: 'breaker' });
-    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.06), this.mats.lever);
-    lever.position.copy(breakerPos).add(new THREE.Vector3(0, 0.05, 0.08));
-    this.group.add(lever);
-    this.breaker = { box, lever, pos: breakerPos };
-  }
-
-  _scatterBoards() {
-    // A stack inside...
+    // A stack of boards inside...
     for (let i = 0; i < 5; i++) {
       const b = new Board(this.group);
-      b.object.position.set(1.9, 0.03 + i * 0.045, -1.7);
+      b.object.position.set(1.9, FLOOR + 0.022 + i * 0.042, -1.7);
       b.object.rotation.set(0, 0.1 * (i % 2), 0);
       b.layFlat();
       this.items.push(b);
     }
     // ...and more out in the clearing for whoever goes to get them at dusk.
-    let seed = 3;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < 9; i++) {
-      const a = i / 9 * Math.PI * 2 + rnd() * 0.4, d = 4.2 + rnd() * 4;
+    const rnd = seeded(3);
+    for (let i = 0, placed = 0; placed < 9 && i < 60; i++) {
+      const a = placed / 9 * Math.PI * 2 + rnd() * 0.5, d = 5.2 + rnd() * 3.8;
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (x > YARD[0] && x < YARD[1] && z > YARD[2] && z < YARD[3]) continue;
       const b = new Board(this.group);
-      b.object.position.set(Math.cos(a) * d, 0.03, Math.sin(a) * d);
+      b.object.position.set(x, 0.03, z);
       b.object.rotation.set(0, rnd() * 3, 0);
       b.layFlat();
       this.items.push(b);
+      placed++;
     }
   }
 
@@ -238,12 +312,22 @@ export class CabinLevel extends Level {
 
   get power() { return this.director.powerOn; }
 
+  /** Height of what you'd stand on at (x, z): the cabin floor, the porch, or the ground. */
+  groundAt(x, z) {
+    if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return FLOOR;
+    if (x > PORCH.x0 && x < PORCH.x1 && z > PORCH.z0 && z < PORCH.z1) return PORCH.top;
+    return 0;
+  }
+
   setLamps(on, flicker = 0) {
+    let lit = false;
     for (const l of this.lamps) {
       const f = on ? 1 - flicker * Math.random() : 0;
       l.light.intensity = l.base * f;
       l.bulb.material = f > 0.3 ? this.mats.lamp : this.mats.lampOff;
+      lit ||= f > 0.3;
     }
+    this.porchLamp.material = lit ? this.mats.lamp : this.mats.lampOff;
   }
 
   /** A board let go of: snap it into a free slot if it's held up to an entrance. */
@@ -273,7 +357,7 @@ export class CabinLevel extends Level {
     board.slot = { entrance: e, index: i };
     board.object.position.copy(e.slots[i].pos);
     board.object.quaternion.copy(e.slots[i].quat);
-    board.object.scale.x = e.kind === 'door' ? 1.0 : 0.95;
+    board.object.scale.x = 1.0;
     board.resting = true;
     board.collider = this.addCollider(new BoxCollider(new THREE.Vector3(), new THREE.Vector3(), null, board).syncFromMesh(board.object));
     this.ctx.sfx.play('board_place', board.object.position);
@@ -297,20 +381,24 @@ export class CabinLevel extends Level {
   /** The creature hits an entrance. */
   strike(e) {
     const res = e.model.strike();
-    this.ctx.sfx.play('hollow_strike', e.outside.clone().setY(1.6));
+    const sfx = this.ctx.sfx;
+    sfx.play('hollow_strike', e.outside.clone().setY(1.6));
     if (res.type === 'boardOff') {
       const wasNailed = e.boards[res.slot]?.nails.length >= 2;
       this._dropBoard(e, res.slot, wasNailed);
-      this.ctx.sfx.play('board_off', e.center);
+      sfx.play('board_off', e.center);
+      sfx.play(wasNailed ? 'board_break' : 'item_land', e.center);
     } else if (res.type === 'boardHit') {
-      this.ctx.sfx.play('board_hit', e.center);
+      sfx.play('board_hit', e.center);
+      sfx.play('board_crack', e.center, { volume: 0.8 });
       const b = e.boards[res.slot];
       if (b) b.shake = 0.3;
     } else if (res.type === 'reach') {
-      this.ctx.sfx.play('reach', e.center);
+      sfx.play('reach', e.center);
       this.ctx.player.banner('', `Something is reaching in the ${e.name}!`, '#ff8a70');
     } else if (res.type === 'push') {
-      this.ctx.sfx.play('door_push', e.center);
+      sfx.play('door_push', e.center);
+      sfx.play('door_creak', e.center, { volume: 0.9 });
     }
     // Feel it through your hands if you're touching that entrance.
     for (const h of this.ctx.player.hands) {
@@ -392,6 +480,7 @@ export class CabinLevel extends Level {
       }
       e.model.held = held;
       e.model.update(dt);
+      if (e.door.rattle > 0 && e.door.rattle - dt <= 0.9 && e.door.rattle > 0.9) this.ctx.sfx.play('door_creak', e.center, { volume: 0.6 });
       e.door.rattle = Math.max(0, e.door.rattle - dt);
       this._syncDoor(e);
     }
@@ -404,10 +493,11 @@ export class CabinLevel extends Level {
 
     // Loose items fall; boards being hit shake.
     for (const it of this.items) {
-      it.updateLoose(dt, 0);
+      const p = it.object.position;
+      it.updateLoose(dt, this.groundAt(p.x, p.z));
       if (it.shake > 0) {
         it.shake -= dt;
-        it.object.position.copy(it.slot ? it.slot.entrance.slots[it.slot.index].pos : it.object.position)
+        p.copy(it.slot ? it.slot.entrance.slots[it.slot.index].pos : p)
           .addScaledVector(it.slot ? it.slot.entrance.normal : _v.set(0, 0, 0), -Math.sin(it.shake * 40) * 0.015);
       }
     }

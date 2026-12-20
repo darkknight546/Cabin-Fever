@@ -1,0 +1,19 @@
+# Texture credits
+
+Every texture here was made for Cabin Fever from CC0 (public domain) photographs found on
+OpenGameArt.org: cropped, made seamless, recoloured, combined and reduced to 256-colour PNGs.
+CC0 needs no attribution, but the authors are credited here anyway.
+
+| Source pack (OpenGameArt, CC0) | Author | Used for |
+|---|---|---|
+| [Photo Texture Pack](https://opengameart.org/content/photo-texture-pack) | Drummyfish | Bark, Firewood (tree_bark), Curtain, LogEnd (stump), HearthBrick (wall_bricks), RoofTin (metal_rusty), Dirt (ground_dirt), Flame (fire, fire2), DoorWood iron fittings (metal_rusty) |
+| [Yet Another Photo Texture Pack](https://opengameart.org/content/yet-another-photo-texture-pack) | Drummyfish | Chinking (wall_dirty), Needles (conifers2) |
+| [Seamless Realistic Texture Pack Vol. 1](https://opengameart.org/content/seamless-realistic-texture-pack-vol-1) | ZaninDevelopers | Stone (Cobblestone), ForestFloor (Mulch), Ash (Cement2) |
+| [Free texture resource pack: metal, nature, wood and structures](https://opengameart.org/content/free-texture-resource-pack-metal-nature-wood-and-structures) | rubberduck | LogWall, CharredWood (old sleepers), FloorBoards, Planks, RoofShingles, WindowFrame, DoorWood (weathered boards) |
+| [Free texture resource pack: moss, rock, patterns and misc](https://opengameart.org/content/free-texture-resource-pack-moss-rock-patterns-and-misc) | rubberduck | RoofShingles moss, FireStone (rock) |
+| [Free texture resource pack: wood, structure, walls and textile](https://opengameart.org/content/free-texture-resource-pack-wood-structure-walls-and-textile) | rubberduck | Rug (woven rag rug) |
+| [Tileable Dirt Textures](https://opengameart.org/content/tileable-dirt-textures) | Cethiel | ForestFloor leaves and needles |
+| [Night Sky Stars and Galaxies](https://opengameart.org/content/night-sky-stars-and-galaxies) | Fupi | NightSky |
+| ForestAtlas (forest props: bark strips, spruce branch, fern, grass and leaf cards) | Drummyfish, ZaninDevelopers, rubberduck | Same packs as above: tree_bark and weed_leaf (Photo Texture Pack), Grass (Seamless Realistic Vol. 1), old sleepers and moss (rubberduck) |
+
+The scripts that build them are in `ps1-horror/source/textures/`.
