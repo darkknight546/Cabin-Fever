@@ -43,6 +43,10 @@ await edit('app/build.gradle', [
   [`targetSdkVersion ${SDK}`,
     (t) => new RegExp(`targetSdkVersion ${SDK}\\b`).test(t) && !/targetSdkVersion (?!34\b)\d+/.test(t),
     (t) => t.replace(/([ \t]*)targetSdkVersion \d+/g, `$1//noinspection ExpiredTargetSdkVersion\n$1targetSdkVersion ${SDK}`)],
+  // Every Quest runs 64-bit ARM; the Horizon libraries also ship x86 and 32-bit copies (about 4 MB).
+  ['native code for 64-bit ARM only',
+    (t) => /abiFilters\s+'arm64-v8a'/.test(t),
+    (t) => t.replace(/(\n([ \t]*)defaultConfig\s*\{[ \t]*\r?\n)/, "$1$2    ndk { abiFilters 'arm64-v8a' }\n")],
 ]);
 
 await edit('app/src/main/AndroidManifest.xml', [
