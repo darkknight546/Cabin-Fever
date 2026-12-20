@@ -1,0 +1,832 @@
+// Keeps everyone's game in step: which level you're in, the things people carry, the night in
+// the cabin, and the sounds and messages that go with it.
+//
+// One player's game, the host's, is the real one. Everyone sends where their head and hands
+// are 20 times a second, and asks the host when they want to change something (grab a board,
+// nail it, hit the breaker). The host sends back a snapshot of the world 10 times a second,
+// plus the sounds and messages its game makes.
+//
+// What you do with your own hands happens at once on your own headset (you hear your nail go
+// in straight away); the host then makes it real for everyone else.
+import * as THREE from 'three';
+import { packPose, packV, packPQ, unpackPQ, unpackV, levelKey, parseLevelKey, MM } from './codec.js';
+import { ClockSync, SampleBuffer, lerpV, slerpQ } from './interp.js';
+import { cabinSnapshot, CabinMirror } from './cabin-sync.js';
+import { wallBetween } from './occlusion.js';
+
+const POSE_EVERY = 1 / 20;   // seconds between your pose updates
+const SNAP_EVERY = 1 / 10;   // seconds between the host's world snapshots
+export const DELAY_MS = 140; // the host's world is drawn this far in the past, to glide between snapshots
+const FULL_EVERY = 10;       // every 10th snapshot repeats every item, for anyone who missed something
+const GRAB_RETRY_MS = 1200;  // the host hasn't confirmed a grab by now: ask again
+const SIM_AFTER_RELEASE_MS = 700; // after you let go, your headset moves the item until the host catches up
+const LEFT_BEHIND_S = 2;     // the host drops what a player was holding once they've left the level this long
+
+// Sounds each headset works out for itself and never sends: your own grabs, and creature
+// footsteps and murmurs (worked out from where each listener is).
+export const LOCAL_ONLY = new Set(['grab', 'creature_step', 'hollow_near', 'stilt_near']);
+// Sounds your own headset plays straight away for what your own hands did; the host sends them
+// to everyone else.
+export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed']);
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const text = (v, max = 90) => String(v ?? '').slice(0, max);
+const ONE = new THREE.Vector3(1, 1, 1);
+const _m = new THREE.Matrix4();
+const _m2 = new THREE.Matrix4();
+const _v = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+
+/** What kind of place a level is: 'cabin' (a night) or 'lobby' (the camp before a match). */
+export function levelKind(level) {
+  if (!level) return '';
+  return level.netKind || (level.director ? 'cabin' : 'lobby');
+}
+
+/** What another headset needs to build the same level. */
+function levelOpts(level) {
+  return level?.director ? { ls: level.director.clock.lengthScale } : {};
+}
+
+/** A night's length from the network: 1 = full night, 0.5 = short. */
+export const cleanLength = (ls) => (typeof ls === 'number' && ls >= 0.1 && ls <= 3 ? ls : 1);
+
+export class GameSync {
+  /**
+   * @param {object} ctx      the game
+   * @param {NetSession} session
+   * @param {object} opts {voice, remotes: RemotePlayers, load(kind, opts): switch level locally, now}
+   */
+  constructor(ctx, session, { voice = null, remotes, load, now = () => performance.now() } = {}) {
+    this.ctx = ctx;
+    this.session = session;
+    this.voice = voice;
+    this.remotes = remotes;
+    this.load = load;
+    this.now = now;
+    this.onLevel = null;  // (level, kind): a new level is up
+    this.onFrame = null;  // (dt): every frame, after the game
+
+    this.level = null;
+    this.kind = '';
+    this.epoch = Math.floor(Math.random() * 1e6); // which level this is; the host counts up from here
+    this.target = null;   // where the host is: {kind, epoch, opts}
+    this.followAt = 0;
+    this.switchAt = 0;
+    this.mirror = null;
+
+    this.hostClock = new ClockSync();
+    this.items = [];      // per item index: ownership, smoothing, what we last sent
+    this.heldPrev = new Map(); // item -> anchor, what your hands held last frame
+    this.heads = [];
+    this.poseTimer = 0;
+    this.snapTimer = 0;
+    this.snapCount = 0;
+    this.forceFull = true;
+    this.fx = [];         // effects to send at the end of the frame
+    this.origin = null;   // while handling a player's request: they already saw and heard it
+    this.inUpdate = false;
+    this.inLevelUpdate = false;
+
+    this.spoke = new Set();  // players who've said something (so there's a voice to copy)
+    this.muted = new Set();  // players whose voice you've muted
+    this.mimicTimer = rand(25, 45);
+    this.teammateWasVisible = false;
+    this.teammateCall = 0;
+
+    this._wrapEffects();
+    session.on('po', (d, from) => this._onPose(d, from));
+    session.on('ws', (d, from) => this._onSnapshot(d, from));
+    session.on('fx', (d, from) => this._onFx(d, from));
+    session.on('rq', (d, from) => this._onRequest(d, from));
+    session.on('lv', (d, from) => this._onLevelMsg(d, from));
+    session.listen('host', (id, prev) => this._onHostChange(id, prev));
+    session.listen('leave', (id) => this._onPeerLeave(id));
+    session.listen('peers', () => {
+      this.forceFull = true;
+      this.poseTimer = 0;
+      if (this.isHost && this.level) this._announceLevel();
+    });
+    session.listen('state', (s) => { if (s !== 'online') { this.spoke.clear(); this.muted.clear(); } });
+  }
+
+  // ---------- who's who ----------
+
+  get myId() { return this.session.id || 'me'; }
+  get isClient() { return this.session.isClient; }
+  get isHost() { return !this.session.isClient; }
+  get online() { return this.session.state === 'online'; }
+  get levelKey() { return levelKey(this.kind, this.epoch); }
+
+  nameOf(id) {
+    if (!id || id === this.myId || id === 'me') return this.session.name;
+    return this.session.peers.get(id)?.name || 'Camper';
+  }
+
+  /** Heads of everyone in this level, yours first: [{id, pos, dir, me}]. */
+  allHeads() {
+    if (!this.heads.length) this._collectHeads();
+    return this.heads;
+  }
+
+  /** Is another player holding this door shut? */
+  doorHeld(entranceId) {
+    for (const p of this.remotes.all()) if (p.present && p.latest?.doors.includes(entranceId)) return true;
+    return false;
+  }
+
+  /** A message for one player only (you, or someone else). */
+  bannerFor(id, title, sub = '', color) {
+    if (!id || id === this.myId || id === 'me' || !this.isHost) this._banner(title, sub, color);
+    else this._queueFx({ k: 'b', a: title || '', s: sub || '', c: color }, null, id);
+  }
+
+  /** Mute (or unmute) one player's voice, for you only. */
+  setMuted(id, on) {
+    if (on) this.muted.add(id); else this.muted.delete(id);
+    this.voice?.setPeerBlocked(id, on);
+  }
+
+  /** The moment in the host's clock that the world is drawn at (for smoothing). */
+  renderTime() {
+    return this.hostClock.offset === null ? -Infinity : this.now() - this.hostClock.offset - DELAY_MS;
+  }
+
+  // ---------- every frame ----------
+
+  /** Call at the start of every frame, before the player and level update. */
+  beforeUpdate() {
+    this.session.tick();
+    this._checkLevel();
+    this._follow();
+    this.inUpdate = true;
+  }
+
+  /** Call every frame after the player and level update, before drawing. */
+  afterUpdate(dt) {
+    this.inUpdate = false;
+    if (!this.level) return;
+    const now = this.now();
+    this._trackHeld(now);
+    this.remotes.update(dt, this.levelKey);
+    this._collectHeads();
+    this._updateItems(dt, now);
+    if (this.voice) { this.voice.attach(); this.voice.update(dt); }
+    this._noteSpeakers();
+    if (this.online) {
+      this.poseTimer -= dt;
+      if (this.poseTimer <= 0) {
+        this.poseTimer = Math.max(0, this.poseTimer + POSE_EVERY);
+        this._sendPose(now);
+      }
+    }
+    if (this.isHost) {
+      this._hostItems(dt);
+      if (this.kind === 'cabin') this._hostMimic(dt);
+      if (this.online && this.session.peerCount) {
+        this.snapTimer -= dt;
+        if (this.snapTimer <= 0) { this.snapTimer = SNAP_EVERY; this._sendSnapshot(now); }
+      }
+    }
+    this._flushFx(now);
+    this.onFrame?.(dt);
+  }
+
+  // ---------- levels ----------
+
+  _checkLevel() {
+    const level = this.ctx.level;
+    if (level === this.level) return;
+    this.level = level;
+    this.kind = levelKind(level);
+    this.items = [];
+    this.heldPrev = new Map();
+    this.mirror = null;
+    this.forceFull = true;
+    this.snapCount = 0;
+    this.teammateWasVisible = false;
+    this.mimicTimer = rand(25, 45);
+    const t = this.target;
+    if (this.isClient) this.epoch = t && t.kind === this.kind ? t.epoch : -1; // -1: not where the host is yet
+    else this.epoch = (this.epoch < 0 ? Math.floor(Math.random() * 1e6) : this.epoch) + 1;
+    if (!level) return;
+    this._prepare(level);
+    if (this.isHost) this._announceLevel();
+    this.onLevel?.(level, this.kind);
+  }
+
+  _prepare(level) {
+    // On every player but the host, the level's own logic runs with shared sounds and messages
+    // muted: the host's game makes those and sends them.
+    const update = level.update.bind(level);
+    level.update = (dt) => {
+      this.inLevelUpdate = true;
+      try { update(dt); } finally { this.inLevelUpdate = false; }
+    };
+    if (this.kind !== 'cabin' || !level.director) return;
+
+    const d = level.director;
+    const strike = level.strike.bind(level);
+    level.strike = (e) => {
+      const res = strike(e);
+      this._queueFx({ k: 'z', e: level.entrances.indexOf(e) }, null); // players touching it feel the hit
+      return res;
+    };
+    const nail = level._nail.bind(level);
+    level._nail = (e, i) => {
+      nail(e, i);
+      if (this.isClient) {
+        this.request({ n: [level.entrances.indexOf(e), i] });
+        this.mirror?.predict(e, i);
+      }
+    };
+    const restore = d.restorePower.bind(d);
+    d.restorePower = () => { if (this.isClient) this.request({ b: 1 }); else restore(); };
+    if (this.isClient) this._mirrorOn();
+  }
+
+  _mirrorOn() {
+    if (this.kind !== 'cabin' || this.mirror || !this.level?.director) return;
+    this.mirror = this.level.mirror = new CabinMirror(this.level, this);
+  }
+
+  /** The host left mid-night and it's our game now. Pick up where the mirror was. */
+  _takeOver() {
+    const level = this.level;
+    this.mirror = null;
+    level.mirror = null;
+    const d = level.director;
+    // The creatures were only being drawn here, without their plans: send them back to the woods.
+    for (const cr of d.creatures) cr.hide();
+    if (d.teammate) d.teammate.group.visible = false;
+    d.nextVisit = Math.max(d.nextVisit, 6);
+    level.items.forEach((it, i) => {
+      const st = this.items[i];
+      if (it.heldBy === 'remote' && !(st?.owner && this.session.peers.get(st.owner)?.hello)) {
+        it.heldBy = null;
+        if (st) st.owner = '';
+      }
+      if (!it.heldBy && !it.slot) { it.resting = false; it.velocity?.set(0, 0, 0); } // settle where they are
+    });
+  }
+
+  _announceLevel() {
+    if (this.online) this.session.send('lv', { k: this.levelKey, o: levelOpts(this.level) });
+  }
+
+  _onLevelMsg(d, from) {
+    if (!d || from !== this.session.hostId || typeof d.k !== 'string') return;
+    const { kind, epoch } = parseLevelKey(d.k);
+    this.target = { kind, epoch, opts: d.o && typeof d.o === 'object' ? d.o : {} };
+  }
+
+  /** Not where the host is? Go there. */
+  _follow() {
+    const t = this.target;
+    if (!t || !this.isClient || !this.level) return;
+    if (t.kind === this.kind && t.epoch === this.epoch) return;
+    if (t.kind === this.kind && t.kind !== 'cabin') { this.epoch = t.epoch; return; } // the camp is the camp
+    const now = this.now();
+    if (now < this.followAt) return;
+    this.followAt = now + 2500;
+    this._letGo();
+    this.load(t.kind, { ls: cleanLength(t.opts?.ls) });
+  }
+
+  /** Start a night or go back to camp: the host does it, everyone else asks the host. */
+  requestLevel(kind, opts = {}) {
+    if (this.isClient) { this.request({ go: [kind, { ls: cleanLength(opts.ls) }] }); return; }
+    const now = this.now();
+    if (now < this.switchAt) return;
+    this.switchAt = now + 1500;
+    this.load(kind, { ls: cleanLength(opts.ls) });
+  }
+
+  /** Ask the host to do something. */
+  request(body) {
+    if (!this.isClient) return;
+    this.session.send('rq', { ...body, lv: this.levelKey }, this.session.hostId);
+  }
+
+  // ---------- host changes ----------
+
+  _onHostChange() {
+    this.hostClock = new ClockSync();
+    for (const st of this.items) st?.buf.clear();
+    this.target = null; // wait for the new host to say where it is
+    if (!this.level) return;
+    if (this.isHost) {
+      if (this.mirror) this._takeOver();
+      this._announceLevel();
+      this.forceFull = true;
+    } else {
+      if (this.kind === 'cabin') this._mirrorOn();
+      // Tell the new host what we're holding.
+      for (const it of this.heldPrev.keys()) {
+        const i = this.level.items.indexOf(it);
+        if (i >= 0) this.request({ g: i });
+      }
+    }
+  }
+
+  _onPeerLeave(id) {
+    this.remotes.remove(id);
+    this.spoke.delete(id);
+    if (!this.level) return;
+    this.level.items.forEach((it, i) => {
+      const st = this.items[i];
+      if (st?.owner !== id) return;
+      st.owner = '';
+      st.buf.clear();
+      if (it.heldBy === 'remote') { it.heldBy = null; it.resting = false; it.velocity?.set(0, 0, 0); }
+    });
+  }
+
+  // ---------- poses ----------
+
+  _onPose(d, from) {
+    const peer = this.session.peers.get(from);
+    this.remotes.ensure(from, peer?.name || '');
+    this.remotes.onPose(from, d);
+  }
+
+  _collectHeads() {
+    const p = this.ctx.player;
+    const out = this.heads;
+    out.length = 0;
+    out.push({ id: this.myId, pos: p.headPos, dir: p.headDir, me: true });
+    for (const h of this.remotes.heads()) out.push(h);
+  }
+
+  _sendPose(now) {
+    const p = this.ctx.player;
+    const head = { pos: p.headPos, quat: p.camera.getWorldQuaternion(_q).clone() };
+    const held = [];
+    for (const [it, a] of this.heldPrev) {
+      const i = this.level.items.indexOf(it);
+      if (i < 0) continue;
+      // Where the item sits relative to the hand (or head) holding it.
+      this._localAnchor(a, _m).invert();
+      _m2.compose(it.object.position, it.object.quaternion, ONE);
+      _m.multiply(_m2).decompose(_p, _q2, _s);
+      held.push({ i, a, pos: { x: _p.x, y: _p.y, z: _p.z }, quat: { x: _q2.x, y: _q2.y, z: _q2.z, w: _q2.w } });
+    }
+    const hand = (h) => ({
+      pos: h.position, quat: h.quat, grip: h.gripping || h.held ? 1 : 0,
+      trigger: h.source?.gamepad?.buttons?.[0]?.value || 0,
+    });
+    this.session.send('po', packPose({
+      t: now, lv: this.levelKey, head, left: hand(p.left), right: hand(p.right),
+      voice: this.voice?.localLevel() || 0, vr: !!this.ctx.renderer?.xr?.isPresenting,
+      held, doors: this.mirror?.localDoors,
+    }));
+  }
+
+  _localAnchor(a, out) {
+    const p = this.ctx.player;
+    if (a === 0) return out.compose(p.left.position, p.left.quat, ONE);
+    if (a === 1) return out.compose(p.right.position, p.right.quat, ONE);
+    return out.compose(p.headPos, p.camera.getWorldQuaternion(_q), ONE);
+  }
+
+  _remoteAnchor(pose, a, out) {
+    const src = a === 0 ? pose.left : a === 1 ? pose.right : pose.head;
+    _v.set(src.pos.x, src.pos.y, src.pos.z);
+    _q.set(src.quat.x, src.quat.y, src.quat.z, src.quat.w);
+    return out.compose(_v, _q, ONE);
+  }
+
+  // ---------- items: boards, the hammer, things to throw ----------
+
+  _item(i) {
+    return this.items[i] || (this.items[i] = {
+      owner: '', buf: new SampleBuffer(16), simUntil: 0, grabAt: 0, sent: '',
+      shakeSeq: 0, lastShake: 0, shakeSeen: null, away: 0,
+    });
+  }
+
+  _isLocallyHeld(it) {
+    return it.heldBy === 'left' || it.heldBy === 'right' || it.heldBy === 'desktop';
+  }
+
+  _localHeld() {
+    const p = this.ctx.player;
+    const out = new Map();
+    if (p.left.held) out.set(p.left.held, 0);
+    if (p.right.held) out.set(p.right.held, 1);
+    if (p.desktopHeld) out.set(p.desktopHeld, 2);
+    return out;
+  }
+
+  /** Notice what your hands picked up and let go of this frame, and tell the host. */
+  _trackHeld(now) {
+    const cur = this._localHeld();
+    const items = this.level.items;
+    for (const it of cur.keys()) {
+      if (this.heldPrev.has(it)) continue;
+      const i = items.indexOf(it);
+      if (i < 0) continue;
+      const st = this._item(i);
+      st.grabAt = now;
+      st.simUntil = 0;
+      st.buf.clear();
+      if (this.isClient) this.request({ g: i });
+    }
+    for (const it of this.heldPrev.keys()) {
+      if (cur.has(it)) continue;
+      const i = items.indexOf(it);
+      if (i < 0) continue;
+      const st = this._item(i);
+      st.buf.clear();
+      if (!this.isClient) continue;
+      let slot = null;
+      if (it.slot) {
+        slot = [this.level.entrances.indexOf(it.slot.entrance), it.slot.index];
+        this.mirror?.predict(it.slot.entrance, it.slot.index);
+      } else st.simUntil = now + SIM_AFTER_RELEASE_MS;
+      const v = it.velocity || _v.set(0, 0, 0);
+      this.request({ r: [i, ...packPQ(it.object.position, it.object.quaternion), ...packV(v), slot] });
+    }
+    this.heldPrev = cur;
+  }
+
+  /** Let go of everything without a fuss (we're leaving this level). */
+  _letGo() {
+    const p = this.ctx.player;
+    for (const h of p.hands) if (h.held) { h.held.heldBy = null; h.held = null; }
+    if (p.desktopHeld) { p.desktopHeld.heldBy = null; p.desktopHeld = null; }
+    this.heldPrev.clear();
+  }
+
+  /** Someone else got it first: it leaves your hand. */
+  _loseItem(it) {
+    const p = this.ctx.player;
+    for (const h of p.hands) if (h.held === it) { h.held = null; p.buzz(h, 0.3, 30); }
+    if (p.desktopHeld === it) p.desktopHeld = null;
+    this.heldPrev.delete(it);
+    it.heldBy = 'remote';
+  }
+
+  _updateItems(dt, now) {
+    const items = this.level.items;
+    // Things other players are holding move with their hands.
+    for (const p of this.remotes.all()) {
+      if (!p.present || !p.pose || !p.latest?.held.length) continue;
+      for (const h of p.latest.held) {
+        const it = items[h.i];
+        const st = this.items[h.i];
+        if (!it || !st || st.owner !== p.id || this._isLocallyHeld(it) || it.slot) continue;
+        it.heldBy = 'remote';
+        this._remoteAnchor(p.pose, h.a, _m);
+        _m2.compose(_v.set(h.pos.x, h.pos.y, h.pos.z), _q.set(h.quat.x, h.quat.y, h.quat.z, h.quat.w), ONE);
+        _m.multiply(_m2).decompose(it.object.position, it.object.quaternion, _s);
+      }
+    }
+    if (!this.isClient) return;
+    // Everything else moves the way the host's game moves it.
+    const at = this.renderTime();
+    items.forEach((it, i) => {
+      const st = this.items[i];
+      if (!st || st.owner || it.slot || this._isLocallyHeld(it)) return;
+      if (now < st.simUntil) {
+        if (this.mirror) it.updateLoose(dt, 0); // the camp's own update does this outside the cabin
+        return;
+      }
+      it.resting = true;
+      const br = st.buf.bracket(at);
+      if (!br) return;
+      if (br.a === br.b || br.k <= 0) {
+        it.object.position.set(br.a.pos.x, br.a.pos.y, br.a.pos.z);
+        it.object.quaternion.set(br.a.quat.x, br.a.quat.y, br.a.quat.z, br.a.quat.w);
+      } else {
+        lerpV(br.a.pos, br.b.pos, br.k, it.object.position);
+        const q = slerpQ(br.a.quat, br.b.quat, br.k);
+        it.object.quaternion.set(q.x, q.y, q.z, q.w);
+      }
+    });
+  }
+
+  /** Host: housekeeping for items (shakes to pass on, things left behind by players who moved on). */
+  _hostItems(dt) {
+    this.level.items.forEach((it, i) => {
+      const st = this._item(i);
+      const shake = it.shake || 0;
+      if (shake > st.lastShake + 0.01) st.shakeSeq = (st.shakeSeq + 1) % 1000;
+      st.lastShake = shake;
+      if (st.owner && it.heldBy === 'remote') {
+        const p = this.remotes.get(st.owner);
+        st.away = p?.present ? 0 : st.away + dt;
+        if (st.away > LEFT_BEHIND_S) {
+          st.owner = '';
+          it.heldBy = null;
+          it.resting = false;
+          it.velocity?.set(0, 0, 0);
+        }
+      }
+    });
+  }
+
+  _ownerOf(it, st) {
+    if (it.heldBy === 'remote') return st.owner || '';
+    if (it.heldBy) return this.myId;
+    return '';
+  }
+
+  /** [index, owner, flags, shake count, ...position and rotation if nobody is holding it] */
+  _itemRow(i, it, st) {
+    const owner = this._ownerOf(it, st);
+    const o = it.object;
+    const flags = (it.resting ? 1 : 0) | (it.broken ? 2 : 0) | (o.visible === false ? 8 : 0);
+    const row = [i, owner, flags, st.shakeSeq];
+    if (!owner) row.push(...packPQ(o.position, o.quaternion));
+    return row;
+  }
+
+  _applyItems(rows, t, now) {
+    if (!Array.isArray(rows)) return;
+    const items = this.level.items;
+    for (const row of rows) {
+      if (!Array.isArray(row)) continue;
+      const [i, owner = '', flags = 0, shake = 0] = row;
+      const it = items[i];
+      if (!it || typeof owner !== 'string') continue;
+      const st = this._item(i);
+      if (owner !== st.owner) { st.buf.clear(); st.owner = owner; }
+      if ((flags & 2) && !it.broken && it.breakApart) it.breakApart();
+      it.object.visible = !(flags & 8);
+      if (shake !== st.shakeSeen) {
+        if (st.shakeSeen !== null && it.slot) it.shake = 0.3;
+        st.shakeSeen = shake;
+      }
+      const mine = this._isLocallyHeld(it);
+      if (owner === this.myId) continue; // ours (or ours until the host hears we let go)
+      if (owner) {
+        if (mine) this._loseItem(it);
+        else it.heldBy = 'remote';
+        continue;
+      }
+      if (mine) {
+        // The host hasn't heard about our grab yet (or missed it): remind it now and then.
+        if (now - st.grabAt > GRAB_RETRY_MS) { st.grabAt = now; this.request({ g: i }); }
+        continue;
+      }
+      if (it.heldBy === 'remote') it.heldBy = null;
+      if (row.length >= 11) {
+        if (t - st.buf.latestTime > 500) st.buf.clear(); // after a quiet spell: don't glide from long ago
+        st.buf.push(t, unpackPQ(row, 4));
+      }
+    }
+  }
+
+  // ---------- the host's world snapshot ----------
+
+  _sendSnapshot(now) {
+    const level = this.level;
+    const full = this.forceFull || this.snapCount % FULL_EVERY === 0;
+    this.forceFull = false;
+    this.snapCount++;
+    const it = [];
+    level.items.forEach((item, i) => {
+      const st = this._item(i);
+      const row = this._itemRow(i, item, st);
+      const key = row.join(',');
+      if (full || key !== st.sent) { it.push(row); st.sent = key; }
+    });
+    const msg = { t: Math.round(now), lv: this.levelKey, o: levelOpts(level), it };
+    if (this.kind === 'cabin' && level.director) msg.cb = cabinSnapshot(level);
+    this.session.send('ws', msg);
+  }
+
+  _onSnapshot(d, from) {
+    if (!d || typeof d.lv !== 'string') return;
+    if (from !== this.session.hostId) {
+      // Two players both think they're running the game (they joined at almost the same
+      // moment): the one with the larger id steps back.
+      if (this.isHost && this.online && from < this.session.id) this.session.yieldHost();
+      return;
+    }
+    const { kind, epoch } = parseLevelKey(d.lv);
+    this.target = { kind, epoch, opts: d.o && typeof d.o === 'object' ? d.o : {} };
+    const now = this.now();
+    if (Number.isFinite(d.t)) this.hostClock.note(d.t, now);
+    if (d.lv !== this.levelKey || !this.level) return; // not there yet
+    if (d.cb && this.mirror) this.mirror.apply(d.cb, d.t);
+    this._applyItems(d.it, d.t, now);
+  }
+
+  // ---------- requests (host side) ----------
+
+  _onRequest(d, from) {
+    if (!d || !this.isHost || !this.level || d.lv !== this.levelKey) return; // about a level we've left
+    const level = this.level;
+    this.origin = from;
+    try {
+      if (Number.isInteger(d.g)) this._hostGrab(d.g, from);
+      if (Array.isArray(d.r)) this._hostRelease(d.r, from);
+      if (Array.isArray(d.n)) this._hostNail(d.n);
+    } finally { this.origin = null; }
+    // These everyone sees and hears, the player who asked included.
+    const was = this.inUpdate;
+    this.inUpdate = true; // their messages and sounds go out like the game's own
+    try {
+      if (d.b && level.director) level.director.restorePower();
+      if (d.sk) this.ctx.skipPhase?.();
+      if (Array.isArray(d.go) && (d.go[0] === 'cabin' || d.go[0] === 'lobby')) this.requestLevel(d.go[0], d.go[1] || {});
+    } finally { this.inUpdate = was; }
+  }
+
+  _hostGrab(i, from) {
+    const it = this.level.items[i];
+    if (!it || it.slot) return;
+    const st = this._item(i);
+    if (it.heldBy && !(it.heldBy === 'remote' && st.owner === from)) return; // someone has it
+    st.owner = from;
+    st.away = 0;
+    it.heldBy = 'remote';
+    it.resting = true;
+  }
+
+  _hostRelease(r, from) {
+    const i = r[0] | 0;
+    const it = this.level.items[i];
+    const st = this.items[i];
+    if (!it || !st || st.owner !== from || it.heldBy !== 'remote' || r.length < 11) return;
+    st.owner = '';
+    it.heldBy = null;
+    const { pos, quat } = unpackPQ(r, 1);
+    it.object.position.set(pos.x, pos.y, pos.z);
+    it.object.quaternion.set(quat.x, quat.y, quat.z, quat.w);
+    const vel = new THREE.Vector3(r[8] / MM, r[9] / MM, r[10] / MM);
+    // They put a board up: same slot as on their headset, if it's still free.
+    const slot = r[11];
+    if (it.kind === 'board' && Array.isArray(slot) && this.level.entrances) {
+      const e = this.level.entrances[slot[0]];
+      if (e && !it.broken && e.model.freeSlot() === slot[1] && this.level._placeBoard(it, e)) return;
+    }
+    this.level.onRelease(it, vel);
+  }
+
+  _hostNail([ei, si]) {
+    const e = this.level.entrances?.[ei];
+    if (!e || !e.boards[si] || e.model.slots[si]?.state !== 'loose') return;
+    this.level._nail(e, si);
+  }
+
+  // ---------- sounds and messages ----------
+
+  _wrapEffects() {
+    const sfx = this.ctx.sfx;
+    const player = this.ctx.player;
+    this._play = sfx.play.bind(sfx);
+    this._banner = player.banner.bind(player);
+    this._fade = player.fadeTo.bind(player);
+    sfx.play = (name, position = null, opts = {}) => {
+      const shared = !LOCAL_ONLY.has(name);
+      if (shared && this._muting() && !PREDICTED.has(name)) return;
+      this._play(name, position, opts);
+      if (shared) this._queueFx({ k: 's', n: name, p: position ? packV(position) : 0, v: opts?.volume, r: opts?.rate });
+    };
+    player.banner = (title, sub = '', color) => {
+      if (this._muting()) return;
+      this._banner(title, sub, color);
+      if (this.inUpdate) this._queueFx({ k: 'b', a: title || '', s: sub || '', c: color });
+    };
+    player.fadeTo = (opacity, seconds, color) => {
+      if (this._muting()) return;
+      this._fade(opacity, seconds, color);
+      if (this.inUpdate) this._queueFx({ k: 'f', o: opacity, d: seconds, c: color });
+    };
+  }
+
+  /** On a client, inside the level's own update: the host makes the shared sounds and messages. */
+  _muting() { return this.inLevelUpdate && this.isClient; }
+
+  /**
+   * Queue an effect to send to the other players at the end of the frame.
+   * skip: a player who already played it themselves; only: send to this player alone.
+   */
+  _queueFx(fx, skip = this.origin, only = null) {
+    if (!this.isHost || !this.online || !this.session.peerCount) return;
+    this.fx.push({ fx, skip, only, lv: this.levelKey });
+  }
+
+  _flushFx(now) {
+    if (!this.fx.length) return;
+    const peers = this.session.activePeers().map(p => p.id);
+    const groups = new Map();
+    for (const { fx, skip, only, lv } of this.fx) {
+      const to = only ? [only] : skip ? peers.filter(id => id !== skip) : null;
+      const key = `${lv}|${to ? to.join(',') : '*'}`;
+      if (!groups.has(key)) groups.set(key, { to, lv, list: [] });
+      groups.get(key).list.push(fx);
+    }
+    this.fx.length = 0;
+    const t = Math.round(now);
+    for (const { to, lv, list } of groups.values()) {
+      if (to && !to.length) continue;
+      this.session.send('fx', { t, lv, l: list }, to || undefined);
+    }
+  }
+
+  _onFx(d, from) {
+    if (!d || from !== this.session.hostId || d.lv !== this.levelKey || !Array.isArray(d.l)) return;
+    // Play them in step with the world, which is drawn a little behind the host.
+    const off = this.hostClock.offset;
+    const wait = off === null || !Number.isFinite(d.t) ? 0
+      : Math.max(0, Math.min(400, d.t + off + DELAY_MS - this.now()));
+    const run = () => { if (d.lv === this.levelKey) for (const fx of d.l.slice(0, 32)) this._applyFx(fx); };
+    if (wait > 5) setTimeout(run, wait); else run();
+  }
+
+  _applyFx(fx) {
+    if (!fx || typeof fx !== 'object') return;
+    switch (fx.k) {
+      case 's':
+        this._play(text(fx.n, 40), Array.isArray(fx.p) ? unpackV(fx.p) : null,
+          { volume: Math.min(3, num(fx.v, 1)), rate: Math.min(3, Math.max(0.25, num(fx.r, 1))) });
+        break;
+      case 'b': this._banner(text(fx.a, 40), text(fx.s), typeof fx.c === 'string' ? text(fx.c, 12) : undefined); break;
+      case 'f': this._fade(Math.min(1, Math.max(0, num(fx.o, 0))), num(fx.d, 0.6), num(fx.c, 0)); break;
+      case 'm': this._playMimic(fx); break;
+      case 'z': this._feelStrike(fx.e); break;
+    }
+  }
+
+  _feelStrike(ei) {
+    const e = this.level?.entrances?.[ei];
+    if (!e) return;
+    const p = this.ctx.player;
+    for (const h of p.hands) {
+      const c = h.collider;
+      if (c && (c.owner === e || e.boards.includes(c.owner))) p.buzz(h, 0.8, 120);
+    }
+  }
+
+  // ---------- the creature copies voices ----------
+
+  _noteSpeakers() {
+    if (!this.voice) return;
+    if (this.voice.localLevel() > 0.3 && !this.voice.muted) this.spoke.add(this.myId);
+    for (const p of this.remotes.all()) if (this.voice.level(p.id) > 0.3) this.spoke.add(p.id);
+  }
+
+  /**
+   * Host, during the night: now and then something outside speaks in one of your voices.
+   * Midnight and deep night every 25 to 60 seconds, and whenever the thing pretending to be a
+   * teammate shows up outside.
+   */
+  _hostMimic(dt) {
+    const d = this.level.director;
+    if (!d || !this.voice || d.clock.state !== 'running') return;
+    const phase = d.clock.phase.id;
+    const night = phase === 'midnight' || phase === 'deepnight';
+    const tm = !!d.teammate?.group.visible;
+    if (tm && !this.teammateWasVisible && night) this.teammateCall = 1.4;
+    this.teammateWasVisible = tm;
+    if (this.teammateCall > 0) {
+      this.teammateCall -= dt;
+      if (this.teammateCall <= 0 && tm) this.mimic(d.teammate.group.position.clone().setY(1.5));
+    }
+    if (!night) return;
+    this.mimicTimer -= dt;
+    if (this.mimicTimer > 0) return;
+    this.mimicTimer = rand(25, 60);
+    this.mimic();
+  }
+
+  /**
+   * Play a copy of someone's voice from `pos` for everyone (host only). Without a spot, it
+   * comes from outside the entrance farthest from the person being copied.
+   * @returns {boolean} whether there was anyone to copy
+   */
+  mimic(pos = null, who = null) {
+    if (!this.isHost || this.kind !== 'cabin') return false;
+    const present = (id) => id === this.myId || this.remotes.get(id)?.present;
+    const speakers = who ? [who] : [...this.spoke].filter(present);
+    if (!speakers.length) return false;
+    const w = speakers[Math.floor(Math.random() * speakers.length)];
+    if (!pos) {
+      const head = this.allHeads().find(h => h.id === w)?.pos || this.ctx.player.headPos;
+      let best = null;
+      for (const e of this.level.entrances) if (!best || e.outside.distanceTo(head) > best.outside.distanceTo(head)) best = e;
+      if (!best) return false;
+      pos = best.outside.clone().addScaledVector(best.normal, rand(2.5, 5)).setY(1.5);
+    }
+    const fx = { k: 'm', w, p: packV(pos), pk: Math.round(Math.random() * 1000) / 1000, r: Math.round(rand(0.9, 0.97) * 100) / 100 };
+    this._applyFx(fx);
+    this._queueFx(fx, null);
+    return true;
+  }
+
+  _playMimic(fx) {
+    if (!this.voice || !Array.isArray(fx.p) || typeof fx.w !== 'string' || this.muted.has(fx.w)) return;
+    const who = fx.w === this.myId ? 'self' : fx.w;
+    const pos = unpackV(fx.p);
+    const occluded = wallBetween(this.ctx.world, this.ctx.player.headPos, pos);
+    this.voice.playMimic(who, pos, { pick: num(fx.pk, Math.random()), rate: Math.min(1.2, Math.max(0.7, num(fx.r, 0.94))), occluded });
+  }
+}

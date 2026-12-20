@@ -125,3 +125,46 @@ export class CollisionWorld {
     }
   }
 }
+
+const _o = new THREE.Vector3();
+const _d = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const _iq = new THREE.Quaternion();
+
+/**
+ * Does the straight line from `from` to `to` pass through a box? A quick test with no
+ * stepping, for lines of sight and muffling sound through walls. Boxes the line starts inside
+ * are ignored. `filter(collider)` can leave boxes out.
+ */
+export function segmentBlocked(world, from, to, filter = null) {
+  if (!world?.colliders) return false;
+  _d.copy(to).sub(from);
+  const len = _d.length();
+  if (len < 1e-4) return false;
+  _d.divideScalar(len);
+  for (const c of world.colliders) {
+    if (!c.enabled || (filter && !filter(c))) continue;
+    // Quick reject: the box's bounding sphere misses the segment.
+    const t = Math.max(0, Math.min(len, _c.copy(c.center).sub(from).dot(_d)));
+    const r = c.boundRadius;
+    if (_c.copy(from).addScaledVector(_d, t).distanceToSquared(c.center) > r * r) continue;
+    // Slab test in the box's own frame.
+    _iq.copy(c.quat).invert();
+    _o.copy(from).sub(c.center).applyQuaternion(_iq);
+    const h = c.half;
+    if (Math.abs(_o.x) <= h.x && Math.abs(_o.y) <= h.y && Math.abs(_o.z) <= h.z) continue; // starts inside
+    const dir = _c.copy(_d).applyQuaternion(_iq);
+    let t0 = 0, t1 = len, hit = true;
+    for (const ax of ['x', 'y', 'z']) {
+      const o = _o[ax], dv = dir[ax], hh = h[ax];
+      if (Math.abs(dv) < 1e-9) { if (o < -hh || o > hh) { hit = false; break; } continue; }
+      let a = (-hh - o) / dv, b = (hh - o) / dv;
+      if (a > b) { const tmp = a; a = b; b = tmp; }
+      if (a > t0) t0 = a;
+      if (b < t1) t1 = b;
+      if (t0 > t1) { hit = false; break; }
+    }
+    if (hit) return true;
+  }
+  return false;
+}
