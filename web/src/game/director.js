@@ -52,7 +52,8 @@ export class Director {
       return c;
     });
     this.stilt = new Creature(level.group, ctx.sfx, level.treeline, STILT);
-    this.warnedWoods = false;
+    this.lurkTarget = null; // which player the Stilt is hunting
+    this.warned = new Set(); // players already told something is following them
 
     this._makeTeammate();
     this._applyLook();
@@ -87,6 +88,23 @@ export class Director {
 
   get headPos() { return this.ctx.player.headPos; }
 
+  /** Every player's head in this match, yours first (just yours when playing alone). */
+  _heads() {
+    const heads = this.ctx.net?.allHeads();
+    return heads?.length ? heads : [{ id: null, pos: this.ctx.player.headPos, dir: this.ctx.player.headDir, me: true }];
+  }
+
+  _someHead() {
+    const heads = this._heads();
+    return heads[Math.floor(Math.random() * heads.length)];
+  }
+
+  /** A message for one player (in multiplayer the others don't see it). */
+  _bannerFor(id, title, sub, color) {
+    if (this.ctx.net && id) this.ctx.net.bannerFor(id, title, sub, color);
+    else this.ctx.player.banner(title, sub, color);
+  }
+
   statusLines() {
     const c = this.clock;
     if (c.state === 'won') return ['Sunrise', 'You survived', ''];
@@ -115,13 +133,17 @@ export class Director {
     this.endTimer = 7;
   }
 
-  _caught() {
+  /** @param {object} who  the head of the player it caught ({id, pos, dir}) */
+  _caught(who) {
     if (this.clock.state !== 'running') return;
-    this.clock.lose('The Stilt caught you in the woods.');
     const p = this.ctx.player;
-    const front = p.headPos.clone().addScaledVector(p.headDir.clone().setY(0).normalize(), 1.3).setY(0);
-    this.stilt.enter(front, p.headPos);
-    p.banner('CAUGHT', 'Never stray far from the cabin at night.', '#ff5040');
+    const head = who?.pos || p.headPos, dir = who?.dir || p.headDir;
+    // With other players around, everyone is told who it got.
+    const name = this._heads().length > 1 && who?.id ? this.ctx.net?.nameOf(who.id) : null;
+    this.clock.lose(name ? `The Stilt caught ${name} in the woods.` : 'The Stilt caught you in the woods.');
+    const front = head.clone().addScaledVector(dir.clone().setY(0).normalize(), 1.3).setY(0);
+    this.stilt.enter(front, head);
+    p.banner('CAUGHT', name ? `The Stilt got ${name} in the woods.` : 'Never stray far from the cabin at night.', '#ff5040');
     p.fadeTo(0.9, 3, 0x200000);
     this.ctx.sfx.play('lose');
     this.ctx.sfx.only([], 1);
@@ -160,7 +182,7 @@ export class Director {
       this.endTimer -= dt;
       if (c.state === 'won') this.sunriseT = Math.min(1, this.sunriseT + dt / 6);
       this._applyLook();
-      for (const cr of this.creatures) cr.update(dt, this._creatureCtx());
+      for (const cr of this.creatures) cr.update(dt, this._creatureCtx(cr));
       if (this.endTimer < 0) ctx.goLobby();
       return;
     }
@@ -182,34 +204,57 @@ export class Director {
     this._lurker();
     this._power(dt);
     this._updateTeammate(dt);
-    for (const cr of this.creatures) cr.update(dt, this._creatureCtx());
+    for (const cr of this.creatures) cr.update(dt, this._creatureCtx(cr));
     this._applyLook();
   }
 
-  /** Stray more than ~12 m from the cabin after dusk and the Stilt starts hunting you. */
+  /**
+   * Stray more than ~12 m from the cabin after dusk and the Stilt starts hunting you. With
+   * several players it goes after whoever has strayed farthest, until they're back near the cabin.
+   */
   _lurker() {
     if (this.clock.is('dusk')) return;
-    const h = this.headPos;
-    const out = Math.hypot(h.x, h.z);
-    if (out > 12 && !this.stilt.busy) {
-      this.stilt.lurk(h);
-      if (!this.warnedWoods) {
-        this.warnedWoods = true;
-        this.ctx.player.banner('', 'Something is following you. Get back to the cabin.');
+    const heads = this._heads();
+    const out = (h) => Math.hypot(h.pos.x, h.pos.z);
+    if (this.stilt.state === 'lurk') {
+      const hunted = heads.find(h => h.id === this.lurkTarget);
+      if (!hunted || out(hunted) < 9) this.stilt.callOff();
+      return;
+    }
+    if (this.stilt.busy) return;
+    let far = heads[0];
+    for (const h of heads) if (out(h) > out(far)) far = h;
+    if (out(far) > 12) {
+      this.lurkTarget = far.id;
+      this.stilt.lurk(far.pos);
+      if (!this.warned.has(far.id)) {
+        this.warned.add(far.id);
+        this._bannerFor(far.id, '', 'Something is following you. Get back to the cabin.');
       }
-    } else if (out < 9) {
-      this.stilt.callOff();
     }
   }
 
-  _creatureCtx() {
+  /** What a creature knows about the players. Each reacts to the nearest; the Stilt to its prey. */
+  _creatureCtx(cr) {
     const p = this.ctx.player;
+    const heads = this._heads();
+    let head = heads[0];
+    if (heads.length > 1 && cr) {
+      const hunted = cr === this.stilt && heads.find(h => h.id === this.lurkTarget);
+      if (hunted) head = hunted;
+      else {
+        const at = cr.root.position;
+        for (const h of heads) if (h.pos.distanceToSquared(at) < head.pos.distanceToSquared(at)) head = h;
+      }
+    }
     return {
-      headPos: p.headPos,
-      headDir: p.headDir,
+      headPos: head.pos,
+      headDir: head.dir,
+      listenerPos: p.headPos,                 // footsteps and murmurs are for your own ears
+      heads: heads.length > 1 ? heads : null, // anyone looking at it freezes it
       world: this.ctx.world,
       noteVisit: (e) => this.brain.noteVisit(e.id, this.time - e.lastWatched < 4),
-      caught: () => this._caught(),
+      caught: () => this._caught(head),
     };
   }
 
@@ -237,11 +282,11 @@ export class Director {
 
     const unwatched = (id) => this.time - (this.level.entrances.find(e => e.id === id)?.lastWatched ?? 0);
     if (phase === 'nightfall') {
-      if (Math.random() < 0.55) cr.sighting(this.headPos, rand(5, 9));
+      if (Math.random() < 0.55) cr.sighting(this._someHead().pos, rand(5, 9));
       else cr.visit(this.brain.chooseEntrance(open, unwatched), 'fakeout', { speed: 1.4 });
       this.nextVisit = rand(14, 24);
     } else if (phase === 'midnight') {
-      if (Math.random() < 0.2) cr.sighting(this.headPos, rand(4, 7));
+      if (Math.random() < 0.2) cr.sighting(this._someHead().pos, rand(4, 7));
       else {
         const e = this.brain.chooseEntrance(open, unwatched);
         cr.visit(e, this.brain.visitKind(phase), { attackSeconds: rand(10, 14), strikeEvery: 2.6, speed: 1.7 });
@@ -286,10 +331,12 @@ export class Director {
     if (t.group.visible) {
       t.timer -= dt;
       t.hand.position.y = 0.55 + Math.sin(this.time * 6) * 0.12; // waving you out
-      const p = this.ctx.player;
-      const to = t.group.position.clone().setY(0.9).sub(p.headPos);
-      if (to.length() < 22 && to.normalize().dot(p.headDir) > 0.9) t.watched += dt;
-      if (t.timer <= 0 || t.watched > 2.5 || p.headPos.distanceTo(t.group.position) < 3.5) t.group.visible = false;
+      // It goes once anyone has looked straight at it for a while, or comes close.
+      const heads = this._heads();
+      const to = new THREE.Vector3();
+      if (heads.some(h => to.copy(t.group.position).setY(0.9).sub(h.pos).length() < 22 && to.normalize().dot(h.dir) > 0.9)) t.watched += dt;
+      const near = heads.some(h => h.pos.distanceTo(t.group.position) < 3.5);
+      if (t.timer <= 0 || t.watched > 2.5 || near) t.group.visible = false;
     } else if (phase === 'midnight' || phase === 'deepnight') {
       this.nextTeammate -= dt;
       if (this.nextTeammate <= 0) { this._showTeammate(); this.nextTeammate = rand(30, 50); }

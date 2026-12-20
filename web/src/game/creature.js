@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as PS1 from '../ps1.js';
+import { segmentBlocked } from '../collision.js';
 
 // ---------- the two kinds ----------
 
@@ -134,14 +135,20 @@ export class Creature {
     return out;
   }
 
-  /** Is the player looking roughly at the creature? */
+  /** Is the player looking roughly at the creature? With several players: is anyone? */
   seen(ctx) {
-    _v.copy(this.root.position).setY(1.8).sub(ctx.headPos);
+    if (ctx.heads) return ctx.heads.some(h => this._seenFrom(h.pos, h.dir, ctx.world, true));
+    return this._seenFrom(ctx.headPos, ctx.headDir, ctx.world, false);
+  }
+
+  _seenFrom(head, dir, world, quick) {
+    _v.copy(this.root.position).setY(1.8).sub(head);
     const d = _v.length();
     if (d > 28) return false;
-    if (_v.divideScalar(d).dot(ctx.headDir) < 0.82) return false; // outside a ~35 degree cone
-    // Walls and tree trunks block the view.
-    return !ctx.world?.sphereCast(ctx.headPos, 0.02, _v.clone(), d - 0.6, false);
+    if (_v.divideScalar(d).dot(dir) < 0.82) return false; // outside a ~35 degree cone
+    // Walls and tree trunks block the view. (With several players, a cheaper straight-line test.)
+    if (quick) return !segmentBlocked(world, head, _w.copy(head).addScaledVector(_v, d - 0.6));
+    return !world?.sphereCast(head, 0.02, _v.clone(), d - 0.6, false);
   }
 
   /** Trees leading from far away to the entrance, each one closer than the last. */
@@ -244,7 +251,7 @@ export class Creature {
   /** Footsteps while walking, and murmurs or creaks while it's near and hiding. */
   _sounds(dt, ctx) {
     if (!this.root.visible || this.state === 'inside') return;
-    const d = ctx.headPos.distanceTo(this.root.position);
+    const d = (ctx.listenerPos || ctx.headPos).distanceTo(this.root.position); // your ears, in multiplayer
     const stilt = this.kind.name === 'stilt';
     this.stepTimer = (this.stepTimer ?? 0) - dt;
     if (this._wanted === 'Walk' && d < 16 && this.stepTimer <= 0) {
