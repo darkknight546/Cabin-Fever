@@ -49,7 +49,8 @@ function stiltPlaceholder() {
 
 // Each model is tried as embedded glTF JSON first (a text file the artifact host serves),
 // then as the original .glb.
-export const HOLLOW = { name: 'hollow', models: ['assets/models/hollow.json', 'assets/models/hollow.glb'], snapScale: 0.6, placeholder: hollowPlaceholder };
+// stride: metres its Walk clip covers per second at normal speed (the walk is sped up to match, so the feet don't slide).
+export const HOLLOW = { name: 'hollow', models: ['assets/models/hollow.json', 'assets/models/hollow.glb'], snapScale: 0.6, placeholder: hollowPlaceholder, stride: 1.3 };
 export const STILT = { name: 'stilt', models: ['assets/models/stilt.json', 'assets/models/stilt.glb'], snapScale: 0.6, placeholder: stiltPlaceholder };
 
 const _v = new THREE.Vector3();
@@ -418,6 +419,8 @@ export class Creature {
       return false;
     }
     this.play(anim);
+    const walk = anim === 'Walk' && this.kind.stride && this.actions.Walk;
+    if (walk) walk.timeScale = Math.max(0.5, this.speed * speedScale / this.kind.stride);
     this.root.position.addScaledVector(_v.normalize(), Math.min(d, this.speed * speedScale * dt));
     this.faceTowards(to);
     return false;
