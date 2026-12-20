@@ -77,12 +77,27 @@ jobs:
         working-directory: build
         run: bubblewrap build --skipSigning --manifest=twa-manifest.json
 
-      - name: Show what the app declares
+      - name: Check what the app declares
         working-directory: build
         run: |
           AAPT2="$ANDROID_HOME/build-tools/34.0.0/aapt2"
-          "$AAPT2" dump badging app-release-unsigned-aligned.apk | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|uses-feature|application-label|launchable)" || true
-          "$AAPT2" dump xmltree --file AndroidManifest.xml app-release-unsigned-aligned.apk | grep -E "installLocation|supportedDevices|quest|headtracking|required|excludeFromRecents|APP_MODE|intent.category" || true
+          BADGING=$("$AAPT2" dump badging app-release-unsigned-aligned.apk)
+          XML=$("$AAPT2" dump xmltree --file AndroidManifest.xml app-release-unsigned-aligned.apk)
+          grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|uses-feature|application:|launchable)" <<<"$BADGING" || true
+          # What the Meta Horizon Store's upload checks and review look for.
+          fail=0
+          need() { grep -q -- "$2" <<<"$3" || { echo "::error::Missing: $1"; fail=1; }; }
+          need "target SDK 34" "targetSdkVersion:'34'" "$BADGING"
+          need "minimum SDK 32" "sdkVersion:'32'" "$BADGING"
+          need "Quest device list" '"quest2|questpro|quest3|quest3s"' "$XML"
+          need "VR launcher category" "com.oculus.intent.category.VR" "$XML"
+          need "immersive web app mode" "horizonos.pwa.APP_MODE" "$XML"
+          need "excluded from recents" "excludeFromRecents(0x01010017)=true" "$XML"
+          need "install location auto" "installLocation(0x010102b7)=0" "$XML"
+          grep -A1 '"android.hardware.vr.headtracking"' <<<"$XML" | grep -q "required(0x0101028e)=true" \
+            || { echo "::error::Missing: head tracking required"; fail=1; }
+          if grep -q "POST_NOTIFICATIONS" <<<"$BADGING"; then echo "::error::Unneeded notifications permission"; fail=1; fi
+          [ "$fail" = 0 ] || exit 1
           VERSION=$(node -p 'require("./twa-manifest.json").appVersionCode')
           cp app-release-unsigned-aligned.apk "cabin-fever-quest-v${VERSION}-unsigned.apk"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"

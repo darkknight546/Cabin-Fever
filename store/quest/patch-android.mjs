@@ -58,6 +58,12 @@ await edit('app/src/main/AndroidManifest.xml', [
   ['launcher activity excluded from recents',
     (t) => /<activity android:name="LauncherActivity"[^>]*android:excludeFromRecents="true"/.test(t),
     (t) => t.replace(/<activity android:name="LauncherActivity"/, '<activity android:name="LauncherActivity"\n            android:excludeFromRecents="true"')],
+  // enableNotifications stays on in twa-manifest.json because it also switches on the service that
+  // carries the headset's microphone prompt, but the game never sends notifications, and the store
+  // asks apps to declare only the permissions they use.
+  ['no notifications permission (the game sends none)',
+    (t) => !t.includes('android.permission.POST_NOTIFICATIONS'),
+    (t) => t.replace(/[ \t]*<uses-permission android:name="android\.permission\.POST_NOTIFICATIONS"\s*\/>[ \t]*\r?\n?/, '')],
 ]);
 
 console.log('Android project ready for the Meta Horizon Store.');
