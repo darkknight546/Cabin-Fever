@@ -9,6 +9,7 @@ import { CabinLevel } from './levels/cabin.js';
 import { VRMenu } from './vrmenu.js';
 import { Multiplayer } from './net/multiplayer.js';
 import { PlayerAvatar } from './avatar.js';
+import { loadProgress } from './game/progress.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -79,8 +80,11 @@ function updateLoading(now) {
 const menu = new VRMenu(ctx);
 ctx.menu = menu;
 ctx.onMenuButton = () => { if (!switching) menu.toggle(); };
-ctx.startMatch = (lengthScale) => switchLevel(() => new CabinLevel(ctx, { lengthScale }));
+/** Start a run of nights at the cabin (night: carry on from a later night). */
+ctx.startMatch = (lengthScale, night = 1) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night }));
 ctx.goLobby = () => switchLevel(() => new LobbyLevel(ctx));
+/** Pick up the run from the night you reached last time (saved on this device). */
+ctx.carryOn = () => { const p = loadProgress(); ctx.startMatch(p.lengthScale, p.night); };
 /** From the menu: in a match, end it; at the campfire, put you back by the fire (never stuck). */
 ctx.backToCampfire = () => {
   if (ctx.level?.isLobby) { ctx.player.fadeTo(1, 0.2); ctx.player.teleport(ctx.level.spawn); setTimeout(() => ctx.player.fadeTo(0, 0.6), 250); }

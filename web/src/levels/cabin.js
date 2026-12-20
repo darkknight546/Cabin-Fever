@@ -50,7 +50,7 @@ const WALLS = {
 const _v = new THREE.Vector3();
 
 export class CabinLevel extends Level {
-  constructor(ctx, { lengthScale = 1 } = {}) {
+  constructor(ctx, { lengthScale = 1, night = 1 } = {}) {
     super(ctx.world, ctx.scene);
     this.ctx = ctx;
     this.items = [];
@@ -92,7 +92,16 @@ export class CabinLevel extends Level {
     });
 
     this._items();
-    this.director = new Director(this, ctx, lengthScale);
+    // How the crawler gets round: the cabin and porch are one solid box (plus a margin for its
+    // body), with a way onto the deck through the gap in the railing.
+    const M = 0.45, EXT = 0.24;
+    this.nav = {
+      box: [-(HALF_X + R + EXT) - M, HALF_X + R + EXT + M, -(HALF_Z + R + EXT) - M, PORCH.z1 + M],
+      porch: [PORCH.x0, PORCH.x1, PORCH.z0, PORCH.z1],
+      gate: { x: RAIL_GAP[0], z: RAIL_GAP[1] },
+      porchIn: { x: PORCH.stepX, z: PORCH.z1 - 0.5 },
+    };
+    this.director = new Director(this, ctx, lengthScale, night);
   }
 
   // ---------- building ----------
@@ -312,6 +321,9 @@ export class CabinLevel extends Level {
 
   get power() { return this.director.powerOn; }
 
+  /** Inside the cabin's four walls? */
+  isInside(p) { return Math.abs(p.x) < IN_X && Math.abs(p.z) < IN_Z; }
+
   /** Height of what you'd stand on at (x, z): the cabin floor, the porch, or the ground. */
   groundAt(x, z) {
     if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return FLOOR;
@@ -381,8 +393,25 @@ export class CabinLevel extends Level {
   /** The creature hits an entrance. */
   strike(e) {
     const res = e.model.strike();
+    this.ctx.sfx.play('hollow_strike', e.outside.clone().setY(1.6));
+    this._struck(e, res);
+    return res;
+  }
+
+  /**
+   * The crawler claws at a window. Only its boards take the hits (it climbs in on its own once
+   * they're gone). Returns true when there are none left in its way.
+   */
+  claw(e) {
+    this.ctx.sfx.play('crawler_claw', e.center, { volume: 1.1 });
+    if (e.model.boardCount === 0) return true;
+    this._struck(e, e.model.strike());
+    return e.model.boardCount === 0;
+  }
+
+  /** What a hit on an entrance does: boards crack or fall, the hands on it feel it. */
+  _struck(e, res) {
     const sfx = this.ctx.sfx;
-    sfx.play('hollow_strike', e.outside.clone().setY(1.6));
     if (res.type === 'boardOff') {
       const wasNailed = e.boards[res.slot]?.nails.length >= 2;
       this._dropBoard(e, res.slot, wasNailed);
@@ -405,11 +434,44 @@ export class CabinLevel extends Level {
       const c = h.collider;
       if (c && (c.owner === e || e.boards.includes(c.owner))) this.ctx.player.buzz(h, 0.8, 120);
     }
-    return res;
+  }
+
+  /** Someone hit the crawler (with the hammer). */
+  hitCrawler() {
+    this.director.crawler.hit();
+  }
+
+  /** Dusk of a new night: broken boards are gone, and whole ones lie out in the clearing again. */
+  restock() {
+    const rnd = Math.random;
+    for (const it of this.items) {
+      if (it.kind !== 'board' || !it.broken || it.slot || it.heldBy) continue;
+      it.repair();
+      for (let i = 0; i < 30; i++) {
+        const a = rnd() * Math.PI * 2, d = 5.2 + rnd() * 3.8;
+        const x = Math.cos(a) * d, z = Math.sin(a) * d;
+        if (x > YARD[0] && x < YARD[1] && z > YARD[2] && z < YARD[3]) continue;
+        it.object.position.set(x, 0.03, z);
+        break;
+      }
+      it.object.rotation.set(0, rnd() * 3, 0);
+      it.layFlat();
+      it.velocity.set(0, 0, 0);
+      it.resting = true;
+    }
   }
 
   _tryHammer(hammer) {
     if (hammer.cooldown > 0 || hammer.headVelocity.length() < 1.0) return;
+    // A swing that connects with the crawler drives it off.
+    const cr = this.director.crawler;
+    if (hammer.headVelocity.length() > 1.6 && cr.hitTest(hammer.headPos)) {
+      this.hitCrawler();
+      hammer.cooldown = 0.5;
+      const hand = this.ctx.player.hands.find(h => h.held === hammer);
+      if (hand) this.ctx.player.buzz(hand, 1, 160);
+      return;
+    }
     for (const e of this.entrances) {
       for (let i = 0; i < e.boards.length; i++) {
         const b = e.boards[i];
@@ -442,6 +504,8 @@ export class CabinLevel extends Level {
       return;
     }
     if (held?.kind === 'hammer') {
+      const cr = this.director.crawler;
+      if (cr.root.visible && cr.facePos().distanceTo(head) < 2.4) { this.hitCrawler(); return; }
       let best = null, bestD = 2.2;
       for (const e of this.entrances) e.boards.forEach((b, i) => {
         if (b && e.model.slots[i].state === 'loose') {

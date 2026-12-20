@@ -249,15 +249,36 @@ test('the guest follows the host into the same place', async () => {
   host.ctx.level = new FakeLevel('cabin', host.log);
   host.ctx.level.ctx = host.ctx;
   await step(2);
-  assert.deepEqual(guest.loads, [['cabin', { ls: 1 }]]);
+  assert.deepEqual(guest.loads, [['cabin', { ls: 1, n: 1 }]]);
 });
 
 test('asking to start a night goes through the host', async () => {
   const { host, guest, step } = await twoGames();
   guest.sync.requestLevel('cabin', { ls: 0.5 });
   await step(1);
-  assert.deepEqual(host.loads, [['cabin', { ls: 0.5 }]]);
+  assert.deepEqual(host.loads, [['cabin', { ls: 0.5, n: 1 }]]);
   assert.equal(guest.loads.length, 0);
+});
+
+test('starting from a later night: the night goes through the host too, cleaned', async () => {
+  const { host, guest, clock, step } = await twoGames();
+  guest.sync.requestLevel('cabin', { ls: 1, n: 3 });
+  await step(1);
+  assert.deepEqual(host.loads, [['cabin', { ls: 1, n: 3 }]]);
+  clock.t += 2000; // past the host's guard against double starts
+  guest.sync.requestLevel('cabin', { ls: 1, n: 77 });
+  await step(1);
+  assert.deepEqual(host.loads[1], ['cabin', { ls: 1, n: 1 }]);
+});
+
+test('carrying on at the camp asks the host, whose saved night counts', async () => {
+  const { host, guest, step } = await twoGames();
+  let carried = 0;
+  host.ctx.carryOn = () => carried++;
+  guest.ctx.carryOn = () => assert.fail('the guest decides nothing');
+  guest.sync.request({ carry: 1 });
+  await step(1);
+  assert.equal(carried, 1);
 });
 
 test('picking something up and throwing it: the host decides', async () => {

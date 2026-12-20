@@ -192,6 +192,9 @@ try {
   const gap = Math.hypot(a0[0] - b0[0], a0[2] - b0[2]);
   check(gap < 2.5, `The Hollow is in the same place for both (${gap.toFixed(2)} m apart, drawn a moment behind)`);
   await shot(birch, 'birch-night');
+  // Nobody is defending the cabin in this test: send the Hollows back and keep them away, so
+  // the night isn't lost through an open window while the rest is checked.
+  await get(ash, () => { const d = window.__ctx.level.director; for (const a of d.attackers) a.hide(); d.nextVisit = 1e6; });
 
   // The creature speaks in Birch's voice, for everyone.
   await get(birch, () => {
@@ -213,12 +216,32 @@ try {
   await ash.context().close();
   pages.splice(pages.indexOf(ash), 1);
   await waitFor(birch, () => window.__ctx.multiplayer.session.isHost && !window.__ctx.level.mirror, null, 'Birch takes over as host and keeps the night going', 20000);
+  await get(birch, () => { window.__ctx.level.director.nextVisit = 1e6; });
   await waitFor(cedar, (id) => window.__ctx.multiplayer.session.hostId === id, birchId, 'Cedar now follows Birch');
-  const t0 = await get(cedar, () => window.__ctx.level.director.clock.timeInPhase);
+  const clockOf = (page) => get(page, () => { const c = window.__ctx.level.director?.clock; return c ? [c.timeInPhase, c.state, c.lostReason, c.phase.id] : null; });
+  const c0 = await clockOf(cedar);
   await cedar.waitForTimeout(1500);
-  const t1 = await get(cedar, () => window.__ctx.level.director.clock.timeInPhase);
-  check(t1 > t0, 'The night clock keeps running for Cedar under the new host');
+  const c1 = await clockOf(cedar);
+  check(c0 && c1 && c1[0] > c0[0], `The night clock keeps running for Cedar under the new host${c0 && c1 && c1[0] > c0[0] ? '' : ` (${JSON.stringify([c0, c1, await clockOf(birch)])})`}`);
   await waitFor(cedar, () => window.__ctx.level.entrances.find(x => x.id === 'front-window').model.slots.some(s => s.state === 'nailed'), null, 'The nailed board is still there');
+
+  // ---------- night 3: the crawler ----------
+  const cedarId = await get(cedar, () => window.__ctx.multiplayer.session.id);
+  await get(birch, (id) => {
+    const d = window.__ctx.level.director;
+    d.clock.night = 3;
+    const head = d._heads().find(h => h.id === id);
+    head.pos.set(0, 1.2, 9); // out in the yard, where it hunts
+    d.crawler.hunt(head);
+  }, cedarId);
+  await waitFor(cedar, () => window.__ctx.level.director.clock.night === 3, null, 'Cedar is on night 3 with everyone else');
+  await waitFor(cedar, () => window.__ctx.level.director.crawler.root.visible, null, 'Cedar sees the crawler come out of the trees');
+  await cedar.waitForTimeout(400);
+  const crawlerAt = async (page) => get(page, () => window.__ctx.level.director.crawler.root.position.toArray());
+  const [cb, cc] = [await crawlerAt(birch), await crawlerAt(cedar)];
+  const crawlerGap = Math.hypot(cb[0] - cc[0], cb[2] - cc[2]);
+  check(crawlerGap < 0.8, `The crawler is in the same place for both (${crawlerGap.toFixed(2)} m apart, drawn a moment behind)`);
+  await get(birch, () => { const d = window.__ctx.level.director; d.crawler.hide(); d.clock.night = 1; });
 
   // Back to camp together.
   await get(birch, () => window.__ctx.goLobby());

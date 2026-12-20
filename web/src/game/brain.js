@@ -37,9 +37,9 @@ export class CreatureBrain {
     return entrances[entrances.length - 1];
   }
 
-  /** 'attack' or 'fakeout' (show itself, then leave). */
-  visitKind(phaseId) {
+  /** 'attack' or 'fakeout' (show itself, then leave). `bias`: extra chance of an attack (later nights). */
+  visitKind(phaseId, bias = 0) {
     const fake = { nightfall: 1, midnight: 0.35, deepnight: 0.2 }[phaseId] ?? 1;
-    return this.rng() < fake ? 'fakeout' : 'attack';
+    return this.rng() < (fake >= 1 ? 1 : Math.max(0, fake - bias)) ? 'fakeout' : 'attack';
   }
 }

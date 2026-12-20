@@ -1,8 +1,12 @@
-// Runs the night: the clock, the sky, and what the creature does when.
+// Runs the nights: the clock, the sky, and what the creatures do when. A run is five nights in
+// the same cabin: what you nail up stays up, the woods put new boards out at each dusk, and each
+// night is harder. From night 3 the crawler comes too.
 import * as THREE from 'three';
-import { RoundClock, PHASES } from './round.js';
+import { RoundClock, PHASES, NIGHTS, tuning, crawlerActive } from './round.js';
 import { CreatureBrain } from './brain.js';
 import { Creature, HOLLOW, STILT } from './creature.js';
+import { Crawler } from './crawler.js';
+import { noteNightStarted, noteRunWon } from './progress.js';
 import { PlayerAvatar } from '../avatar.js';
 
 // Sky and light at the START of each phase. The look blends toward the next phase's values
@@ -30,10 +34,10 @@ const TM = {
 const FWD = new THREE.Vector3(0, 0, 1);
 
 export class Director {
-  constructor(level, ctx, lengthScale) {
+  constructor(level, ctx, lengthScale, night = 1) {
     this.level = level;
     this.ctx = ctx;
-    this.clock = new RoundClock(lengthScale);
+    this.clock = new RoundClock(lengthScale, night);
     this.brain = new CreatureBrain();
     this.time = 0;
     this.powerOn = true;
@@ -44,7 +48,9 @@ export class Director {
     this.nextFalseAlarm = rand(15, 25);
     this.busyFor = 0;
     this.endTimer = -1;
+    this.dayTimer = -1;  // sunrise between two nights: counts down to the next dusk
     this.sunriseT = 0;
+    this.crawlerTimer = rand(14, 24);
 
     // Lights for the outdoors.
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
@@ -65,11 +71,24 @@ export class Director {
     this.stilt = new Creature(level.group, ctx.sfx, level.treeline, STILT);
     this.lurkTarget = null; // which player the Stilt is hunting
     this.warned = new Set(); // players already told something is following them
+    // From night 3: runs you down outdoors, comes in through the windows.
+    this.crawler = new Crawler(level.group, ctx.sfx, level.treeline);
 
     this._makeTeammate();
     this._applyLook();
     this._ambience();
-    ctx.player.banner(this.clock.phase.name, this.clock.phase.hint);
+    noteNightStarted(this.clock.night, lengthScale);
+    this._nightBanner();
+  }
+
+  get night() { return this.clock.night; }
+
+  _nightBanner() {
+    const n = this.clock.night;
+    const sub = n === 3 ? 'Dusk. Something else is out there tonight.'
+      : n === NIGHTS ? 'Dusk. The last night. Hold on until sunrise.'
+      : `Dusk. ${this.clock.phase.hint}`;
+    this.ctx.player.banner(`NIGHT ${n}`, sub);
   }
 
   _makeTeammate() {
@@ -139,10 +158,10 @@ export class Director {
 
   statusLines() {
     const c = this.clock;
-    if (c.state === 'won') return ['Sunrise', 'You survived', ''];
-    if (c.state === 'lost') return ['It got in', c.lostReason, ''];
+    if (c.state === 'won') return [`Night ${c.night}`, c.lastNight ? `You survived all ${NIGHTS}` : 'Sunrise', c.lastNight ? '' : `Night ${c.night + 1} is coming`];
+    if (c.state === 'lost') return [`Night ${c.night}`, c.lostReason, ''];
     const s = Math.ceil(c.timeLeft), mm = Math.floor(s / 60), ss = String(s % 60).padStart(2, '0');
-    return [c.phase.name, `${mm}:${ss}`, this.powerOn ? c.phase.hint : 'Power is out. Hit the breaker.'];
+    return [`Night ${c.night} · ${c.phase.name}`, `${mm}:${ss}`, this.powerOn ? c.phase.hint : 'Power is out. Hit the breaker.'];
   }
 
   restorePower() {
@@ -152,12 +171,13 @@ export class Director {
     this.ctx.sfx.play('power_on', this.level.breaker.pos);
   }
 
-  get creatures() { return [...this.attackers, this.stilt]; }
+  get creatures() { return [...this.attackers, this.stilt, this.crawler]; }
 
   _lose(entrance, who) {
     if (this.clock.state !== 'running') return;
     this.clock.lose(`Through the ${entrance.name}.`);
     (who || this.attackers[0]).enter(entrance.inside, this.headPos);
+    this.crawler.retreatNow();
     this.ctx.player.banner('IT GOT IN', `Through the ${entrance.name}.`, '#ff5040');
     this.ctx.player.fadeTo(0.85, 3.5, 0x400000);
     this.ctx.sfx.play('lose');
@@ -165,17 +185,30 @@ export class Director {
     this.endTimer = 7;
   }
 
-  /** @param {object} who  the head of the player it caught ({id, pos, dir}) */
-  _caught(who) {
+  /**
+   * @param {object} who  the head of the player it caught ({id, pos, dir})
+   * @param {'stilt'|'crawler'} by
+   */
+  _caught(who, by = 'stilt') {
     if (this.clock.state !== 'running') return;
     const p = this.ctx.player;
     const head = who?.pos || p.headPos, dir = who?.dir || p.headDir;
     // With other players around, everyone is told who it got.
     const name = this._heads().length > 1 && who?.id ? this.ctx.net?.nameOf(who.id) : null;
-    this.clock.lose(name ? `The Stilt caught ${name} in the woods.` : 'The Stilt caught you in the woods.');
-    const front = head.clone().addScaledVector(dir.clone().setY(0).normalize(), 1.3).setY(0);
-    this.stilt.enter(front, head);
-    p.banner('CAUGHT', name ? `The Stilt got ${name} in the woods.` : 'Never stray far from the cabin at night.', '#ff5040');
+    const what = by === 'crawler' ? 'The crawler' : 'The Stilt';
+    const where = by === 'crawler' ? (this.level.isInside?.(head) ? 'in the cabin' : 'outside') : 'in the woods';
+    this.clock.lose(name ? `${what} caught ${name} ${where}.` : `${what} caught you ${where}.`);
+    const front = head.clone().addScaledVector(dir.clone().setY(0).normalize(), by === 'crawler' ? 0.95 : 1.3).setY(0);
+    if (by === 'crawler') {
+      // It's right there: it rears up into your face where it caught you.
+      const at = this.crawler.root.visible ? this.crawler.root.position.clone() : front;
+      this.crawler.pounce(at, head);
+    } else {
+      this.stilt.enter(front, head);
+      this.crawler.retreatNow();
+    }
+    const tip = by === 'crawler' ? 'Hit it with the hammer to drive it off.' : 'Never stray far from the cabin at night.';
+    p.banner('CAUGHT', name ? `${what} got ${name}.` : tip, '#ff5040');
     p.fadeTo(0.9, 3, 0x200000);
     this.ctx.sfx.play('lose');
     this.ctx.sfx.only([], 1);
@@ -200,9 +233,41 @@ export class Director {
     this._ambience();
     for (const c of this.creatures) c.hide();
     this.teammate.group.visible = false;
-    this.ctx.player.banner('SUNRISE', 'You made it through the night.');
+    const c = this.clock;
     this.ctx.sfx.play('win');
-    this.endTimer = 14;
+    if (c.lastNight) {
+      noteRunWon();
+      this.ctx.player.banner('SUNRISE', `You made it through all ${NIGHTS} nights.`);
+      this.endTimer = 16;
+    } else {
+      this.ctx.player.banner('SUNRISE', `Night ${c.night} survived. Rest while you can.`);
+      this.dayTimer = 14;
+    }
+  }
+
+  /** The sun is up and down again: the next night, in the same cabin. */
+  _startNight() {
+    const c = this.clock;
+    if (!c.nextNight()) return;
+    this.dayTimer = -1;
+    this.sunriseT = 0;
+    this.powerOn = true;
+    this.flicker = 0;
+    this.powerTimer = rand(30, 45);
+    this.nextVisit = 12;
+    this.nextTeammate = rand(25, 40);
+    this.nextFalseAlarm = rand(15, 25);
+    this.crawlerTimer = rand(14, 24);
+    this.lurkTarget = null;
+    this.warned.clear();
+    for (const cr of this.creatures) cr.hide();
+    this.level.restock?.();
+    noteNightStarted(c.night, c.lengthScale);
+    this._ambience();
+    this._applyLook();
+    this.ctx.player.fadeTo(0, 2);
+    this.ctx.sfx.play('phase_change');
+    this._nightBanner();
   }
 
   update(dt) {
@@ -216,6 +281,16 @@ export class Director {
       this._applyLook();
       for (const cr of this.creatures) cr.update(dt, this._creatureCtx(cr));
       if (this.endTimer < 0) ctx.goLobby();
+      return;
+    }
+    if (this.dayTimer >= 0) {
+      // Sunrise between nights: light comes up, then fades out to the next dusk.
+      const was = this.dayTimer;
+      this.dayTimer -= dt;
+      this.sunriseT = Math.min(1, this.sunriseT + dt / 6);
+      this._applyLook();
+      if (was > 1.6 && this.dayTimer <= 1.6) ctx.player.fadeTo(1, 1.4);
+      if (this.dayTimer < 0) this._startNight();
       return;
     }
 
@@ -234,10 +309,56 @@ export class Director {
 
     this._schedule(dt);
     this._lurker();
+    this._crawlerTurn(dt);
     this._power(dt);
     this._updateTeammate(dt);
     for (const cr of this.creatures) cr.update(dt, this._creatureCtx(cr));
     this._applyLook();
+  }
+
+  /**
+   * The crawler's nights: it comes out every so often. Anyone outside, it hunts. Everyone
+   * inside, it goes for a window, the weak and neglected ones first, never one a Hollow is at.
+   */
+  _crawlerTurn(dt) {
+    const cr = this.crawler;
+    const c = this.clock;
+    if (!crawlerActive(c.night, c.phase.id)) { if (cr.busy) cr.retreatNow(); return; }
+    if (cr.busy) { this.crawlerWasOut = true; return; }
+    if (this.crawlerWasOut) { // it's gone back into the woods: a while before it comes again
+      this.crawlerWasOut = false;
+      this.crawlerTimer = rand(30, 55) * tuning(c.night).visit;
+    }
+    this.crawlerTimer -= dt;
+    if (this.crawlerTimer > 0) return;
+    const heads = this._heads();
+    const out = heads.filter(h => !this.level.isInside(h.pos));
+    if (out.length) {
+      cr.hunt(out[Math.floor(Math.random() * out.length)]);
+      return;
+    }
+    const windows = this.level.entrances.filter(e => e.kind === 'window' && !this.attackers.some(a => a.busy && a.entrance === e));
+    if (!windows.length) return;
+    const unwatched = (id) => this.time - (this.level.entrances.find(e => e.id === id)?.lastWatched ?? 0);
+    cr.raid(this.brain.chooseEntrance(windows, unwatched));
+  }
+
+  /** What the crawler knows: everyone, the cabin, and tonight's pace. */
+  _crawlerCtx() {
+    const night = this.clock.night;
+    return {
+      heads: this._heads(),
+      listenerPos: this.ctx.player.headPos,
+      groundAt: (x, z) => this.level.groundAt(x, z),
+      isInside: (p) => this.level.isInside(p),
+      nav: this.level.nav,
+      windows: this.level.entrances.filter(e => e.kind === 'window'),
+      free: (e) => !this.attackers.some(a => a.busy && a.entrance === e),
+      clawAt: (e) => this.level.claw(e),
+      caught: (head) => this._caught(head, 'crawler'),
+      speed: { 3: 3.0, 4: 3.4, 5: 3.8 }[night] ?? 3.0,
+      strikeEvery: 2.0 * tuning(night).strike, // a little slower than the Hollows at deep night: time to answer with the hammer
+    };
   }
 
   /**
@@ -268,6 +389,7 @@ export class Director {
 
   /** What a creature knows about the players. Each reacts to the nearest; the Stilt to its prey. */
   _creatureCtx(cr) {
+    if (cr === this.crawler) return this._crawlerCtx();
     const p = this.ctx.player;
     const heads = this._heads();
     let head = heads[0];
@@ -309,26 +431,28 @@ export class Director {
 
     this.nextVisit -= dt;
     if (this.nextVisit > 0) return;
-    // Two at once never pick the same entrance.
+    // Two at once never pick the same entrance (nor the crawler's).
     const taken = new Set(busy.map(a => a.entrance).filter(Boolean));
+    if (this.crawler.busy && this.crawler.entrance) taken.add(this.crawler.entrance);
+    const t = tuning(this.clock.night);
     const open = this.level.entrances.filter(e => !taken.has(e));
 
     const unwatched = (id) => this.time - (this.level.entrances.find(e => e.id === id)?.lastWatched ?? 0);
     if (phase === 'nightfall') {
       if (Math.random() < 0.55) cr.sighting(this._someHead().pos, rand(5, 9));
       else cr.visit(this.brain.chooseEntrance(open, unwatched), 'fakeout', { speed: 1.4 });
-      this.nextVisit = rand(14, 24);
+      this.nextVisit = rand(14, 24) * t.visit;
     } else if (phase === 'midnight') {
       if (Math.random() < 0.2) cr.sighting(this._someHead().pos, rand(4, 7));
       else {
         const e = this.brain.chooseEntrance(open, unwatched);
-        cr.visit(e, this.brain.visitKind(phase), { attackSeconds: rand(10, 14), strikeEvery: 2.6, speed: 1.7 });
+        cr.visit(e, this.brain.visitKind(phase, t.attack), { attackSeconds: rand(10, 14), strikeEvery: 2.6 * t.strike, speed: 1.7 });
       }
-      this.nextVisit = rand(6, 12);
+      this.nextVisit = rand(6, 12) * t.visit;
     } else if (phase === 'deepnight') {
       const e = this.brain.chooseEntrance(open, unwatched);
-      cr.visit(e, this.brain.visitKind(phase), { attackSeconds: rand(14, 18), strikeEvery: 1.8, speed: 2.1 });
-      this.nextVisit = rand(4, 9);
+      cr.visit(e, this.brain.visitKind(phase, t.attack), { attackSeconds: rand(14, 18), strikeEvery: 1.8 * t.strike, speed: 2.1 });
+      this.nextVisit = rand(4, 9) * t.visit;
     }
   }
 

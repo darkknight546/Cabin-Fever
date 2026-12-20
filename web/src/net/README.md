@@ -32,7 +32,8 @@ the microphone and connections to other players.
 ## Hooks into the game
 
 - `main.js` calls `ctx.net.beforeUpdate()` and `ctx.net.afterUpdate()` around the player and
-  level updates. `ctx.startMatch`, `ctx.goLobby` and `ctx.skipPhase` are routed through the host.
+  level updates. `ctx.startMatch`, `ctx.goLobby`, `ctx.carryOn` and `ctx.skipPhase` are routed through the host
+  (carrying on starts from the host's saved night; level options carry the night number `n`).
 - `ctx.net.allHeads()` returns every player's head in the level, as `[{id, pos, dir, me}]`. The
   director and creatures use it: anyone looking freezes a creature, each creature reacts to the
   nearest player, and the Stilt hunts whoever strayed farthest.

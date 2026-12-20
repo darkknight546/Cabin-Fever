@@ -13,6 +13,7 @@ import { P2PTransport } from './transport-p2p.js';
 import { Voice } from './voice.js';
 import { RemotePlayers } from './remote-players.js';
 import { GameSync, cleanLength } from './sync.js';
+import { cleanNight } from '../game/round.js';
 import { addRoomBoard } from './room-board.js';
 import { randomRoomCode, cleanRoomCode } from './codec.js';
 
@@ -53,14 +54,16 @@ export class Multiplayer {
     this.remotes = new RemotePlayers(ctx, { voice: this.voice });
 
     // Starting a night or going back to camp goes through the host.
-    const start = ctx.startMatch, lobby = ctx.goLobby, skip = ctx.skipPhase;
+    const start = ctx.startMatch, lobby = ctx.goLobby, skip = ctx.skipPhase, carry = ctx.carryOn;
     this.sync = new GameSync(ctx, this.session, {
       voice: this.voice,
       remotes: this.remotes,
-      load: (kind, o) => (kind === 'cabin' ? start(cleanLength(o?.ls)) : lobby()),
+      load: (kind, o) => (kind === 'cabin' ? start(cleanLength(o?.ls), cleanNight(o?.n)) : lobby()),
     });
-    ctx.startMatch = (ls) => this.sync.requestLevel('cabin', { ls });
+    ctx.startMatch = (ls, n) => this.sync.requestLevel('cabin', { ls, n });
     ctx.goLobby = () => this.sync.requestLevel('lobby');
+    // Carrying on: from the night the host reached.
+    if (carry) ctx.carryOn = () => { if (this.session.isClient) this.sync.request({ carry: 1 }); else carry(); };
     if (skip) {
       ctx.skipPhase = () => {
         if (this.session.isClient) { this.sync.request({ sk: 1 }); return; }

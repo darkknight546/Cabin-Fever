@@ -22,6 +22,14 @@ export const SOUND_FILES = {
   stilt_near: [...many('ambience', ['tree_creak']), ...many('murmurs', ['ghost_breath', 'horror_breathing'])],
   stilt_scream: many('screams', ['creature_shriek']),
   creature_step: many('footsteps', ['footstep_1', 'footstep_2', 'footstep_3', 'footstep_4', 'footstep_5', 'footstep_6']),
+  // The crawler (from night 3)
+  crawler_laugh: many('crawler', ['cackle_1', 'cackle_2']),
+  crawler_rattle: many('crawler', ['rattle']),
+  crawler_step: many('crawler', ['knock_1', 'knock_2', 'knock_3', 'knock_4', 'knock_5']),
+  crawler_claw: many('crawler', ['scrape_1', 'scrape_2', 'scrape_3', 'scrape_4']),
+  crawler_near: [...many('crawler', ['cackle_2', 'rattle']), ...many('murmurs', ['horror_breathing'])],
+  crawler_hurt: many('screams', ['female_scream']),
+  crawler_scream: many('screams', ['high_pitch_scream']),
   // Scares and events
   jumpscare: many('stingers', ['jumpscare']),
   knock: many('stingers', ['hit_very_bassy_1']),
@@ -53,7 +61,7 @@ export const SOUND_FILES = {
 
 // Loaded first, in the background, so the first scare isn't silent.
 const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
-  'stilt_spotted', 'hollow_scream', 'stilt_scream', 'jumpscare', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
+  'stilt_spotted', 'hollow_scream', 'stilt_scream', 'jumpscare', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on'];
 

@@ -1,6 +1,7 @@
 // The main area: a campsite in a clearing at night. You warm up your arms here (logs, stumps
-// and a boulder to climb), then choose the night by throwing an offering into the fire:
-// the big log for a full night, the bundle of sticks for a short one.
+// and a boulder to climb), then choose by throwing an offering into the fire: the big log for
+// a run of full nights, the bundle of sticks for short ones, and, once you've got past the first
+// night, the twig doll to carry on from the night you reached.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { Level, tex, paintedPanel, wrapText } from './common.js';
@@ -10,10 +11,13 @@ import { buildForest } from './forest.js';
 import { Campfire } from '../game/fire.js';
 import { Offering } from '../game/offering.js';
 import { Mirror } from '../mirror.js';
+import { NIGHTS } from '../game/round.js';
+import { loadProgress } from '../game/progress.js';
 
 export const OPTIONS = {
-  full: { lengthScale: 1.0, title: 'FULL NIGHT', sub: 'about 8 minutes', shape: 'log', how: 'throw the log into the fire' },
-  short: { lengthScale: 0.5, title: 'SHORT NIGHT', sub: 'about 4 minutes', shape: 'sticks', how: 'throw the sticks into the fire' },
+  full: { lengthScale: 1.0, title: 'FULL NIGHTS', sub: `${NIGHTS} nights, about 8 minutes each`, shape: 'log', how: 'throw the log into the fire' },
+  short: { lengthScale: 0.5, title: 'SHORT NIGHTS', sub: `${NIGHTS} nights, about 4 minutes each`, shape: 'sticks', how: 'throw the sticks into the fire' },
+  carry: { carry: true, title: 'CARRY ON', sub: 'from the night you reached', shape: 'doll', how: 'throw the doll into the fire' },
 };
 
 const FIRE = new THREE.Vector3(0, 0, 0);
@@ -264,7 +268,7 @@ export class LobbyLevel extends Level {
   _offerings() {
     const b = this.batch;
     // Two stumps just in front of you, an offering on each.
-    for (const [id, x] of [['full', 0.95], ['short', -0.95]]) {
+    for (const [id, x] of [['full', 1.15], ['short', -1.15]]) {
       const z = 1.45, h = 0.42;
       const stump = log(0.27, h, { tile: 0.7, radial: 10, rTop: 0.23 });
       b.addLog('bark', 'end', stump, xform([x, h / 2, z]), 0.8);
@@ -301,6 +305,49 @@ export class LobbyLevel extends Level {
       sign.rotation.y = Math.atan2(-sx, this.spawn.z - sz);
       this.group.add(sign);
     }
+    this._carryOn();
+  }
+
+  /**
+   * A low stump between the other two with a twig doll on it: burn it to pick up from the night
+   * you reached. The doll is always made (so everyone's list of things matches), but only shows
+   * once there's a night to carry on from (in a shared game: the host's).
+   */
+  _carryOn() {
+    const b = this.batch;
+    const x = 0, z = 1.6, h = 0.3;
+    const stump = log(0.24, h, { tile: 0.7, radial: 10, rTop: 0.21 });
+    b.addLog('bark', 'end', stump, xform([x, h / 2, z], [0, 0.8, 0]), 0.72);
+    for (let i = 0; i < 3; i++) {
+      const a = i / 3 * Math.PI * 2 + 1.1;
+      const root = between([x + Math.cos(a) * 0.18, 0.06, z + Math.sin(a) * 0.18], [x + Math.cos(a) * 0.36, -0.04, z + Math.sin(a) * 0.36]);
+      b.add('bark', new THREE.CylinderGeometry(0.022, 0.05, root.length, 5), root.matrix, 0.6);
+    }
+    this.addCollider(new BoxCollider(new THREE.Vector3(x, h / 2, z), new THREE.Vector3(0.21, h / 2, 0.21)));
+    const opt = OPTIONS.carry;
+    const doll = this.doll = new Offering(this.group, 'carry', opt.shape);
+    doll.setHome(new THREE.Vector3(x, h + doll.radius + 0.005, z), Math.PI / 2 + 0.3); // head away from you
+    this.items.push(doll);
+    // A scrap of board nailed to the stump's front, lettered in soot.
+    const sign = this.carrySign = paintedPanel(0.46, 0.25, (g, W, H) => {
+      g.fillStyle = '#6a5438'; g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 24; i++) { g.fillStyle = `rgba(20,12,6,${0.04 + Math.random() * 0.08})`; g.fillRect(0, Math.random() * H, W, 1 + Math.random() * 2); }
+      g.textAlign = 'center';
+      const fit = (text, px, y, color, bold = '') => {
+        g.font = `${bold}${px}px Georgia, serif`;
+        const w = g.measureText(text).width;
+        if (w > W * 0.92) g.font = `${bold}${Math.floor(px * W * 0.92 / w)}px Georgia, serif`;
+        g.fillStyle = color; g.fillText(text, W / 2, y);
+      };
+      fit(opt.title, Math.round(H * 0.3), H * 0.34, '#fff3d8', 'bold ');
+      fit(opt.sub, Math.round(H * 0.19), H * 0.62, '#f6e8c8');
+      fit(opt.how, Math.round(H * 0.17), H * 0.87, '#f6e8c8');
+    }, { px: 420 });
+    sign.position.set(x, 0.16, z + 0.27);
+    sign.rotation.x = -0.35; // leaning back, up toward your eyes
+    this.group.add(sign);
+    doll.object.visible = loadProgress().night >= 2;
+    sign.visible = doll.object.visible;
   }
 
   _signs() {
@@ -324,7 +371,6 @@ export class LobbyLevel extends Level {
       g.fillStyle = '#2a1d14'; g.textAlign = 'left';
       g.font = `bold ${Math.round(H * 0.085)}px Georgia, serif`;
       g.fillText('HOW TO LAST THE NIGHT', W * 0.06, H * 0.13);
-      g.font = `${Math.round(H * 0.048)}px Georgia, serif`;
       const lines = [
         'Move with your arms: push the ground and drag your hands back to go forward. Let go mid-swing to jump.',
         'Grab trees, logs and walls to climb.',
@@ -332,12 +378,21 @@ export class LobbyLevel extends Level {
         'Hold a board over a window or door and let go, then hit it twice with the hammer.',
         'Keep a hand on a door to hold it shut when something pushes.',
         'Press Y for the menu.',
+        `A run is ${NIGHTS} nights in the same cabin, and what you nail up stays up. From night 3 something crawls out of the woods: hit it with the hammer.`,
         'To begin, throw the log or the sticks into the fire.',
       ];
+      // The biggest writing that still fits on the paper.
+      let size = 0.05, wrapped;
+      for (;; size -= 0.002) {
+        g.font = `${Math.round(H * size)}px Georgia, serif`;
+        wrapped = lines.map(line => wrapText(g, line, W * 0.86));
+        const height = wrapped.reduce((h, ls) => h + ls.length * size * 1.3 + size * 0.45, 0);
+        if (H * (0.24 + height) < H * 0.97 || size <= 0.03) break;
+      }
       let y = H * 0.24;
-      for (const line of lines) {
-        for (const l of wrapText(g, line, W * 0.86)) { g.fillText(l, W * 0.08, y); y += H * 0.062; }
-        y += H * 0.022;
+      for (const ls of wrapped) {
+        for (const l of ls) { g.fillText(l, W * 0.08, y); y += H * size * 1.3; }
+        y += H * size * 0.45;
       }
     }, { px: 900 });
     paper.position.set(0, 1.38, -0.025);
@@ -382,12 +437,12 @@ export class LobbyLevel extends Level {
     }
     const half = new THREE.Vector3(W / 2 + fw + 0.06, (y0 + GH + 0.2) / 2, 0.09);
     this.addCollider(new BoxCollider(new THREE.Vector3(0, half.y, -fd / 2).applyMatrix4(grp.matrixWorld), half, grp.quaternion));
-    this.mirror = new Mirror(this.ctx, this.group, { matrix: onPanel(xform([0, y0 + GH / 2, 0.001])), width: W, height: GH });
+    this.glass = new Mirror(this.ctx, this.group, { matrix: onPanel(xform([0, y0 + GH / 2, 0.001])), width: W, height: GH });
   }
 
   // ---------- play ----------
 
-  /** Start the night chosen by `id` ('full' or 'short'). Returns false if one's already chosen. */
+  /** Start the nights chosen by `id` ('full', 'short' or 'carry'). Returns false if one's already chosen. */
   chooseOption(id) {
     const opt = OPTIONS[id];
     if (!opt || this.chosen) return false;
@@ -396,7 +451,8 @@ export class LobbyLevel extends Level {
     const at = new THREE.Vector3(FIRE.x, 0.5, FIRE.z);
     this.ctx.sfx.play('fire_catch', at, { volume: 1 });
     this.ctx.sfx.play('fire_crackle', at, { volume: 0.9 });
-    this.ctx.player.banner(opt.title, 'The fire takes it. Night is coming.', '#ffd9a8');
+    const sub = opt.carry ? `Night ${loadProgress().night}. The fire takes it.` : 'The fire takes it. Night is coming.';
+    this.ctx.player.banner(opt.title, sub, '#ffd9a8');
     return true;
   }
 
@@ -435,7 +491,7 @@ export class LobbyLevel extends Level {
     this.sky.position.copy(this.ctx.player.headPos).setY(0);
     this.stars.position.copy(this.sky.position);
     this.fire.update(dt);
-    this.mirror.update(dt);
+    this.glass.update(dt);
     const fire = { position: FIRE, radius: 0.6, height: 0.95 };
     for (const it of this.items) {
       if (it.kind !== 'offering') { it.updateLoose?.(dt, 0); continue; }
@@ -445,23 +501,25 @@ export class LobbyLevel extends Level {
         if (!this.chooseOption(it.option)) this.fire.flare(0.5);
       }
     }
+    this.carrySign.visible = this.doll.object.visible; // follows the doll (the host's, in a shared game)
     if (this.chosen) {
       this.chosen.timer -= dt;
       if (this.chosen.timer <= 0 && !this.chosen.started) {
         this.chosen.started = true;
-        this.ctx.startMatch(OPTIONS[this.chosen.id].lengthScale);
+        const opt = OPTIONS[this.chosen.id];
+        if (opt.carry) this.ctx.carryOn?.(); else this.ctx.startMatch(opt.lengthScale);
       }
     }
   }
 
   statusLines() {
     if (this.chosen) return ['Campfire', OPTIONS[this.chosen.id].title, 'Night is coming...'];
-    return ['Campfire', 'Throw the log or sticks', 'into the fire to start a night'];
+    return ['Campfire', 'Throw the log or sticks', `into the fire to start ${NIGHTS} nights`];
   }
 
   dispose(scene) {
     this.fire.dispose();
-    this.mirror.dispose();
+    this.glass.dispose();
     super.dispose(scene);
   }
 }

@@ -622,5 +622,77 @@
   "category": "wood",
   "source": "100-cc0-metal-and-wood-sfx",
   "original": "100-CC0-wood-metal-SFX.zip/wood_misc_05.ogg"
+ },
+ {
+  "file": "crawler/cackle_1.ogg",
+  "category": "crawler",
+  "source": "ghostly-cackle-laugh-1",
+  "original": "ghostly_cackle_laugh_1.ogg"
+ },
+ {
+  "file": "crawler/cackle_2.ogg",
+  "category": "crawler",
+  "source": "evil-cackle-laugh-2",
+  "original": "evil_cackle_laugh_2.ogg"
+ },
+ {
+  "file": "crawler/rattle.ogg",
+  "category": "crawler",
+  "source": "bones-2",
+  "original": "bones-2.ogg"
+ },
+ {
+  "file": "crawler/knock_1.ogg",
+  "category": "crawler",
+  "source": "bones-rattle",
+  "original": "bones_rattle.zip/0.ogg"
+ },
+ {
+  "file": "crawler/knock_2.ogg",
+  "category": "crawler",
+  "source": "bones-rattle",
+  "original": "bones_rattle.zip/2.ogg"
+ },
+ {
+  "file": "crawler/knock_3.ogg",
+  "category": "crawler",
+  "source": "bones-rattle",
+  "original": "bones_rattle.zip/4.ogg"
+ },
+ {
+  "file": "crawler/knock_4.ogg",
+  "category": "crawler",
+  "source": "bones-rattle",
+  "original": "bones_rattle.zip/6.ogg"
+ },
+ {
+  "file": "crawler/knock_5.ogg",
+  "category": "crawler",
+  "source": "bones-rattle",
+  "original": "bones_rattle.zip/8.ogg"
+ },
+ {
+  "file": "crawler/scrape_1.ogg",
+  "category": "crawler",
+  "source": "scrapes",
+  "original": "scrapes.zip/scrape-1.wav"
+ },
+ {
+  "file": "crawler/scrape_2.ogg",
+  "category": "crawler",
+  "source": "scrapes",
+  "original": "scrapes.zip/scrape-3.wav"
+ },
+ {
+  "file": "crawler/scrape_3.ogg",
+  "category": "crawler",
+  "source": "scrapes",
+  "original": "scrapes.zip/scrape-5.wav"
+ },
+ {
+  "file": "crawler/scrape_4.ogg",
+  "category": "crawler",
+  "source": "scrapes",
+  "original": "scrapes.zip/scrape-7.wav"
  }
 ]

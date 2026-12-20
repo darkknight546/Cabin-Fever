@@ -205,7 +205,7 @@ export class Player {
     }
     let best = null, bd = 2.2;
     for (const it of level.items) {
-      if (it.slot || it.heldBy) continue;
+      if (it.slot || it.heldBy || !it.object.visible) continue;
       const d = it.distanceTo(this.headPos);
       if (d < bd) { best = it; bd = d; }
     }
@@ -349,7 +349,7 @@ export class Player {
     if (h.held) return;
     let best = null, bd = Infinity;
     for (const it of this.ctx.level.items) {
-      if (it.slot || it.heldBy) continue;
+      if (it.slot || it.heldBy || !it.object.visible) continue; // hidden things (a burnt offering) can't be grabbed
       const d = it.distanceTo(h.position);
       if (d < it.grabRadius && d < bd) { best = it; bd = d; }
     }
