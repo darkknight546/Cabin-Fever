@@ -123,6 +123,11 @@ export class Campfire {
       this.light.position.set(0, 0.7 * scale, 0);
       this.group.add(this.light);
       this.baseLight = 2.6;
+      // A weaker one above the flames: the main light sits inside the teepee, so without this
+      // the outsides of the logs and stones would be black.
+      this.topLight = new THREE.PointLight(0xff9a52, 0.8, 5 * scale, 1.8);
+      this.topLight.position.set(0, 1.25 * scale, 0);
+      this.group.add(this.topLight);
     }
   }
 
@@ -163,6 +168,7 @@ export class Campfire {
     if (this.light) {
       this.light.intensity = this.baseLight * flick * (1 + b * 1.8) * (0.25 + life * 0.75);
       this.light.position.set(Math.sin(t * 5.1) * 0.04, 0.7 * this.scale + Math.sin(t * 3.7) * 0.05, Math.cos(t * 4.3) * 0.04);
+      this.topLight.intensity = 0.8 * (0.6 + flick * 0.4) * (1 + b) * (0.25 + life * 0.75);
     }
 
     // Embers rise, wander and fade from orange to nothing.

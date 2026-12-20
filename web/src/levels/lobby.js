@@ -32,12 +32,14 @@ export class LobbyLevel extends Level {
     this.chosen = null;
     this.rnd = seeded(5);
 
+    const charred = tex('camp/CharredWood', 1, 1, '#2a2420');
     const mats = this.mats = {
       ground: PS1.material({ map: tex('ForestFloor', 1, 1, null, { anisotropy: 4 }), vertexColors: true }),
       dirt: PS1.material({ map: tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
       ash: PS1.material({ map: tex('camp/Ash', 1, 1, '#5a5652'), vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
       stone: PS1.material({ map: tex('camp/FireStone', 1, 1, '#77736c'), vertexColors: true }),
-      charred: PS1.material({ map: tex('camp/CharredWood', 1, 1, '#2a2420'), vertexColors: true }),
+      // The fire's logs: their cracks glow (the texture is its own glow map).
+      charred: PS1.material({ map: charred, emissiveMap: charred, emissive: 0xff5a14, emissiveIntensity: 0.9, vertexColors: true }),
       bark: PS1.material({ map: tex('camp/Firewood', 1, 1, 'Bark'), vertexColors: true }),
       end: PS1.material({ map: tex('cabin/LogEnd', 1, 1, 'Planks'), vertexColors: true }),
       wood: PS1.material({ map: tex('cabin/WindowFrame', 1, 1, 'Planks'), vertexColors: true }),

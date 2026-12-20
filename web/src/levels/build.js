@@ -165,7 +165,8 @@ export class Batch {
     for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', ...(keepColor ? ['color'] : [])].includes(name)) g.deleteAttribute(name);
     if (!keepColor) {
       if (tint === null) tint = 0xffffff;
-      if (typeof tint === 'number' && tint <= 1) _c.setRGB(tint, tint, tint); else _c.set(tint);
+      // A small number is a brightness (1.3 = a third brighter); anything else is a colour (0xd8cca8).
+      if (typeof tint === 'number' && tint < 8) _c.setRGB(tint, tint, tint); else _c.set(tint);
       const col = new Float32Array(g.attributes.position.count * 3);
       for (let i = 0; i < col.length; i += 3) { col[i] = _c.r; col[i + 1] = _c.g; col[i + 2] = _c.b; }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
