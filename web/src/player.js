@@ -235,6 +235,10 @@ export class Player {
     this.headDir.set(0, 0, -1).applyQuaternion(this.headQuat);
 
     for (const h of this.hands) {
+      // Show the hand where it really is: stuck to the surface while touching, otherwise
+      // exactly on the controller (after this frame's body movement).
+      if (h.loco.isTouching) h.position.copy(h.loco.position);
+      else h.position.copy(this.loco.root).add(local[h.name]);
       h.mesh.material = h.loco.isTouching ? this.touchMat : this.handMat;
       if (h.loco.touchedThisFrame) this.buzz(h, 0.25, 30);
       // Grab / let go.
