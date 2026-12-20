@@ -33,3 +33,8 @@ Tests/**/bin/
 Tests/**/obj/
 
 .DS_Store
+
+# Site build output and Quest app signing keys (never commit a keystore)
+/_site/
+*.keystore
+*.jks
