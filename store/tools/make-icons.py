@@ -1,22 +1,25 @@
-"""Draws the Cabin Fever app icons: a Hollow's pale mask peeking out from behind a tree at night.
+"""Makes the Cabin Fever app icons: the Stilt peeking out from behind a tree at night, its long
+fingers curled around the bark.
 
+    node store/tools/keyart/render.mjs --icon   # only when the Stilt or the pose changes
     python3 store/tools/make-icons.py
 
-Writes store/site/icons/icon-512.png, icon-192.png and icon-maskable-512.png (used by the website
-and the Quest app), plus store/listing/art/store-icon-512.png (the store listing icon: solid, no
-transparency, square corners) and the spatialized icon pair (spatial-icon-background-512.png,
-spatial-icon-foreground-512.png). Needs Pillow. The drawing is made at 1024 px and reduced, then
-given a light PS1-style pixel and dither pass to match the game.
+The Stilt and the tree are rendered from the game's model by store/tools/keyart/icon.js into
+store/tools/icon/ (the picture, plus two masks of the trunk). This script puts them over a drawn
+night forest, lets the Stilt's body fall into the dark below its face and hand, and writes
+store/site/icons/icon-512.png, icon-192.png and icon-maskable-512.png (used by the website and the
+Quest app), store/listing/art/store-icon-512.png (the store listing icon: solid, no transparency,
+square corners) and the spatialized icon pair (spatial-icon-background-512.png,
+spatial-icon-foreground-512.png). Needs Pillow. Work is done at 1024 px, then reduced with a light
+PS1-style pixel and dither pass to match the game.
 """
 import math
-import random
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 S = 1024  # working size
-rng = random.Random(7)
 
 
 def lerp(a, b, t):
@@ -35,7 +38,7 @@ def radial(size, center, radius, inner, outer):
 
 
 def background(scale=1.0):
-    """Night forest: a cold glow behind the mask, far trunks, ground fog."""
+    """Night forest: a cold glow behind the Stilt, far trunks, ground fog."""
     img = radial((S, S), (600, 430), 760 * scale, (52, 64, 63), (6, 8, 9))
     d = ImageDraw.Draw(img, 'RGBA')
     # far trunks, faint and slightly blue
@@ -52,84 +55,30 @@ def background(scale=1.0):
     return img
 
 
-def mask_layer():
-    """The pale mask, drawn upright then tilted. Returns an RGBA layer."""
-    layer = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-    W, H = 380, 500
-    shape = Image.new('L', (W, H), 0)
-    ImageDraw.Draw(shape).ellipse([0, 0, W - 1, H - 1], fill=255)
-    # shading: light from the upper left, falling off to the right and bottom
-    shade = Image.new('RGB', (W, H))
-    sp = shade.load()
-    for y in range(H):
-        for x in range(W):
-            t = min(1.0, max(0.0, (x - 0.2 * W) / (0.9 * W)) * 0.8 + (y / H) * 0.3)
-            sp[x, y] = lerp((226, 226, 212), (104, 112, 100), t)
-    # soft grime, blended rather than painted over
-    grime = Image.new('L', (W, H), 0)
-    gd = ImageDraw.Draw(grime)
-    for _ in range(26):
-        x, y = rng.randrange(W), rng.randrange(H)
-        r = rng.randrange(14, 46)
-        gd.ellipse([x - r, y - r, x + r, y + r], fill=rng.randrange(20, 55))
-    grime = grime.filter(ImageFilter.GaussianBlur(14))
-    shade = Image.composite(Image.new('RGB', (W, H), (88, 94, 78)), shade, grime)
-    face = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-    face.paste(shade, (0, 0), shape)
-    holes = Image.new('L', (W, H), 0)
-    hd = ImageDraw.Draw(holes)
-    # eye holes: deep, uneven, the left one slightly lower
-    hd.ellipse([88, 162, 172, 244], fill=255)
-    hd.ellipse([216, 152, 298, 236], fill=255)
-    # dark stains running down from the eyes
-    stain = Image.new('L', (W, H), 0)
-    sd = ImageDraw.Draw(stain)
-    sd.polygon([(112, 230), (148, 230), (138, 320), (124, 318)], fill=150)
-    sd.polygon([(244, 226), (276, 226), (262, 300), (250, 298)], fill=120)
-    stain = stain.filter(ImageFilter.GaussianBlur(9))
-    face.paste((46, 48, 40, 255), (0, 0), ImageChops.multiply(stain, shape))
-    # mouth: a ragged open slit
-    hd.polygon([(112, 346), (150, 330), (190, 338), (232, 326), (270, 342), (262, 372), (222, 386),
-                (184, 380), (146, 390), (118, 372)], fill=255)
-    holes = holes.filter(ImageFilter.GaussianBlur(2.5))
-    face.paste((8, 8, 8, 255), (0, 0), holes)
-    d = ImageDraw.Draw(face)
-    # a few crooked teeth
-    for x, top, h in [(140, 334, 20), (166, 338, 16), (196, 336, 22), (226, 330, 17), (248, 338, 14)]:
-        d.polygon([(x, top), (x + 11, top + 1), (x + 6, top + h)], fill=(190, 186, 164, 255))
-    for x, bot, h in [(152, 384, 14), (204, 380, 18), (238, 374, 12)]:
-        d.polygon([(x, bot), (x + 10, bot), (x + 5, bot - h)], fill=(170, 166, 146, 255))
-    # hairline cracks
-    for path in [[(60, 70), (82, 116), (72, 150), (96, 172)], [(300, 60), (282, 104), (296, 140)],
-                 [(318, 410), (292, 436), (300, 466)]]:
-        d.line(path, fill=(54, 56, 48, 255), width=3)
-    face = face.rotate(-9, resample=Image.BICUBIC, expand=True)
-    layer.alpha_composite(face, (392, 214))
-    return layer
-
-
-def trunk_layer():
-    """The near tree the Hollow hides behind, with a ragged right edge and bark streaks."""
-    layer = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer, 'RGBA')
-    edge = []
-    x = 466
-    for y in range(0, S + 32, 32):
-        x += rng.randint(-10, 10)
-        x = max(440, min(486, x))
-        edge.append((x, y))
-    d.polygon([(0, 0)] + edge + [(0, S)], fill=(11, 14, 13, 255))
-    for _ in range(140):
-        bx = rng.randrange(0, 470)
-        by = rng.randrange(0, S)
-        d.line([(bx, by), (bx + rng.randint(-4, 4), by + rng.randint(40, 160))],
-               fill=(30, 36, 32, rng.randrange(60, 140)), width=rng.choice([2, 3, 4]))
+def stilt_layer():
+    """The rendered Stilt and tree (store/tools/icon/), with the Stilt's body darkened away from its
+    face and hand and a cold rim of light down the trunk's edge. Returns the RGBA layer and the mask
+    of where the trunk shows."""
+    here = Path(__file__).resolve().parent / 'icon'
+    layer = Image.open(here / 'stilt.png').convert('RGBA')
+    shown = Image.open(here / 'trunk-visible.png').convert('L')
+    outline = Image.open(here / 'trunk.png').convert('L')
+    assert layer.size == (S, S), layer.size
+    # light falls on the face and the hand; the rest of the body sinks into the dark
+    light = Image.new('L', (S, S), 0)
+    ld = ImageDraw.Draw(light)
+    ld.ellipse([250, -60, 900, 560], fill=255)
+    ld.ellipse([-120, 380, 560, 860], fill=235)
+    light = light.filter(ImageFilter.GaussianBlur(110)).point(lambda v: int(95 + v * 160 / 255))
+    body = ImageChops.multiply(layer.getchannel('A'), ImageOps.invert(shown))
+    rgb = Image.merge('RGB', layer.split()[:3])
+    rgb = Image.composite(ImageChops.multiply(rgb, Image.merge('RGB', [light] * 3)), rgb, body)
+    layer = Image.merge('RGBA', (*rgb.split(), layer.getchannel('A')))
     # cold rim light down the trunk's edge, from the glow behind
-    rim = Image.new('L', (S, S), 0)
-    ImageDraw.Draw(rim).line(edge, fill=200, width=6)
-    rim = rim.filter(ImageFilter.GaussianBlur(4))
-    layer.paste((92, 110, 108, 255), (0, 0), ImageChops.multiply(rim, layer.getchannel('A')))
-    return layer
+    edge = ImageChops.subtract(outline, outline.filter(ImageFilter.MinFilter(9))).filter(ImageFilter.GaussianBlur(3))
+    edge = ImageChops.multiply(ImageChops.multiply(edge, outline), shown)
+    layer.paste((92, 110, 108, 255), (0, 0), edge.point(lambda v: int(v * 0.85)))
+    return layer, shown
 
 
 def ps1(img, size):
@@ -147,8 +96,7 @@ def ps1(img, size):
 
 def compose(maskable=False):
     img = background().convert('RGBA')
-    img.alpha_composite(mask_layer())
-    img.alpha_composite(trunk_layer())
+    img.alpha_composite(stilt_layer()[0])
     # vignette
     vig = radial((S, S), (S // 2, S // 2), S * 0.75, (255, 255, 255), (70, 70, 70)).convert('L')
     img = ImageChops.multiply(img.convert('RGB'), Image.merge('RGB', [vig] * 3))
@@ -173,15 +121,18 @@ def spatial_icons(art):
     back = ImageChops.multiply(background(scale=1.3), Image.merge('RGB', [vig] * 3))
     ps1(back, 512).save(art / 'spatial-icon-background-512.png', optimize=True)
 
-    fg = mask_layer()
-    trunk = trunk_layer()
-    # Only the trunk's edge comes along, fading out to the left, top and bottom.
+    fg, shown = stilt_layer()
+    # The trunk comes along as a dark column behind the fingers, fading out at the top and bottom.
     fade = Image.new('L', (S, S), 0)
-    ImageDraw.Draw(fade).rectangle([330, 250, S, 690], fill=255)
+    ImageDraw.Draw(fade).rectangle([110, 230, S, 830], fill=255)
     fade = fade.filter(ImageFilter.GaussianBlur(45))
-    trunk.putalpha(ImageChops.multiply(trunk.getchannel('A'), fade))
-    fg.alpha_composite(trunk)
-    box = (250, 140, 890, 780)  # 640 px square around the mask
+    keep = ImageChops.subtract(Image.new('L', (S, S), 255), ImageChops.multiply(shown, ImageOps.invert(fade)))
+    # The body, right of the hand, fades out before the bottom of the picture rather than being cut.
+    body = Image.new('L', (S, S), 255)
+    ImageDraw.Draw(body).rectangle([620, 800, S, S], fill=0)
+    keep = ImageChops.multiply(keep, body.filter(ImageFilter.GaussianBlur(50)))
+    fg.putalpha(ImageChops.multiply(fg.getchannel('A'), keep))
+    box = (60, 110, 900, 950)  # 840 px square around the face and the hand
     crop = fg.crop(box).resize((392, 392), Image.LANCZOS)
     rgb = ps1(Image.merge('RGB', crop.split()[:3]).resize((S, S), Image.NEAREST), 392)
     out = Image.new('RGBA', (512, 512), (0, 0, 0, 0))

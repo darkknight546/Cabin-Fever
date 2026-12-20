@@ -2,6 +2,11 @@
 // Renders the store key art (scene.js) at every cover size, without the title.
 //
 //   node store/tools/keyart/render.mjs [--kit <folder>] [--out <folder>] [--only name,name]
+//   node store/tools/keyart/render.mjs --icon [--kit <folder>]
+//
+// --icon renders the app icon's picture instead (icon.js): the Stilt peeking out from behind a tree.
+// It writes store/tools/icon/stilt.png, trunk-visible.png and trunk.png; then run
+// store/tools/make-icons.py to make every icon size from them.
 //
 // --kit is the folder holding the art: assets/ (textures, props, models/hollow.json) and ps1.js,
 // either beside assets/ (the PS1 style kit) or in src/ (the game). By default it is the game itself,
@@ -25,7 +30,9 @@ const only = arg('only', '')?.split(',').filter(Boolean);
 const three = join(repo, 'web/node_modules/three');
 const ps1 = [join(kit, 'ps1.js'), join(kit, 'src/ps1.js')].find((f) => existsSync(f));
 if (!ps1) throw new Error(`no ps1.js or src/ps1.js in ${kit}`);
-for (const f of ['textures/ForestAtlas.png', 'textures/cabin/LogWall.png', 'textures/camp/NightSky.png', 'models/hollow.json']) {
+const needs = process.argv.includes('--icon') ? ['textures/Bark.png', 'models/stilt.json']
+  : ['textures/ForestAtlas.png', 'textures/cabin/LogWall.png', 'textures/camp/NightSky.png', 'models/hollow.json'];
+for (const f of needs) {
   if (!existsSync(join(kit, 'assets', f))) throw new Error(`${kit} has no assets/${f}: pass --kit with the PS1 style kit's web-kit folder`);
 }
 if (!existsSync(three)) throw new Error('run npm ci in web/ first (three.js comes from web/node_modules)');
@@ -119,6 +126,20 @@ const page = await browser.newPage({ viewport: { width: 800, height: 450 } });
 const problems = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
 page.on('pageerror', (e) => problems.push(String(e)));
+if (process.argv.includes('--icon')) {
+  await page.goto(base + 'keyart/icon.html');
+  await page.waitForFunction(() => window.iconReady === true, null, { timeout: 60000 });
+  const dir = join(repo, 'store/tools/icon');
+  await mkdir(dir, { recursive: true });
+  for (const [name, url] of Object.entries(await page.evaluate(() => window.renderIcon()))) {
+    await writeFile(join(dir, `${name}.png`), Buffer.from(url.split(',')[1], 'base64'));
+    console.log(`wrote ${join(dir, name + '.png')}`);
+  }
+  if (problems.length) console.log('Browser said:\n  ' + [...new Set(problems)].slice(0, 20).join('\n  '));
+  await browser.close();
+  server.close();
+  process.exit(0);
+}
 await page.goto(base);
 await page.waitForFunction(() => window.keyartReady === true, null, { timeout: 60000 });
 if (process.argv.includes('--debug')) await page.evaluate(() => window.debugLight(true));

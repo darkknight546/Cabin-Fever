@@ -73,8 +73,13 @@ Change both together if the key ever changes.
 
 ## Store art
 
-- `tools/make-icons.py` draws the icons: the website and app icons in `site/icons/`, and the store
-  icon and the two layers of the spatialized icon in `listing/art/`. Needs Pillow.
+- The icon shows the Stilt peeking out from behind a tree, its long fingers around the bark.
+  `node store/tools/keyart/render.mjs --icon` renders that picture from the game's model
+  (`tools/keyart/icon.js`) into `tools/icon/`, which is only needed when the Stilt changes.
+  `python3 store/tools/make-icons.py` then makes the website and app icons in `site/icons/`, and
+  the store icon and the two layers of the spatialized icon in `listing/art/`. Needs Pillow. The
+  Quest app takes its icon from the website when it is built, so rebuild it after a new icon is
+  live.
 - `tools/keyart/` renders the cover images from the game's own models and textures: a Hollow behind
   a tree, caught in a flashlight, with the lit cabin behind it. Needs `npm ci` in `web/`, Playwright
   with Chromium, and Pillow.
