@@ -1,0 +1,488 @@
+[
+ {
+  "file": "ambience/forest_wind_loop.ogg",
+  "category": "ambience",
+  "source": "windy-ambient-noise",
+  "original": "windy_ambiance_0.ogg"
+ },
+ {
+  "file": "ambience/crickets_loop.ogg",
+  "category": "ambience",
+  "source": "crickets-ambient-noise-loopable",
+  "original": "crickets_1.mp3"
+ },
+ {
+  "file": "ambience/horror_drone.ogg",
+  "category": "ambience",
+  "source": "ambient-horror",
+  "original": "ambient_horror.wav"
+ },
+ {
+  "file": "ambience/low_rumble.ogg",
+  "category": "ambience",
+  "source": "low-rumbling",
+  "original": "low-rumbling-176033.mp3"
+ },
+ {
+  "file": "ambience/tree_creak.ogg",
+  "category": "ambience",
+  "source": "tree-creaking",
+  "original": "tree_creak.flac"
+ },
+ {
+  "file": "ambience/ghost_wail_distant.ogg",
+  "category": "ambience",
+  "source": "scary-high-pitched-ghost",
+  "original": "scaryhighpitchedghost.wav"
+ },
+ {
+  "file": "music/depth_of_despair.ogg",
+  "category": "music",
+  "source": "depth-of-despair",
+  "original": "depth_of_despair.mp3"
+ },
+ {
+  "file": "screams/female_scream.ogg",
+  "category": "screams",
+  "source": "female-scream-1",
+  "original": "female_scream_1.ogg"
+ },
+ {
+  "file": "screams/female_screams_high.ogg",
+  "category": "screams",
+  "source": "female-high-pitched-scream-sfx",
+  "original": "screams_0.ogg"
+ },
+ {
+  "file": "screams/horror_scream.ogg",
+  "category": "screams",
+  "source": "horror-scream1",
+  "original": "scream_horror1_0.mp3"
+ },
+ {
+  "file": "screams/high_pitch_scream.ogg",
+  "category": "screams",
+  "source": "high-pitch-scream-sounds2",
+  "original": "high_pitch_scream_gverb.mp3"
+ },
+ {
+  "file": "screams/creature_shriek.ogg",
+  "category": "screams",
+  "source": "insect-or-alien-scream",
+  "original": "insectoralien.flac"
+ },
+ {
+  "file": "yells/male_pain_grunts.ogg",
+  "category": "yells",
+  "source": "grunts-male-death-and-pain",
+  "original": "death pain grunts.wav"
+ },
+ {
+  "file": "yells/human_yell_1.ogg",
+  "category": "yells",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "humanYell1.wav"
+ },
+ {
+  "file": "yells/human_yell_2.ogg",
+  "category": "yells",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "humanYell2.wav"
+ },
+ {
+  "file": "yells/human_yell_3.ogg",
+  "category": "yells",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "humanYell3.wav"
+ },
+ {
+  "file": "yells/human_yell_4.ogg",
+  "category": "yells",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "humanYell4.wav"
+ },
+ {
+  "file": "yells/human_yell_5.ogg",
+  "category": "yells",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "humanYell5.wav"
+ },
+ {
+  "file": "yells/human_death_1.ogg",
+  "category": "yells",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "humanDeath1.wav"
+ },
+ {
+  "file": "yells/human_death_2.ogg",
+  "category": "yells",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "humanDeath2.wav"
+ },
+ {
+  "file": "murmurs/chanting_chant1.ogg",
+  "category": "murmurs",
+  "source": "creepy-incoherent-chanting",
+  "original": "chant1.wav"
+ },
+ {
+  "file": "murmurs/chanting_chant10.ogg",
+  "category": "murmurs",
+  "source": "creepy-incoherent-chanting",
+  "original": "chant10.wav"
+ },
+ {
+  "file": "murmurs/chanting_chant11.ogg",
+  "category": "murmurs",
+  "source": "creepy-incoherent-chanting",
+  "original": "chant11.wav"
+ },
+ {
+  "file": "murmurs/chanting_chant12.ogg",
+  "category": "murmurs",
+  "source": "creepy-incoherent-chanting",
+  "original": "chant12.wav"
+ },
+ {
+  "file": "murmurs/chanting_chant13.ogg",
+  "category": "murmurs",
+  "source": "creepy-incoherent-chanting",
+  "original": "chant13.wav"
+ },
+ {
+  "file": "murmurs/chanting_chant14.ogg",
+  "category": "murmurs",
+  "source": "creepy-incoherent-chanting",
+  "original": "chant14.wav"
+ },
+ {
+  "file": "murmurs/chanting_chant15.ogg",
+  "category": "murmurs",
+  "source": "creepy-incoherent-chanting",
+  "original": "chant15.wav"
+ },
+ {
+  "file": "murmurs/chanting_chant16.ogg",
+  "category": "murmurs",
+  "source": "creepy-incoherent-chanting",
+  "original": "chant16.wav"
+ },
+ {
+  "file": "murmurs/weird_chanting.ogg",
+  "category": "murmurs",
+  "source": "weird-chanting-sound",
+  "original": "wierdcreepyeffect.wav"
+ },
+ {
+  "file": "murmurs/i_see_you.ogg",
+  "category": "murmurs",
+  "source": "i-see-you-voice",
+  "original": "i_see_you_voice_0.mp3"
+ },
+ {
+  "file": "murmurs/ghost_breath.ogg",
+  "category": "murmurs",
+  "source": "ghost-breath",
+  "original": "ghostbreath.flac"
+ },
+ {
+  "file": "murmurs/horror_breathing.ogg",
+  "category": "murmurs",
+  "source": "horror-breathing",
+  "original": "horrorbreathing.wav"
+ },
+ {
+  "file": "murmurs/whisper_1.ogg",
+  "category": "murmurs",
+  "source": "dialog-vocal-samples",
+  "original": "whisper_1.ogg"
+ },
+ {
+  "file": "murmurs/whisper_2.ogg",
+  "category": "murmurs",
+  "source": "dialog-vocal-samples",
+  "original": "whisper_2.ogg"
+ },
+ {
+  "file": "murmurs/whisper_3.ogg",
+  "category": "murmurs",
+  "source": "dialog-vocal-samples",
+  "original": "whisper_3.ogg"
+ },
+ {
+  "file": "murmurs/whisper_4.ogg",
+  "category": "murmurs",
+  "source": "dialog-vocal-samples",
+  "original": "whisper_4.ogg"
+ },
+ {
+  "file": "murmurs/demon_voice_1.ogg",
+  "category": "murmurs",
+  "source": "dialog-vocal-samples",
+  "original": "demon_1.ogg"
+ },
+ {
+  "file": "murmurs/demon_voice_2.ogg",
+  "category": "murmurs",
+  "source": "dialog-vocal-samples",
+  "original": "demon_2.ogg"
+ },
+ {
+  "file": "murmurs/demon_voice_3.ogg",
+  "category": "murmurs",
+  "source": "dialog-vocal-samples",
+  "original": "demon_3.ogg"
+ },
+ {
+  "file": "murmurs/demon_voice_4.ogg",
+  "category": "murmurs",
+  "source": "dialog-vocal-samples",
+  "original": "demon_4.ogg"
+ },
+ {
+  "file": "monster/ghost_moan_1.ogg",
+  "category": "monster",
+  "source": "ghost-monster-voice-moaning-growling",
+  "original": "qubodup-GhostMoan01.wav"
+ },
+ {
+  "file": "monster/ghost_moan_2.ogg",
+  "category": "monster",
+  "source": "ghost-monster-voice-moaning-growling",
+  "original": "qubodup-GhostMoan02.wav"
+ },
+ {
+  "file": "monster/ghost_moan_3.ogg",
+  "category": "monster",
+  "source": "ghost-monster-voice-moaning-growling",
+  "original": "qubodup-GhostMoan03.wav"
+ },
+ {
+  "file": "monster/ghost_moan_4.ogg",
+  "category": "monster",
+  "source": "ghost-monster-voice-moaning-growling",
+  "original": "qubodup-GhostMoan04.wav"
+ },
+ {
+  "file": "monster/ghost_moan_5.ogg",
+  "category": "monster",
+  "source": "ghost-monster-voice-moaning-growling",
+  "original": "qubodup-GhostMoan05.wav"
+ },
+ {
+  "file": "monster/deep_roar.ogg",
+  "category": "monster",
+  "source": "cc0-deep-monster-roar",
+  "original": "monster_roar.wav"
+ },
+ {
+  "file": "monster/hungry_ghoul.ogg",
+  "category": "monster",
+  "source": "hungry-ghoul",
+  "original": "hungry-ghoul_0.ogg"
+ },
+ {
+  "file": "monster/snarl_monster_snarl_5.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarl-5.ogg"
+ },
+ {
+  "file": "monster/snarl_monster_snarl_attack.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarl-attack.ogg"
+ },
+ {
+  "file": "monster/snarl_monster_snarls_2.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarls-2_0.ogg"
+ },
+ {
+  "file": "monster/snarl_monster_snarls.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarls_0.ogg"
+ },
+ {
+  "file": "monster/snarl_monsters_snarls_3.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monsters-snarls-3_0.ogg"
+ },
+ {
+  "file": "monster/zombie_yell_1.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieYell1.wav"
+ },
+ {
+  "file": "monster/zombie_yell_2.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieYell2.wav"
+ },
+ {
+  "file": "monster/zombie_yell_3.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieYell3.wav"
+ },
+ {
+  "file": "monster/zombie_yell_4.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieYell4.wav"
+ },
+ {
+  "file": "monster/zombie_yell_5.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieYell5.wav"
+ },
+ {
+  "file": "monster/zombie_yell_6.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieYell6.wav"
+ },
+ {
+  "file": "monster/zombie_yell_7.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieYell7.wav"
+ },
+ {
+  "file": "monster/zombie_yell_8.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieYell8.wav"
+ },
+ {
+  "file": "monster/zombie_yell_9.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieYell9.wav"
+ },
+ {
+  "file": "monster/zombie_yell_10.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieYell10.wav"
+ },
+ {
+  "file": "monster/zombie_death_1.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieDeath1.wav"
+ },
+ {
+  "file": "monster/zombie_death_2.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieDeath2.wav"
+ },
+ {
+  "file": "monster/zombie_death_3.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieDeath3.wav"
+ },
+ {
+  "file": "monster/zombie_death_4.ogg",
+  "category": "monster",
+  "source": "zombie-skeleton-monster-voice-effects",
+  "original": "zombieDeath4.wav"
+ },
+ {
+  "file": "stingers/jumpscare.ogg",
+  "category": "stingers",
+  "source": "jumpscare-sound",
+  "original": "jumpscare.wav"
+ },
+ {
+  "file": "stingers/hit_very_bassy_1.ogg",
+  "category": "stingers",
+  "source": "horror-hit-soundpack-1",
+  "original": "Very Bassy 1.wav"
+ },
+ {
+  "file": "stingers/hit_very_bassy_2.ogg",
+  "category": "stingers",
+  "source": "horror-hit-soundpack-1",
+  "original": "Very Bassy 2.wav"
+ },
+ {
+  "file": "stingers/hit_bassy_1.ogg",
+  "category": "stingers",
+  "source": "horror-hit-soundpack-1",
+  "original": "Bassy 1.wav"
+ },
+ {
+  "file": "stingers/hit_bassy_5.ogg",
+  "category": "stingers",
+  "source": "horror-hit-soundpack-1",
+  "original": "Bassy 5.wav"
+ },
+ {
+  "file": "stingers/hit_mid_1.ogg",
+  "category": "stingers",
+  "source": "horror-hit-soundpack-1",
+  "original": "Mid 1.wav"
+ },
+ {
+  "file": "stingers/hit_mid_6.ogg",
+  "category": "stingers",
+  "source": "horror-hit-soundpack-1",
+  "original": "Mid 6.wav"
+ },
+ {
+  "file": "stingers/hit_high_1.ogg",
+  "category": "stingers",
+  "source": "horror-hit-soundpack-1",
+  "original": "High 1.wav"
+ },
+ {
+  "file": "stingers/hit_high_9.ogg",
+  "category": "stingers",
+  "source": "horror-hit-soundpack-1",
+  "original": "High 9.wav"
+ },
+ {
+  "file": "footsteps/footstep_1.ogg",
+  "category": "footsteps",
+  "source": "footsteps-0",
+  "original": "01-footstep_0.ogg"
+ },
+ {
+  "file": "footsteps/footstep_2.ogg",
+  "category": "footsteps",
+  "source": "footsteps-0",
+  "original": "02-footstep.ogg"
+ },
+ {
+  "file": "footsteps/footstep_3.ogg",
+  "category": "footsteps",
+  "source": "footsteps-0",
+  "original": "03-footstep.ogg"
+ },
+ {
+  "file": "footsteps/footstep_4.ogg",
+  "category": "footsteps",
+  "source": "footsteps-0",
+  "original": "04-footstep.ogg"
+ },
+ {
+  "file": "footsteps/footstep_5.ogg",
+  "category": "footsteps",
+  "source": "footsteps-0",
+  "original": "05-footstep.ogg"
+ },
+ {
+  "file": "footsteps/footstep_6.ogg",
+  "category": "footsteps",
+  "source": "footsteps-0",
+  "original": "06-footstep.ogg"
+ }
+]

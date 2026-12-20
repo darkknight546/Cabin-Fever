@@ -92,7 +92,7 @@ $('skip').addEventListener('click', () => {
   const d = ctx.level?.director;
   if (!d || d.clock.state !== 'running') return;
   const next = ['nightfall', 'midnight', 'deepnight', 'sunrise'][['dusk', 'nightfall', 'midnight', 'deepnight'].indexOf(d.clock.phase.id)];
-  if (next) { d.clock.skipTo(next); if (next === 'sunrise') d._win(); else ctx.player.banner(d.clock.phase.name, d.clock.phase.hint); }
+  if (next) { d.clock.skipTo(next); if (next === 'sunrise') d._win(); else { ctx.player.banner(d.clock.phase.name, d.clock.phase.hint); d._ambience(); } }
 });
 
 if (navigator.xr) {
@@ -110,6 +110,7 @@ addEventListener('resize', () => {
 // ---------- frame loop ----------
 
 let last = performance.now();
+const up = new THREE.Vector3(), upQ = new THREE.Quaternion();
 let hudTimer = 0;
 renderer.setAnimationLoop((t, frame) => {
   const now = performance.now();
@@ -118,6 +119,7 @@ renderer.setAnimationLoop((t, frame) => {
   ctx.player.update(dt, frame);
   if (!switching) ctx.level.update(dt);
   PS1.update(renderer, ctx.player.camera);
+  ctx.sfx.updateListener(ctx.player.headPos, ctx.player.headDir, up.set(0, 1, 0).applyQuaternion(ctx.player.camera.getWorldQuaternion(upQ)));
   renderer.render(scene, ctx.player.camera);
 
   hudTimer -= dt;

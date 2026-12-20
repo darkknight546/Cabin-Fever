@@ -1,51 +1,154 @@
-// Sound hooks. The game calls sfx.play('name', position) at every moment that should make
-// a noise. Sounds must be free-licensed recordings found online (never generated), and they
-// are still being gathered, so for now every hook is silent unless a file is listed below.
+// Sound. Every sound is a CC0 recording from OpenGameArt (see assets/audio/LICENSES.md);
+// nothing is generated. The game calls sfx.play('hook', position); each hook picks one of
+// its recordings at random. Hooks with no recordings (wood and hammer sounds, until some
+// are found) stay silent.
 //
-// To add one: put the file in assets/audio/ and add it here, e.g. board_hit: 'board_hit.mp3'.
-// Hooks: board_place, nail_hit, board_nailed, board_hit, board_off, door_push, door_rattle,
-//        knock, hollow_scream, stilt_scream, power_off, power_on, phase_change, win, lose,
-//        grab, ambience_night (looped, no position).
+// Positional sounds use the browser's 3D audio (HRTF), so in the headset you can tell
+// which window it's at.
+
+const A = 'assets/audio/';
+const many = (dir, names) => names.map(n => `${dir}/${n}.ogg`);
+
 export const SOUND_FILES = {
+  // Hollows
+  hollow_strike: many('monster', ['snarl_monster_snarl_attack', 'snarl_monster_snarls', 'snarl_monster_snarls_2', 'snarl_monsters_snarls_3', 'snarl_monster_snarl_5']),
+  board_hit: many('stingers', ['hit_mid_1', 'hit_mid_6']),
+  board_off: many('stingers', ['hit_bassy_1', 'hit_bassy_5']),
+  reach: many('murmurs', ['i_see_you']),
+  door_push: many('monster', ['ghost_moan_1', 'ghost_moan_2', 'ghost_moan_3']),
+  hollow_near: many('murmurs', ['whisper_1', 'whisper_2', 'whisper_3', 'whisper_4', 'chanting_chant1', 'chanting_chant10', 'chanting_chant11', 'chanting_chant14', 'chanting_chant15']),
+  hollow_scream: many('screams', ['horror_scream']),
+  // The Stilt
+  stilt_spotted: many('ambience', ['ghost_wail_distant']),
+  stilt_near: [...many('ambience', ['tree_creak']), ...many('murmurs', ['ghost_breath', 'horror_breathing'])],
+  stilt_scream: many('screams', ['creature_shriek']),
+  creature_step: many('footsteps', ['footstep_1', 'footstep_2', 'footstep_3', 'footstep_4', 'footstep_5', 'footstep_6']),
+  // Scares and events
+  jumpscare: many('stingers', ['jumpscare']),
+  knock: many('stingers', ['hit_very_bassy_1']),
+  door_rattle: many('stingers', ['hit_very_bassy_2']),
+  teammate: many('murmurs', ['demon_voice_1', 'demon_voice_2', 'demon_voice_3', 'demon_voice_4']),
+  power_off: many('ambience', ['low_rumble']),
+  phase_change: many('stingers', ['hit_high_1', 'hit_high_9']),
+  lose: many('yells', ['human_death_1', 'human_death_2']),
+  // Loops
+  wind: many('ambience', ['forest_wind_loop']),
+  crickets: many('ambience', ['crickets_loop']),
+  drone: many('ambience', ['horror_drone']),
+  music: many('music', ['depth_of_despair']),
 };
+
+// Loaded first, in the background, so the first scare isn't silent.
+const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
+  'stilt_spotted', 'hollow_scream', 'stilt_scream', 'jumpscare', 'phase_change', 'knock', 'crickets', 'wind', 'drone'];
 
 export class Sfx {
   constructor(listenerObject) {
-    this.listener = listenerObject; // camera, for distance falloff
+    this.listener = listenerObject; // the camera
     this.ctx = null;
-    this.buffers = new Map();
+    this.buffers = new Map(); // file -> AudioBuffer | Promise | null
+    this.loops = new Map();
+    this.master = null;
   }
 
   /** Must be called from a click (browsers only allow audio after one). */
   async unlock() {
-    if (this.ctx) return;
+    if (this.ctx) { this.ctx.resume?.(); return; }
     try {
       this.ctx = new AudioContext();
+      this.master = this.ctx.createGain();
+      this.master.connect(this.ctx.destination);
       await this.ctx.resume();
-      await Promise.all(Object.entries(SOUND_FILES).map(async ([name, file]) => {
-        try {
-          const res = await fetch(`assets/audio/${file}`);
-          this.buffers.set(name, await this.ctx.decodeAudioData(await res.arrayBuffer()));
-        } catch { /* missing file: stays silent */ }
-      }));
+      for (const [name, e] of this.loops) this._startLoop(name, e); // loops asked for before unlocking
+      for (const name of PRELOAD) for (const f of SOUND_FILES[name] || []) this._buffer(f);
     } catch { this.ctx = null; }
   }
 
-  play(name, position = null, { volume = 1, loop = false } = {}) {
-    const buf = this.buffers.get(name);
-    if (!this.ctx || !buf) return null;
+  _buffer(file) {
+    if (!this.buffers.has(file)) {
+      this.buffers.set(file, fetch(A + file).then(r => r.arrayBuffer()).then(b => this.ctx.decodeAudioData(b))
+        .then(buf => { this.buffers.set(file, buf); return buf; })
+        .catch(() => { this.buffers.set(file, null); return null; }));
+    }
+    return this.buffers.get(file);
+  }
+
+  /** Keep WebAudio's listener on your head. Call once a frame. */
+  updateListener(pos, forward, up) {
+    const l = this.ctx?.listener;
+    if (!l) return;
+    if (l.positionX) {
+      l.positionX.value = pos.x; l.positionY.value = pos.y; l.positionZ.value = pos.z;
+      l.forwardX.value = forward.x; l.forwardY.value = forward.y; l.forwardZ.value = forward.z;
+      l.upX.value = up.x; l.upY.value = up.y; l.upZ.value = up.z;
+    } else {
+      l.setPosition(pos.x, pos.y, pos.z);
+      l.setOrientation(forward.x, forward.y, forward.z, up.x, up.y, up.z);
+    }
+  }
+
+  /** One-shot. Skips quietly if the recording isn't loaded yet (and loads it for next time). */
+  play(name, position = null, { volume = 1, rate = 1 } = {}) {
+    const files = SOUND_FILES[name];
+    if (!this.ctx || !files?.length) return;
+    const file = files[Math.floor(Math.random() * files.length)];
+    const buf = this.buffers.get(file);
+    if (!buf || buf instanceof Promise) { this._buffer(file); return; }
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
-    src.loop = loop;
+    src.playbackRate.value = rate;
     const gain = this.ctx.createGain();
-    let v = volume;
-    if (position && this.listener) {
-      const p = this.listener.getWorldPosition(new position.constructor());
-      v *= 1 / Math.max(1, p.distanceTo(position) / 2);
+    gain.gain.value = volume;
+    let node = src.connect(gain);
+    if (position) {
+      const p = this.ctx.createPanner();
+      p.panningModel = 'HRTF';
+      p.distanceModel = 'inverse';
+      p.refDistance = 1.5;
+      p.rolloffFactor = 1.2;
+      if (p.positionX) { p.positionX.value = position.x; p.positionY.value = position.y; p.positionZ.value = position.z; }
+      else p.setPosition(position.x, position.y, position.z);
+      node = node.connect(p);
     }
-    gain.gain.value = v;
-    src.connect(gain).connect(this.ctx.destination);
+    node.connect(this.master);
     src.start();
-    return src;
+  }
+
+  /** Start (or re-level) a looping background sound. */
+  loop(name, volume = 1, fade = 2) {
+    const e = this.loops.get(name);
+    if (e) {
+      e.volume = volume;
+      if (e.gain) e.gain.gain.setTargetAtTime(volume, this.ctx.currentTime, fade / 3);
+      return;
+    }
+    const entry = { volume, fade };
+    this.loops.set(name, entry);
+    if (this.ctx) this._startLoop(name, entry);
+  }
+
+  async _startLoop(name, entry) {
+    const file = SOUND_FILES[name]?.[0];
+    if (!file || entry.starting) return;
+    entry.starting = true;
+    const buf = await this._buffer(file);
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf; src.loop = true;
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(entry.volume, this.ctx.currentTime, entry.fade / 3);
+    src.connect(gain).connect(this.master);
+    src.start();
+    Object.assign(entry, { src, gain });
+  }
+
+  /** Fade every loop not named here to silence. */
+  only(names, fade = 2) {
+    for (const [name, e] of this.loops) {
+      if (names.includes(name)) continue;
+      e.volume = 0;
+      if (e.gain) e.gain.gain.setTargetAtTime(0, this.ctx.currentTime, fade / 3);
+    }
   }
 }

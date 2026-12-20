@@ -48,8 +48,8 @@ function stiltPlaceholder() {
 
 // Each model is tried at its hosted address first (the Claude artifact stores .glb files as
 // assets), then at its path in this folder (local copies, e.g. when served from GitHub).
-export const HOLLOW = { name: 'hollow', models: ['/_blob/47a2527d076f1c2932a945f7f98ea0fe', 'assets/models/hollow.glb'], snapScale: 0.6, placeholder: hollowPlaceholder };
-export const STILT = { name: 'stilt', models: ['/_blob/7b43762a56ed705b1b3dcf5832c67ffc', 'assets/models/stilt.glb'], snapScale: 0.6, placeholder: stiltPlaceholder };
+export const HOLLOW = { name: 'hollow', models: ['/_blob/566e40a9e3adc4cd34d3a1246c298849', 'assets/models/hollow.glb'], snapScale: 0.6, placeholder: hollowPlaceholder };
+export const STILT = { name: 'stilt', models: ['/_blob/3a94b201e634e774f8457a0ff9703f09', 'assets/models/stilt.glb'], snapScale: 0.6, placeholder: stiltPlaceholder };
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -213,6 +213,7 @@ export class Creature {
     this.root.visible = true;
     this.play(this.actions.Scream ? 'Scream' : 'Strike');
     this.sfx.play(`${this.kind.name}_scream`, position);
+    this.sfx.play('jumpscare');
   }
 
   /** Stilt only: start stalking a player who has strayed into the woods. */
@@ -227,6 +228,7 @@ export class Creature {
     this.timer = 1.5;
     this.speed = 2.6;
     this.play('Idle');
+    this.sfx.play('stilt_spotted', this.root.position, { volume: 1.4 });
   }
 
   /** Stilt only: give up the hunt and fade back into the trees. */
@@ -239,8 +241,26 @@ export class Creature {
 
   // ---------- per frame ----------
 
+  /** Footsteps while walking, and murmurs or creaks while it's near and hiding. */
+  _sounds(dt, ctx) {
+    if (!this.root.visible || this.state === 'inside') return;
+    const d = ctx.headPos.distanceTo(this.root.position);
+    const stilt = this.kind.name === 'stilt';
+    this.stepTimer = (this.stepTimer ?? 0) - dt;
+    if (this._wanted === 'Walk' && d < 16 && this.stepTimer <= 0) {
+      this.stepTimer = stilt ? 0.8 : 0.55;
+      this.sfx.play('creature_step', this.root.position, { volume: stilt ? 1 : 0.6, rate: stilt ? 0.8 : 1.1 });
+    }
+    this.nearTimer = (this.nearTimer ?? 4) - dt;
+    if (d < 13 && this.nearTimer <= 0) {
+      this.nearTimer = 5 + Math.random() * 5;
+      this.sfx.play(stilt ? 'stilt_near' : 'hollow_near', this.root.position, { volume: 0.8 });
+    }
+  }
+
   update(dt, ctx) {
     if (this.mixer && this.root.visible) this.mixer.update(dt);
+    this._sounds(dt, ctx);
     if (!this.mixer && this.root.visible) {
       // Placeholder: a little sway so it doesn't look like a statue.
       const moving = this._wanted === 'Walk';

@@ -56,6 +56,7 @@ export class Director {
 
     this._makeTeammate();
     this._applyLook();
+    this._ambience();
     ctx.player.banner(this.clock.phase.name, this.clock.phase.hint);
   }
 
@@ -81,7 +82,7 @@ export class Director {
     t.group.visible = true;
     t.timer = rand(7, 10);
     t.watched = 0;
-    this.ctx.sfx.play('knock', e.center);
+    this.ctx.sfx.play('teammate', t.group.position.clone().setY(1), { volume: 0.7 });
   }
 
   get headPos() { return this.ctx.player.headPos; }
@@ -110,6 +111,7 @@ export class Director {
     this.ctx.player.banner('IT GOT IN', `Through the ${entrance.name}.`, '#ff5040');
     this.ctx.player.fadeTo(0.85, 3.5, 0x400000);
     this.ctx.sfx.play('lose');
+    this.ctx.sfx.only([], 1);
     this.endTimer = 7;
   }
 
@@ -122,10 +124,26 @@ export class Director {
     p.banner('CAUGHT', 'Never stray far from the cabin at night.', '#ff5040');
     p.fadeTo(0.9, 3, 0x200000);
     this.ctx.sfx.play('lose');
+    this.ctx.sfx.only([], 1);
     this.endTimer = 7;
   }
 
+  /** Background loops for the current phase. */
+  _ambience() {
+    const sfx = this.ctx.sfx;
+    const mix = {
+      dusk: { wind: 0.25, crickets: 0.5 },
+      nightfall: { wind: 0.35, crickets: 0.3, drone: 0.15 },
+      midnight: { wind: 0.4, drone: 0.35 },
+      deepnight: { wind: 0.5, drone: 0.6 },
+      sunrise: { wind: 0.25, crickets: 0.4 },
+    }[this.clock.state === 'lost' ? 'none' : this.clock.phase.id] || {};
+    for (const [name, v] of Object.entries(mix)) sfx.loop(name, v, 4);
+    sfx.only(Object.keys(mix), 4);
+  }
+
   _win() {
+    this._ambience();
     for (const c of this.creatures) c.hide();
     this.teammate.group.visible = false;
     this.ctx.player.banner('SUNRISE', 'You made it through the night.');
@@ -152,6 +170,7 @@ export class Director {
       ctx.sfx.play('phase_change');
       if (c.state === 'won') { this._win(); return; }
       ctx.player.banner(changed.name, changed.hint);
+      this._ambience();
     }
 
     // Door forced open?

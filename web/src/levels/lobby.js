@@ -68,6 +68,8 @@ export class LobbyLevel extends Level {
       this._button(2.4, 0.5, 'SHORT NIGHT', 'about 4 minutes', 0x2a5a8a),
     ];
     this.cooldown = 1.5; // don't start a match by accident while arriving
+    ctx.sfx.loop('music', 0.3, 3);
+    ctx.sfx.only(['music'], 2);
   }
 
   _button(x, lengthScale, title, sub, color) {

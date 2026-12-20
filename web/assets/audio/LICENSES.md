@@ -1,0 +1,38 @@
+# Cabin Fever sound licenses
+
+Every sound here was downloaded from OpenGameArt.org on 2026-12-20. Each source page lists its license as
+**CC0 1.0 (public domain dedication)**: https://creativecommons.org/publicdomain/zero/1.0/ .
+CC0 needs no credit, but the authors are listed so they can be credited in the game anyway.
+
+Changes made: converted to Ogg Vorbis, mixed to mono for one-shot sounds, resampled to 32 kHz (music 44.1 kHz),
+and loudness-normalised. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
+
+| Files | Source pack | Author | License |
+|---|---|---|---|
+| `ambience/forest_wind_loop.ogg` | [windy ambient noise](https://opengameart.org/content/windy-ambient-noise) | Some Weirdo | CC0 |
+| `ambience/crickets_loop.ogg` | [Crickets Ambient Noise - loopable](https://opengameart.org/content/crickets-ambient-noise-loopable) | Wolfgang_ | CC0 |
+| `ambience/horror_drone.ogg` | [Ambient horror](https://opengameart.org/content/ambient-horror) | techiew | CC0 |
+| `ambience/low_rumble.ogg` | [Low Rumbling](https://opengameart.org/content/low-rumbling) | Musheran | CC0 |
+| `ambience/tree_creak.ogg` | [Tree Creaking](https://opengameart.org/content/tree-creaking) | AntumDeluge | CC0 |
+| `ambience/ghost_wail_distant.ogg` | [Scary High-pitched Ghost](https://opengameart.org/content/scary-high-pitched-ghost) | Fupi | CC0 |
+| `music/depth_of_despair.ogg` | [Depth of Despair](https://opengameart.org/content/depth-of-despair) | Tsorthan Grove | CC0 |
+| `screams/female_scream.ogg` | [Female Scream 1](https://opengameart.org/content/female-scream-1) | Nocturnal_Vanguard | CC0 |
+| `screams/female_screams_high.ogg` | [Female high-pitched scream SFX](https://opengameart.org/content/female-high-pitched-scream-sfx) | WuxiaScrub | CC0 |
+| `screams/horror_scream.ogg` | [Horror scream1](https://opengameart.org/content/horror-scream1) | Vinrax | CC0 |
+| `screams/high_pitch_scream.ogg` | [High pitch scream sounds(2)](https://opengameart.org/content/high-pitch-scream-sounds2) | pauliuw | CC0 |
+| `screams/creature_shriek.ogg` | [Insect or alien scream](https://opengameart.org/content/insect-or-alien-scream) | qubodup | CC0 |
+| `yells/male_pain_grunts.ogg` | [grunts of male death and pain](https://opengameart.org/content/grunts-male-death-and-pain) | thebardofblasphemy | CC0 |
+| `yells/human_yell_1.ogg`, `yells/human_yell_2.ogg`, `yells/human_yell_3.ogg`, `yells/human_yell_4.ogg`, `yells/human_yell_5.ogg`, `yells/human_death_1.ogg`, `yells/human_death_2.ogg`, `monster/zombie_yell_1.ogg`, `monster/zombie_yell_2.ogg`, `monster/zombie_yell_3.ogg`, `monster/zombie_yell_4.ogg`, `monster/zombie_yell_5.ogg`, `monster/zombie_yell_6.ogg`, `monster/zombie_yell_7.ogg`, `monster/zombie_yell_8.ogg`, `monster/zombie_yell_9.ogg`, `monster/zombie_yell_10.ogg`, `monster/zombie_death_1.ogg`, `monster/zombie_death_2.ogg`, `monster/zombie_death_3.ogg`, `monster/zombie_death_4.ogg` | [Zombie / Skeleton / Monster Voice Effects](https://opengameart.org/content/zombie-skeleton-monster-voice-effects) | ArcadeParty | CC0 |
+| `murmurs/chanting_chant1.ogg`, `murmurs/chanting_chant10.ogg`, `murmurs/chanting_chant11.ogg`, `murmurs/chanting_chant12.ogg`, `murmurs/chanting_chant13.ogg`, `murmurs/chanting_chant14.ogg`, `murmurs/chanting_chant15.ogg`, `murmurs/chanting_chant16.ogg` | [Creepy Incoherent Chanting](https://opengameart.org/content/creepy-incoherent-chanting) | OwlishMedia | CC0 |
+| `murmurs/weird_chanting.ogg` | [weird chanting sound](https://opengameart.org/content/weird-chanting-sound) | primbal | CC0 |
+| `murmurs/i_see_you.ogg` | ["I see you" Voice](https://opengameart.org/content/i-see-you-voice) | Vinrax | CC0 |
+| `murmurs/ghost_breath.ogg` | [Ghost breath](https://opengameart.org/content/ghost-breath) | qubodup | CC0 |
+| `murmurs/horror_breathing.ogg` | [horror breathing](https://opengameart.org/content/horror-breathing) | primbal | CC0 |
+| `murmurs/whisper_1.ogg`, `murmurs/whisper_2.ogg`, `murmurs/whisper_3.ogg`, `murmurs/whisper_4.ogg`, `murmurs/demon_voice_1.ogg`, `murmurs/demon_voice_2.ogg`, `murmurs/demon_voice_3.ogg`, `murmurs/demon_voice_4.ogg` | [Dialog vocal samples](https://opengameart.org/content/dialog-vocal-samples) | MirceaKitsune | CC0 |
+| `monster/ghost_moan_1.ogg`, `monster/ghost_moan_2.ogg`, `monster/ghost_moan_3.ogg`, `monster/ghost_moan_4.ogg`, `monster/ghost_moan_5.ogg` | [Ghost Monster Voice Moaning & Growling](https://opengameart.org/content/ghost-monster-voice-moaning-growling) | qubodup | CC0 |
+| `monster/deep_roar.ogg` | [CC0 Deep Monster Roar](https://opengameart.org/content/cc0-deep-monster-roar) | trazzz123 | CC0 |
+| `monster/hungry_ghoul.ogg` | [Hungry ghoul](https://opengameart.org/content/hungry-ghoul) | Darsycho | CC0 |
+| `monster/snarl_monster_snarl_5.ogg`, `monster/snarl_monster_snarl_attack.ogg`, `monster/snarl_monster_snarls_2.ogg`, `monster/snarl_monster_snarls.ogg`, `monster/snarl_monsters_snarls_3.ogg` | [Monster snarls](https://opengameart.org/content/monster-snarls) | Darsycho | CC0 |
+| `stingers/jumpscare.ogg` | [Jumpscare sound](https://opengameart.org/content/jumpscare-sound) | Orcblood Finegold | CC0 |
+| `stingers/hit_very_bassy_1.ogg`, `stingers/hit_very_bassy_2.ogg`, `stingers/hit_bassy_1.ogg`, `stingers/hit_bassy_5.ogg`, `stingers/hit_mid_1.ogg`, `stingers/hit_mid_6.ogg`, `stingers/hit_high_1.ogg`, `stingers/hit_high_9.ogg` | [Horror Hit Soundpack 1](https://opengameart.org/content/horror-hit-soundpack-1) | psychhead_ | CC0 |
+| `footsteps/footstep_1.ogg`, `footsteps/footstep_2.ogg`, `footsteps/footstep_3.ogg`, `footsteps/footstep_4.ogg`, `footsteps/footstep_5.ogg`, `footsteps/footstep_6.ogg` | [Footsteps](https://opengameart.org/content/footsteps-0) | GboxMikeFozzy | CC0 |

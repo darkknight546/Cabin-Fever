@@ -7,6 +7,7 @@ import { BoxCollider } from '../collision.js';
 import { Entrance } from '../game/barricade.js';
 import { Board, Hammer, BOARD_SIZE } from '../game/items.js';
 import { Director } from '../game/director.js';
+import { buildForest, forestMaterials } from './forest.js';
 
 const H = 2.6;          // wall height
 const T = 0.2;          // wall thickness
@@ -47,8 +48,6 @@ export class CabinLevel extends Level {
       ground: PS1.material({ map: tex('ForestFloor', 30) }),
       wall: PS1.material({ map: tex('Planks', 2, 1) }),
       floor: PS1.material({ map: tex('Planks', 3, 3), color: 0xb8a58a }),
-      bark: PS1.material({ map: tex('Bark', 1, 4) }),
-      pine: PS1.material({ color: 0x1d3322 }),
       frame: PS1.material({ map: tex('Planks', 0.5, 0.5), color: 0x8a7258 }),
       door: PS1.material({ map: tex('Planks', 1, 1), color: 0x9c7a56 }),
       metal: PS1.material({ color: 0x4a4d52 }),
@@ -80,28 +79,7 @@ export class CabinLevel extends Level {
   }
 
   _buildTrees() {
-    let seed = 7;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 14, 6, 4); trunkGeo.translate(0, 7, 0);
-    const tierGeo = new THREE.ConeGeometry(1.6, 2.4, 6, 1);
-    this.treeline = [];
-    for (let i = 0; i < 90; i++) {
-      // A few trees close in give the creature cover right up to the clearing's edge.
-      const a = rnd() * Math.PI * 2, d = (i < 14 ? 8 : 11) + rnd() * (i < 14 ? 4 : 34);
-      const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      const s = 0.7 + rnd() * 0.8;
-      const t = new THREE.Mesh(trunkGeo, this.mats.bark);
-      t.position.set(x, 0, z); t.scale.set(s, 0.8 + rnd() * 0.4, s); t.rotation.y = rnd() * 6;
-      this.group.add(t);
-      if (rnd() < 0.5) for (let k = 0; k < 3; k++) {
-        const c = new THREE.Mesh(tierGeo, this.mats.pine);
-        c.position.set(x, 6 + k * 1.6, z); c.scale.setScalar(1 - k * 0.25);
-        this.group.add(c);
-      }
-      // Nearby trunks are climbable.
-      if (d < 26) this.addCollider(new BoxCollider(new THREE.Vector3(x, 6, z), new THREE.Vector3(0.2 * s, 6, 0.2 * s)));
-      if (d < 30) this.treeline.push({ x, z, r: 0.22 * s });
-    }
+    this.treeline = buildForest(this, forestMaterials());
   }
 
   _wallBox(wall, u0, u1, y0, y1) {
@@ -319,6 +297,7 @@ export class CabinLevel extends Level {
   /** The creature hits an entrance. */
   strike(e) {
     const res = e.model.strike();
+    this.ctx.sfx.play('hollow_strike', e.outside.clone().setY(1.6));
     if (res.type === 'boardOff') {
       const wasNailed = e.boards[res.slot]?.nails.length >= 2;
       this._dropBoard(e, res.slot, wasNailed);
@@ -328,7 +307,7 @@ export class CabinLevel extends Level {
       const b = e.boards[res.slot];
       if (b) b.shake = 0.3;
     } else if (res.type === 'reach') {
-      this.ctx.sfx.play('board_off', e.center);
+      this.ctx.sfx.play('reach', e.center);
       this.ctx.player.banner('', `Something is reaching in the ${e.name}!`, '#ff8a70');
     } else if (res.type === 'push') {
       this.ctx.sfx.play('door_push', e.center);
