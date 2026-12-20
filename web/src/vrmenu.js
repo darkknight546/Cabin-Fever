@@ -1,7 +1,8 @@
 // The in-headset menu: press Y on the left controller. It opens in front of you at chest height
 // with big buttons you slap with either hand: Resume, your mic (when voice chat is available),
 // and Back to the campfire. Playing alone, the night is paused while it's open; with others in
-// the room it goes on without you.
+// the room it goes on without you, and leaving the night takes everyone back to camp (the
+// night is shared), so the button says so.
 import * as THREE from 'three';
 import { textPanel } from './levels/common.js';
 
@@ -61,8 +62,12 @@ export class VRMenu {
     this._label(this.mic, mp.micText());
   }
 
+  /** Others are in the room with you right now. */
+  get _together() { return (this.ctx.multiplayer?.session?.peerCount || 0) > 0; }
+
   /** Stack the buttons that apply under the title, and size the board to fit. */
   _layout() {
+    this._label(this.back, this._together && !this.ctx.level?.isLobby ? 'Everyone back to camp' : 'Back to the campfire');
     const shown = [this.resume, ...(this._voice ? [this.mic] : []), this.back];
     this.mic.mesh.visible = !!this._voice;
     const gap = 0.14;
@@ -86,9 +91,8 @@ export class VRMenu {
     this.group.position.copy(p.headPos).addScaledVector(fwd, 0.48).add(_p.set(0, -0.3, 0));
     this.group.lookAt(p.headPos); // its face (+Z) toward you, tilted up
     this.group.updateMatrixWorld(true);
-    const together = (this.ctx.multiplayer?.session?.peerCount || 0) > 0;
     const lines = this.ctx.level?.statusLines?.() || [];
-    const word = together ? 'Menu' : 'Paused';
+    const word = this._together ? 'Menu' : 'Paused';
     this.title.set([this.ctx.level?.isLobby || !lines[0] ? word : `${word} · ${lines[0]}`]);
     // A hand already inside a button when the menu opens doesn't press it.
     for (const b of this.buttons) for (const h of p.hands) b.inside[h.name] = this._inside(b, h.position);
@@ -129,7 +133,7 @@ export class VRMenu {
     }
     if (this._voice) this._label(this.mic, this._voice.micText()); // "Allow the mic..." -> "Mute mic"
     if (pressed) {
-      this.ctx.sfx.play('board_place', pressed.mesh.getWorldPosition(_p), { volume: 0.6 });
+      this.ctx.sfx.play('grab', pressed.mesh.getWorldPosition(_p)); // a local-only sound: others don't hear your menu
       pressed.action();
     }
   }
