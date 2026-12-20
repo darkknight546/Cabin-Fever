@@ -79,6 +79,10 @@ export class Sfx {
     } catch { this.ctx = null; }
   }
 
+  /** Silence everything while the game is out of view (the headset's menu is up); resume() brings it back. */
+  suspend() { if (this.ctx?.state === 'running') this.ctx.suspend().catch(() => {}); }
+  resume() { if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); }
+
   _buffer(file) {
     if (!this.buffers.has(file)) {
       this.buffers.set(file, fetch(A + file).then(r => r.arrayBuffer()).then(b => this.ctx.decodeAudioData(b))

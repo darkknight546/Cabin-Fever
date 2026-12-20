@@ -1,27 +1,32 @@
 // The player: headset and controllers (or mouse and keyboard), arm locomotion, hands,
 // grabbing, and the bits of UI that live on your head and wrist.
 import * as THREE from 'three';
-import * as PS1 from './ps1.js';
 import { ArmLocomotion, defaultSettings } from './locomotion.js';
 import { textPanel } from './levels/common.js';
+import { PlayerAvatar } from './avatar.js';
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const _s = new THREE.Vector3(1, 1, 1);
 
+// Where the hand's collision sphere sits in WebXR grip space: a little in front of the fist, at the palm.
+const PALM_IN_GRIP = new THREE.Vector3(0, -0.01, -0.03);
+const VELOCITY_WINDOW = 0.08; // seconds of hand movement averaged into a throw
+
 class HandState {
-  constructor(name, mesh) {
+  constructor(name, anchor) {
     this.name = name;
-    this.mesh = mesh;
-    this.position = mesh.position; // world position (the rig never rotates)
+    this.mesh = anchor;            // an empty object at the hand (things like the wrist clock hang on it)
+    this.position = anchor.position; // world position of the palm (the rig never rotates)
     this.quat = new THREE.Quaternion();
     this.gripping = false;
     this.wasGripping = false;
+    this.grip = 0; this.trigger = 0; this.thumb = 0; // controller inputs, for the fingers
     this.held = null;
     this.heldOffset = new THREE.Matrix4();
     this.velocity = new THREE.Vector3();
-    this.lastPos = new THREE.Vector3();
+    this.trail = [];               // recent {t, p}, for a steady throwing velocity
     this.source = null;
     this.loco = null; // the locomotion's hand
   }
@@ -43,13 +48,10 @@ export class Player {
     this.headPos = new THREE.Vector3();
     this.headDir = new THREE.Vector3(0, 0, -1);
 
-    // Hands: plain spheres, darker while touching something. They live in the scene (world
-    // space), not on the rig, because a stuck hand stays put while the rig moves.
-    const handMat = PS1.material({ color: 0x5a5d63 });
-    this.touchMat = PS1.material({ color: 0x2f7a4a });
-    this.handMat = handMat;
+    // Hands live in the scene (world space), not on the rig, because a stuck hand stays put
+    // while the rig moves. What you see is the avatar's arms and hands, posed from them.
     const mk = (n) => {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), handMat);
+      const m = new THREE.Object3D();
       ctx.scene.add(m);
       return new HandState(n, m);
     };
@@ -59,10 +61,15 @@ export class Player {
     this.right.loco = this.loco.right;
     this.hands = [this.left, this.right];
 
-    // Wrist clock on the left hand.
-    this.wrist = textPanel(0.17, 0.1, { px: 256, font: 'bold 30px system-ui, sans-serif' });
-    this.wrist.position.set(0, 0.055, 0.05);
-    this.wrist.rotation.x = -1.0;
+    // Your own arms and hands: the cloaked figure's sleeves and bare hands.
+    this.avatar = new PlayerAvatar(ctx.scene, { local: true });
+    this.avatar.visible = false;
+
+    // Wrist clock on the back of the left wrist, readable when you turn it toward you.
+    this.wrist = textPanel(0.15, 0.088, { px: 256, font: 'bold 30px system-ui, sans-serif' });
+    this.wrist.position.set(-0.068, 0.1, 0.03); // grip space, minus the palm offset
+    this.wrist.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0)));
     this.left.mesh.add(this.wrist);
 
     // Big message in front of your eyes.
@@ -73,12 +80,25 @@ export class Player {
     this.camera.add(this.bannerPanel);
     this.bannerTime = 0;
 
+    // Head-locked message while a level loads (in front of the fade).
+    this.loadingPanel = textPanel(1.2, 0.3, { px: 600, bg: null, fg: '#e9e4d8', font: '40px Georgia, serif' });
+    this.loadingPanel.position.set(0, 0, -1.4);
+    this.loadingPanel.material.depthTest = false;
+    this.loadingPanel.renderOrder = 1001;
+    this.loadingPanel.visible = false;
+    this.camera.add(this.loadingPanel);
+
     // Full-view fade (for losing, and level changes).
     this.fade = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8),
       new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, fog: false }));
     this.fade.renderOrder = 1000;
     this.camera.add(this.fade);
     this.fadeTarget = 0; this.fadeSpeed = 1;
+
+    // Paused (headset menu up, or the in-game menu open): no walking, no grabbing.
+    this.frozen = false;
+    this.hidden = false;      // the headset says the game isn't in view: hide the hands
+    this._recenter = false;
 
     // Desktop controls (for trying it without a headset).
     this.yaw = 0; this.pitch = 0;
@@ -105,15 +125,36 @@ export class Player {
     this.fadeSpeed = 1 / Math.max(0.01, seconds);
   }
 
+  /** Show (text) or hide (null) the head-locked loading message. */
+  setLoading(text) {
+    this.loadingPanel.visible = !!text;
+    if (text) this.loadingPanel.set([text]);
+  }
+
+  /** The headset recentred the view: keep your body where it is, let go of every surface. */
+  recenter() { this._recenter = true; }
+
+  /** Pause or unpause your body (the in-game menu). Unpausing lets go of every surface. */
+  setFrozen(frozen) {
+    if (this.frozen && !frozen) {
+      const L = this.loco;
+      L.velocity.set(0, 0, 0);
+      L._history.length = 0;
+      for (const h of [L.left, L.right]) { h.initialised = false; h.isTouching = false; h.collider = null; }
+    }
+    this.frozen = frozen;
+  }
+
   buzz(hand, strength = 0.5, ms = 50) {
     try { hand.source?.gamepad?.hapticActuators?.[0]?.pulse(strength, ms); } catch { /* not supported */ }
   }
 
   teleport(pos) {
-    for (const h of this.hands) this._drop(h, new THREE.Vector3());
+    for (const h of this.hands) { this._drop(h, new THREE.Vector3()); h.trail.length = 0; }
     if (this.desktopHeld) { this.desktopHeld.heldBy = null; this.desktopHeld = null; }
     this.loco.teleport(pos);
     this.rig.position.copy(pos);
+    this.avatar.bodyYaw = null;
   }
 
   // ---------- desktop ----------
@@ -214,11 +255,18 @@ export class Player {
       if (!gp) continue;
       const p = gp.transform.position, o = gp.transform.orientation;
       h.quat.set(o.x, o.y, o.z, o.w);
-      // Centre the sphere a little in front of the grip, roughly at the palm.
-      local[h.name] = new THREE.Vector3(p.x, p.y, p.z).add(_v.set(0, -0.01, -0.03).applyQuaternion(h.quat));
+      // The hand's collision sphere sits a little in front of the grip, roughly at the palm.
+      local[h.name] = new THREE.Vector3(p.x, p.y, p.z).add(_v.copy(PALM_IN_GRIP).applyQuaternion(h.quat));
       h.source = src;
       const b = src.gamepad?.buttons;
       h.gripping = !!(b && b[1] && (b[1].pressed || b[1].value > 0.5));
+      h.grip = b?.[1]?.value ?? 0;
+      h.trigger = b?.[0]?.value ?? 0;
+      h.thumb = [3, 4, 5, 6].some(i => b?.[i]?.touched) ? 1 : 0;
+      // Left Y button: the in-game menu.
+      const y = h === this.left && !!b?.[5]?.pressed;
+      if (y && !this._yWas) this.ctx.onMenuButton?.();
+      if (h === this.left) this._yWas = y;
     }
     // A controller that isn't tracked rests at your side.
     for (const h of this.hands) {
@@ -229,7 +277,23 @@ export class Player {
 
   _updateXR(dt, frame) {
     const local = this._readXR(frame);
-    this.loco.step(dt, this.headLocal, local.left, local.right);
+    if (this._recenter) {
+      // Recentred: the tracking origin jumped. Keep your head where it was in the world.
+      this._recenter = false;
+      const L = this.loco;
+      L.root.copy(L.head).sub(this.headLocal);
+      L.velocity.set(0, 0, 0);
+      L._history.length = 0;
+      L._headInit = false;
+      for (const h of [L.left, L.right]) { h.initialised = false; h.isTouching = false; h.collider = null; }
+      for (const h of this.hands) h.trail.length = 0;
+    }
+    if (this.frozen) {
+      // Paused: the body stays put; hands just follow the controllers (to press menu buttons).
+      this.loco.head.copy(this.loco.root).add(this.headLocal);
+    } else {
+      this.loco.step(dt, this.headLocal, local.left, local.right);
+    }
     this.rig.position.copy(this.loco.root);
     this.headPos.copy(this.loco.head);
     this.headDir.set(0, 0, -1).applyQuaternion(this.headQuat);
@@ -237,15 +301,38 @@ export class Player {
     for (const h of this.hands) {
       // Show the hand where it really is: stuck to the surface while touching, otherwise
       // exactly on the controller (after this frame's body movement).
-      if (h.loco.isTouching) h.position.copy(h.loco.position);
+      if (h.loco.isTouching && !this.frozen) h.position.copy(h.loco.position);
       else h.position.copy(this.loco.root).add(local[h.name]);
-      h.mesh.material = h.loco.isTouching ? this.touchMat : this.handMat;
+      if (this.frozen) { h.wasGripping = h.gripping; continue; }
       if (h.loco.touchedThisFrame) this.buzz(h, 0.25, 30);
       // Grab / let go.
       if (h.gripping && !h.wasGripping) this._grab(h);
       if (!h.gripping && h.wasGripping) this._drop(h, h.velocity);
       h.wasGripping = h.gripping;
     }
+  }
+
+  _updateAvatar(dt, xr) {
+    const av = this.avatar;
+    av.visible = xr && !this.hidden;
+    if (!av.visible) return;
+    const pose = { head: { pos: this.headPos, quat: this.headQuat } };
+    for (const h of this.hands) {
+      // The avatar wants the grip pose; the hand position is the palm, a little in front of it.
+      pose[h.name] = {
+        pos: _v.copy(PALM_IN_GRIP).applyQuaternion(h.quat).negate().add(h.position).clone(),
+        quat: h.quat, grip: h.held ? Math.max(h.grip, 0.85) : h.grip, trigger: h.held ? Math.max(h.trigger, 0.6) : h.trigger,
+        thumb: h.thumb || (h.held ? 1 : 0), touching: h.loco.isTouching && !this.frozen,
+      };
+    }
+    av.setPose(pose);
+    av.update(dt);
+  }
+
+  /** Hide or show your hands and arms (the headset's own menu is up). */
+  setHidden(hidden) {
+    this.hidden = hidden;
+    if (hidden) this.avatar.visible = false;
   }
 
   _grab(h) {
@@ -281,20 +368,26 @@ export class Player {
     const xr = this.ctx.renderer.xr.isPresenting && frame;
     if (xr) this._updateXR(dt, frame); else this._updateDesktop(dt);
 
+    const now = performance.now() / 1000;
     for (const h of this.hands) {
       h.mesh.quaternion.copy(h.quat);
-      if (dt > 0) h.velocity.copy(h.position).sub(h.lastPos).divideScalar(dt);
-      h.lastPos.copy(h.position);
+      // Throwing speed: averaged over the last few frames, so one jittery frame can't spoil it.
+      h.trail.push({ t: now, p: h.position.clone() });
+      while (h.trail.length > 2 && now - h.trail[1].t > VELOCITY_WINDOW) h.trail.shift();
+      const a = h.trail[0], z = h.trail[h.trail.length - 1];
+      if (z.t - a.t > 1e-3) h.velocity.copy(z.p).sub(a.p).divideScalar(z.t - a.t); else h.velocity.set(0, 0, 0);
       if (h.held) {
         _m.compose(h.position, h.quat, _s).multiply(h.heldOffset);
         _m.decompose(h.held.object.position, h.held.object.quaternion, _v);
       }
     }
-    this.left.mesh.visible = this.right.mesh.visible = !!xr;
+    this.left.mesh.visible = this.right.mesh.visible = !!xr && !this.hidden;
     this.bannerPanel.visible = !!xr; // on a screen the page shows banners itself
+    this._updateAvatar(dt, !!xr);
 
-    // Fell off the world.
-    if (this.rig.position.y < -25) this.teleport(this.ctx.level.spawn);
+    // Never stuck: fell off the world, or somehow out past the edge of it.
+    const r = this.rig.position;
+    if (r.y < -25 || Math.abs(r.x) > 70 || Math.abs(r.z) > 70 || !Number.isFinite(r.x + r.y + r.z)) this.teleport(this.ctx.level.spawn);
 
     // UI.
     const lines = this.ctx.level?.statusLines() || [];
