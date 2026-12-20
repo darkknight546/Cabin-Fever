@@ -49,6 +49,11 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "build-tools;34.0.0" "platforms;android-34" > /dev/null
+          # Bubblewrap only accepts an SDK folder with tools/ or bin/ at its top, which the runner's
+          # SDK doesn't have (its sdkmanager lives in cmdline-tools/latest/bin). A bin/sdkmanager
+          # link satisfies the check and still runs the real sdkmanager.
+          mkdir -p "$ANDROID_HOME/bin"
+          ln -sf "$SDKM" "$ANDROID_HOME/bin/sdkmanager"
 
       - name: Install and configure Bubblewrap
         run: |
