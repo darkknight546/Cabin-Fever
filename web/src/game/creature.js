@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as PS1 from '../ps1.js';
 import { segmentBlocked } from '../collision.js';
+import { Steer, ClipBlend, SpeedGauge } from './gait.js';
 
 // ---------- the two kinds ----------
 
@@ -49,9 +50,22 @@ function stiltPlaceholder() {
 
 // Each model is tried as embedded glTF JSON first (a text file the artifact host serves),
 // then as the original .glb.
-// stride: metres its Walk clip covers per second at normal speed (the walk is sped up to match, so the feet don't slide).
-export const HOLLOW = { name: 'hollow', models: ['assets/models/hollow.json', 'assets/models/hollow.glb'], snapScale: 0.6, placeholder: hollowPlaceholder, stride: 1.3 };
-export const STILT = { name: 'stilt', models: ['assets/models/stilt.json', 'assets/models/stilt.glb'], snapScale: 0.6, placeholder: stiltPlaceholder };
+// gaits: metres a second each on-foot clip covers at normal speed (the art thread's figures). The
+//   game plays them exactly that much faster or slower than the creature goes, so feet stay planted;
+//   a Run, when a model has one, is blended in by speed.
+// steer: how it turns and gets going (see gait.js Steer). snapScale: its share of the PS1 vertex
+//   wobble (kept low on the monsters so their movement reads smooth).
+export const HOLLOW = {
+  name: 'hollow', models: ['assets/models/hollow.json', 'assets/models/hollow.glb'], snapScale: 0.35, placeholder: hollowPlaceholder,
+  gaits: { Walk: 1.3 }, steer: { turnTime: 0.28, maxTurn: 3.5, accelTime: 0.5, brakeTime: 0.28, decel: 2.5 },
+};
+export const STILT = {
+  name: 'stilt', models: ['assets/models/stilt.json', 'assets/models/stilt.glb'], snapScale: 0.35, placeholder: stiltPlaceholder,
+  gaits: { Walk: 1.0 }, steer: { turnTime: 0.32, maxTurn: 3, accelTime: 0.6, brakeTime: 0.3, decel: 3 },
+};
+
+// Seconds each clip takes to blend in ('foot': standing and walking). Quick for blows, slow for looks.
+const FADES = { foot: 0.4, Peek: 0.45, Strike: 0.1, Scream: 0.15 };
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -74,11 +88,13 @@ export class Creature {
     this.entrance = null;
     this.onStrike = null;
     this.actions = {};
-    this.current = null;
     this.mixer = null;
     this.path = [];
     this.watchedFor = 0;
     this.frozenFor = 0;
+    this.steer = new Steer(this.root, kind.steer);
+    this.gauge = new SpeedGauge();
+    this.blend = null;
     this.placeholder = kind.placeholder();
     this.root.add(this.placeholder);
     this._load();
@@ -95,20 +111,37 @@ export class Creature {
       this.root.add(m);
       this.mixer = new THREE.AnimationMixer(m);
       for (const clip of gltf.animations) this.actions[clip.name] = this.mixer.clipAction(clip);
-      this.play(this._wanted || 'Idle');
+      this.blend = new ClipBlend(this.mixer, this.actions, {
+        gaits: this.kind.gaits, fades: FADES, once: ['Scream', 'Strike'], pingPong: ['Peek'], standIn: { Scream: 'Strike' },
+      });
+      this.blend.play(this._wanted || 'Idle');
+      const walk = this.actions.Walk?.getClip().duration;
+      if (walk && this.kind.gaits?.Walk) this.stepLength = this.kind.gaits.Walk * walk / 2;
     }, undefined, () => this._load(i + 1));
   }
 
+  /** Blend over to a clip. Idle and Walk are one on-foot blend, by how fast it's going. */
   play(name) {
     this._wanted = name;
-    const next = this.actions[name];
-    if (!next || (next === this.current && name !== 'Strike')) return;
-    next.reset();
-    next.setLoop(name === 'Scream' || name === 'Strike' ? THREE.LoopOnce : name === 'Peek' ? THREE.LoopPingPong : THREE.LoopRepeat);
-    next.clampWhenFinished = true;
-    if (this.current) next.crossFadeFrom(this.current, 0.25, false);
-    next.play();
-    this.current = next;
+    this.blend?.play(name, name === 'Strike');
+  }
+
+  /** Moves its body: the clips, or the placeholder's sway. Runs on every player's game. */
+  animate(dt) {
+    if (!this.root.visible) { this.gauge.reset(); return; }
+    const speed = this.gauge.update(dt, this.root.position);
+    if (this.blend) { this.blend.update(dt, speed); return; }
+    // Placeholder: a little sway so it doesn't look like a statue.
+    const moving = Math.min(1, speed / 0.6);
+    this.placeholder.rotation.z = Math.sin(performance.now() * (0.002 + 0.01 * moving)) * (0.03 + 0.05 * moving);
+  }
+
+  /** Put somewhere new, out of sight: no speed or turn carried over, feet straight onto the ground. */
+  _placed() {
+    this.steer.reset();
+    this.gauge.reset();
+    this.settled = false;
+    this.snapGround = true;
   }
 
   get busy() { return this.state !== 'away'; }
@@ -121,9 +154,9 @@ export class Creature {
     this.entrance = null;
   }
 
-  faceTowards(p) {
-    _v.copy(p).sub(this.root.position);
-    if (_v.lengthSq() > 1e-4) this.root.rotation.y = Math.atan2(-_v.x, -_v.z); // model faces -Z
+  /** Turn to face a point: smoothly, or at once with `snap` (it has only just appeared). */
+  faceTowards(p, snap = false) {
+    this.steer.face(p, snap);
   }
 
   // ---------- trees and being seen ----------
@@ -188,7 +221,8 @@ export class Creature {
     this.sightTree = tree;
     this.lean = (Math.random() < 0.5 ? -1 : 1) * 0.45;
     this.hideSpot(tree, head, this.lean, this.root.position);
-    this.faceTowards(head);
+    this._placed();
+    this.faceTowards(head, true);
     this.root.visible = true;
     this.state = 'sighting';
     this.timer = seconds;
@@ -208,6 +242,8 @@ export class Creature {
     this.viaIndex = 0;
     this.leaveVia = null;
     this.root.position.set(this.path[0].x, 0, this.path[0].z);
+    this._placed();
+    this.atFirstTree = true; // put behind its trunk on the first frame (that needs where you are)
     this.root.visible = true;
     this.state = 'sneak';
     this.timer = 0;
@@ -219,7 +255,8 @@ export class Creature {
   enter(position, lookAt) {
     this.state = 'inside';
     this.root.position.copy(position);
-    this.faceTowards(lookAt);
+    this._placed();
+    this.faceTowards(lookAt, true);
     this.root.visible = true;
     this.play(this.actions.Scream ? 'Scream' : 'Strike');
     this.sfx.play(`${this.kind.name}_scream`, position);
@@ -233,6 +270,8 @@ export class Creature {
     const pool = far.length ? far : this.trees;
     this.lurkTree = pool[Math.floor(Math.random() * pool.length)];
     this.hideSpot(this.lurkTree, head, 0, this.root.position);
+    this._placed();
+    this.faceTowards(head, true);
     this.root.visible = true;
     this.state = 'lurk';
     this.timer = 1.5;
@@ -257,9 +296,11 @@ export class Creature {
     if (!this.root.visible || this.state === 'inside') return;
     const d = (ctx.listenerPos || ctx.headPos).distanceTo(this.root.position); // your ears, in multiplayer
     const stilt = this.kind.name === 'stilt';
+    // A footfall a step's length apart, at whatever pace it's really going.
+    const speed = this.gauge.speed;
     this.stepTimer = (this.stepTimer ?? 0) - dt;
-    if (this._wanted === 'Walk' && d < 16 && this.stepTimer <= 0) {
-      this.stepTimer = stilt ? 0.8 : 0.55;
+    if (this._wanted === 'Walk' && speed > 0.3 && d < 16 && this.stepTimer <= 0) {
+      this.stepTimer = Math.min(1.2, (this.stepLength || (stilt ? 0.8 : 0.75)) / speed);
       this.sfx.play('creature_step', this.root.position, { volume: stilt ? 1 : 0.6, rate: stilt ? 0.8 : 1.1 });
     }
     this.nearTimer = (this.nearTimer ?? 4) - dt;
@@ -270,21 +311,17 @@ export class Creature {
   }
 
   update(dt, ctx) {
-    if (this.mixer && this.root.visible) this.mixer.update(dt);
+    this.animate(dt);
     this._sounds(dt, ctx);
-    if (!this.mixer && this.root.visible) {
-      // Placeholder: a little sway so it doesn't look like a statue.
-      const moving = this._wanted === 'Walk';
-      this.placeholder.rotation.z = Math.sin(performance.now() * (moving ? 0.012 : 0.002)) * (moving ? 0.08 : 0.03);
-    }
     const seen = this.root.visible && this.seen(ctx);
 
     switch (this.state) {
       case 'sighting': {
         this.timer -= dt;
         if (seen) this.watchedFor += dt;
-        // Keep the trunk between you as you move around.
-        this.hideSpot(this.sightTree, ctx.headPos, this.lean, this.root.position);
+        // Keep the trunk between you as you move around (edging round it, not jumping).
+        this.hideSpot(this.sightTree, ctx.headPos, this.lean, this.target);
+        this.root.position.lerp(this.target, 1 - Math.exp(-dt * 4));
         this.faceTowards(ctx.headPos);
         const close = ctx.headPos.distanceTo(this.root.position) < 7;
         if (this.timer <= 0 || this.watchedFor > 1.5 || close) this.hide();
@@ -294,6 +331,12 @@ export class Creature {
       case 'sneak': {
         const tree = this.path[this.pathIndex];
         const spot = this.hideSpot(tree, ctx.headPos, 0, this.target);
+        if (this.atFirstTree) {
+          // It starts out already behind the first trunk, facing the cabin.
+          this.atFirstTree = false;
+          this.root.position.copy(spot);
+          this.faceTowards(this.entrance.center, true);
+        }
         if (this._atOrMove(dt, spot, seen, 'Walk')) {
           // Behind cover: wait, sometimes leaning out to look.
           if (this.timer <= 0) this.timer = 1 + Math.random() * 2.5;
@@ -313,7 +356,7 @@ export class Creature {
         // Round obstacles first (the gap in the porch railing), then up to the entrance.
         const via = this.entrance.via;
         if (via && this.viaIndex < via.length) {
-          if (this._atOrMove(dt, via[this.viaIndex], seen, 'Walk', 2.5)) this.viaIndex++;
+          if (this._atOrMove(dt, via[this.viaIndex], seen, 'Walk', 2.5, 1, true)) this.viaIndex++;
           break;
         }
         if (this._atOrMove(dt, this.entrance.outside, seen, 'Walk', 2.5)) {
@@ -341,13 +384,15 @@ export class Creature {
           this.onStrike?.(this.entrance);
           if (this.state !== 'attack') break; // it got in
           this.lunge = 0.25;
+          (this.lungeFrom ??= new THREE.Vector3()).copy(this.root.position); // lunges from where it stands
           if (this.actions.Strike) this.play('Strike');
         }
         if (this.lunge > 0) {
           this.lunge -= dt;
           if (this.lunge <= 0 && this.actions.Strike) this.play('Peek');
-          const k = Math.sin(Math.max(0, this.lunge) / 0.25 * Math.PI) * 0.25;
-          this.root.position.copy(this.entrance.outside).addScaledVector(this.entrance.normal, -k);
+          // In and back out, easing from a standstill and back to one.
+          const k = Math.sin((1 - Math.max(0, this.lunge) / 0.25) * Math.PI) ** 2 * 0.25;
+          this.root.position.copy(this.lungeFrom).addScaledVector(this.entrance.normal, -k);
         }
         if (this.timer <= 0 && this.state === 'attack') this._leave(ctx);
         break;
@@ -357,7 +402,7 @@ export class Creature {
         // Close enough: it stops hiding and comes for you.
         if (toPlayer < 5) {
           this.speed = 4.0;
-          this._atOrMove(dt, ctx.headPos.clone().setY(0), false, 'Walk');
+          this._atOrMove(dt, ctx.headPos.clone().setY(0), false, 'Walk', 0, 1, true);
           if (toPlayer < 1.2) ctx.caught?.(this);
           break;
         }
@@ -384,7 +429,7 @@ export class Creature {
       case 'leave': {
         // Back out the way it came, then to the nearest cover, then gone.
         if (this.leaveVia && this.leaveIndex < this.leaveVia.length) {
-          if (this._atOrMove(dt, this.leaveVia[this.leaveIndex], false, 'Walk', 0, 1.6)) this.leaveIndex++;
+          if (this._atOrMove(dt, this.leaveVia[this.leaveIndex], false, 'Walk', 0, 1.6, true)) this.leaveIndex++;
           break;
         }
         const spot = this.hideSpot(this.leaveTree, ctx.headPos, 0, this.target);
@@ -392,8 +437,14 @@ export class Creature {
         break;
       }
     }
-    // Stand on whatever is underfoot (the porch deck, the cabin floor).
-    if (this.root.visible && ctx.groundAt) this.root.position.y = ctx.groundAt(this.root.position.x, this.root.position.z);
+    // Turn toward wherever it means to face, then stand on whatever is underfoot (the porch
+    // deck, the cabin floor), stepping up and down rather than popping.
+    this.steer.update(dt);
+    if (this.root.visible && ctx.groundAt) {
+      const p = this.root.position, g = ctx.groundAt(p.x, p.z);
+      p.y = this.snapGround ? g : p.y + (g - p.y) * (1 - Math.exp(-dt * 12));
+      this.snapGround = false;
+    }
   }
 
   _leave(ctx) {
@@ -406,23 +457,29 @@ export class Creature {
   }
 
   /**
-   * Move toward `to` unless being watched (then freeze, for at most `maxFreeze` seconds).
+   * Walk toward `to` unless being watched (then it stops dead, for at most `maxFreeze` seconds).
+   * It eases to a halt on the spot, or with `pass` goes on through it (a point on the way).
    * Returns true once there.
    */
-  _atOrMove(dt, to, seen, anim, maxFreeze = Infinity, speedScale = 1) {
+  _atOrMove(dt, to, seen, anim, maxFreeze = Infinity, speedScale = 1, pass = false) {
     _v.copy(to).sub(this.root.position); _v.y = 0;
     const d = _v.length();
-    if (d < 0.08) return true;
+    // Settled at a spot that has only crept since (you moved): edge over to it, no turning round.
+    if (this.settled && !pass && d < 0.5) {
+      if (d > 1e-3) this.root.position.addScaledVector(_v.divideScalar(d), Math.min(d, 0.4 * dt));
+      this.steer.halt(dt);
+      return true;
+    }
+    this.settled = false;
     if (seen && this.frozenFor < maxFreeze) {
       this.frozenFor += dt;
+      this.steer.halt(dt, true);
       this.play('Idle');
       return false;
     }
     this.play(anim);
-    const walk = anim === 'Walk' && this.kind.stride && this.actions.Walk;
-    if (walk) walk.timeScale = Math.max(0.5, this.speed * speedScale / this.kind.stride);
-    this.root.position.addScaledVector(_v.normalize(), Math.min(d, this.speed * speedScale * dt));
-    this.faceTowards(to);
-    return false;
+    const there = this.steer.toward(dt, to, this.speed * speedScale, pass ? { stop: false, reach: 0.3 } : {});
+    if (there && !pass) this.settled = true;
+    return there;
   }
 }

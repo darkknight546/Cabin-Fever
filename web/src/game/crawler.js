@@ -16,14 +16,20 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as PS1 from '../ps1.js';
 import { planRoute } from './nav.js';
+import { Steer, ClipBlend, SpeedGauge } from './gait.js';
 
-export const CRAWLER = { name: 'crawler', models: ['assets/models/crawler.json', 'assets/models/crawler.glb'], snapScale: 0.6 };
+// gaits: metres a second each on-foot clip covers at normal speed (its planted hands and feet slide
+// back exactly that fast), so the game plays them to match the ground; a Run, when the model has
+// one, is blended in by speed. steer: quick to turn and get going (see gait.js Steer).
+export const CRAWLER = {
+  name: 'crawler', models: ['assets/models/crawler.json', 'assets/models/crawler.glb'], snapScale: 0.35,
+  gaits: { Walk: 1.2 }, steer: { turnTime: 0.16, maxTurn: 6.5, accelTime: 0.3, brakeTime: 0.2, decel: 6 },
+};
 
 const CATCH = 0.75;        // its face this close to your head (across the ground): caught
 const CLIMB = 3.2;         // seconds through a window (the model's ClimbIn clip)
 const CLIMB_DIST = 2.3;    // entrance.outside to entrance.inside
 const STRIKE_LANDS = 0.45; // seconds into Strike that the claws hit
-const STRIDE = 1.2;        // metres per Walk cycle at timeScale 1 (the model's)
 const INSIDE_SPEED = 1.8;  // m/s inside the cabin (at night 3), where there's room to swing at it
 const LANDED_PAUSE = 0.9;  // seconds it crouches, looking for you, after it drops in
 const HIT_RADIUS = 0.42;
@@ -37,6 +43,9 @@ const ONCE = new Set(['Strike', 'ClimbIn', 'Lunge', 'Flinch']);
 const PING_PONG = new Set(['Peek', 'Stare']);
 // When a clip is missing: what to play instead.
 const STAND_IN_FOR = { Flinch: 'Idle', Stare: 'Peek' };
+// Seconds each clip takes to blend in ('foot': standing and crawling). The climb has its travel
+// baked in, so it cuts in and out (a blend would slide it back).
+const FADES = { foot: 0.3, Peek: 0.35, Stare: 0.4, Strike: 0.12, ClimbIn: 0, Lunge: 0.06, Flinch: 0.08 };
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -188,7 +197,9 @@ export class Crawler {
     this.climbOut = false;
     this.strikeAt = -1;
     this.actions = {};
-    this.current = null;
+    this.blend = null;
+    this.steer = new Steer(this.root, CRAWLER.steer);
+    this.gauge = new SpeedGauge(0.06);
     this.seq = 0;            // counts clip starts, so other players' games restart one-shots too
     this.mixer = null;
     this.gait = 0;
@@ -216,10 +227,12 @@ export class Crawler {
       const bone = (n) => m.getObjectByName(n) || m.getObjectByName(n.replace(/([LR])$/, '.$1'));
       this.headBone = bone('head');
       this.hitBones = HIT_BONES.map(([n, r]) => [bone(n), r]).filter(([b]) => b);
-      this.current = null;
+      this.blend = new ClipBlend(this.mixer, this.actions, {
+        gaits: CRAWLER.gaits, fades: FADES, once: [...ONCE], pingPong: [...PING_PONG], standIn: STAND_IN_FOR,
+      });
       const climb = this.actions.ClimbIn?.getClip().duration;
       if (climb > 0.5) this.climbTime = climb;
-      this.play(this._wanted || 'Idle');
+      this.blend.play(this._wanted || 'Idle');
     }, undefined, () => this._load(i + 1));
   }
 
@@ -232,38 +245,20 @@ export class Crawler {
     if (name !== 'ClimbIn') this.climbT = -1;
     else if (fresh) this.climbT = 0;
     if (fresh && name === 'Strike') this.strikeT = 0;
-    const next = this.actions[name] || this.actions[STAND_IN_FOR[name]];
-    if (!next || (next === this.current && name !== 'Strike')) return;
-    if (next === this.current) {
-      // Clawing again: start the strike over (it ends in the pose it starts from). A crossfade
-      // from itself would blend from the bind pose.
-      next.stop();
-      next.play();
-      return;
-    }
-    next.reset();
-    next.setLoop(ONCE.has(name) ? THREE.LoopOnce : PING_PONG.has(name) ? THREE.LoopPingPong : THREE.LoopRepeat);
-    next.clampWhenFinished = true;
-    // The climb has its travel baked in: cut to it and out of it, or it slides back.
-    if (this.current && name !== 'ClimbIn' && this.current !== this.actions.ClimbIn) next.crossFadeFrom(this.current, 0.2, false);
-    else if (this.current) this.current.stop();
-    next.play();
-    this.current = next;
+    // A fresh one-shot that's already playing (clawing again) starts over from the top: it ends
+    // in the pose it starts from.
+    this.blend?.play(name, fresh && ONCE.has(name));
   }
 
   /** Moves the model or the stand-in. Runs on every player's game (the host only sends where it is). */
   animate(dt) {
-    if (!this.root.visible) return;
+    if (!this.root.visible) { this.gauge.reset(); return; }
     if (this.climbT >= 0) this.climbT = Math.min(1, this.climbT + dt / this.climbTime);
     if (this.strikeT !== undefined) this.strikeT += dt;
-    const walking = this._wanted === 'Walk';
-    if (this.mixer) {
-      const walk = this.actions.Walk;
-      if (walk) walk.timeScale = walking ? Math.max(0.6, this.moving / STRIDE) : 1;
-      this.mixer.update(dt);
-      return;
-    }
-    this._animateStandin(dt, walking);
+    // How fast it's really crawling here: the hands and feet keep pace with that.
+    this.moving = this.gauge.update(dt, this.root.position);
+    if (this.blend) { this.blend.update(dt, this.moving); return; }
+    this._animateStandin(dt, this._wanted === 'Walk');
   }
 
   _animateStandin(dt, walking) {
@@ -375,9 +370,9 @@ export class Crawler {
     return false;
   }
 
-  faceTowards(p) {
-    _v.copy(p).sub(this.root.position);
-    if (_v.x * _v.x + _v.z * _v.z > 1e-4) this.root.rotation.y = Math.atan2(-_v.x, -_v.z); // faces -Z
+  /** Turn to face a point: smoothly, or at once with `snap` (it has only just appeared). */
+  faceTowards(p, snap = false) {
+    this.steer.face(p, snap);
   }
 
   // ---------- orders ----------
@@ -395,7 +390,7 @@ export class Crawler {
   hunt(head) {
     const tree = this._treeNear(head.pos, 10, 16, head.dir);
     this._appear(this._behind(tree, head.pos));
-    this.faceTowards(head.pos);
+    this.faceTowards(head.pos, true);
     this.targetId = head.id;
     this.state = 'emerge';
     this.timer = 3.2;     // gives up waiting to be noticed after this
@@ -409,6 +404,7 @@ export class Crawler {
     const out = e.outside;
     const tree = this._treeNear(out, 11, 18, null, e.normal);
     this._appear(this._behind(tree, out));
+    this.faceTowards(out, true);
     this._goWindow(e);
     this.sfx.play('crawler_rattle', this.root.position.clone().setY(0.6), { volume: 0.9 });
   }
@@ -419,7 +415,8 @@ export class Crawler {
     this.root.position.copy(at);
     this.root.visible = true;
     this.climbT = -1;
-    this.faceTowards(head);
+    this.steer.reset();
+    this.faceTowards(head, true);
     this.play(this.actions.Lunge ? 'Lunge' : 'Peek');
     this.sfx.play('crawler_scream', head);
     this.sfx.play('jumpscare');
@@ -452,6 +449,9 @@ export class Crawler {
     this.climbT = -1;
     this.chaseTime = 0;
     this.route = [];
+    this.steer.reset();
+    this.gauge.reset();
+    this.snapGround = true;
   }
 
   _goWindow(e) {
@@ -498,7 +498,6 @@ export class Crawler {
     const outside = heads.filter(h => !ctx.isInside(h.pos));
     const inside = heads.filter(h => ctx.isInside(h.pos));
     let target = heads.find(h => h.id === this.targetId) || null;
-    this.moving = 0;
 
     switch (this.state) {
       case 'emerge': {
@@ -640,8 +639,15 @@ export class Crawler {
       case 'lunge':
         break;
     }
-    // Stand on whatever is underfoot (the porch deck, the cabin floor).
-    if (this.root.visible && this.state !== 'climbIn') this.root.position.y = ctx.groundAt(this.root.position.x, this.root.position.z);
+    // Turn toward wherever it means to face (not mid-climb: the clip carries it square through the
+    // window, or mid-lunge), then onto whatever is underfoot (the porch deck, the cabin floor),
+    // stepping up and down rather than popping.
+    if (this.state !== 'climbIn' && this.state !== 'lunge') this.steer.update(dt);
+    if (this.root.visible && this.state !== 'climbIn') {
+      const p = this.root.position, g = ctx.groundAt(p.x, p.z);
+      p.y = this.snapGround ? g : p.y + (g - p.y) * (1 - Math.exp(-dt * 12));
+      this.snapGround = false;
+    }
     this.inside = ctx.isInside(this.root.position);
   }
 
@@ -702,7 +708,8 @@ export class Crawler {
     this.climbOut = out;
     this.root.position.copy(out ? e.inside : e.outside);
     this.root.position.y = out ? 0.05 : 0;
-    this.faceTowards(out ? e.outside : e.inside);
+    this.steer.reset();
+    this.faceTowards(out ? e.outside : e.inside, true); // square on: the clip's travel goes straight through
     this.state = 'climbIn';
     this.strikeAt = -1;
     this.climbT = 0;
@@ -717,7 +724,8 @@ export class Crawler {
     const e = this.entrance;
     this.root.position.copy(this.climbOut ? e.outside : e.inside);
     this.climbT = -1;
-    this.play('Idle'); // cut, no crossfade (the climb's travel is baked in)
+    this.steer.reset();
+    this.play('Idle'); // cuts (the climb's travel is baked in)
   }
 
   /** Inside: make for a window and out. `fleeing`: then back to the woods (else after whoever got out). */
@@ -770,14 +778,19 @@ export class Crawler {
     return last && there;
   }
 
-  /** Straight at a point, round tree trunks. Returns true once there. */
+  /** Toward a point, round tree trunks. Returns true once there. */
   _step(dt, to, speed, ctx, passing = false) {
     _v.copy(to).sub(this.root.position); _v.y = 0;
     const d = _v.length();
-    if (d < (passing ? 0.25 : 0.08)) return true;
+    if (d < (passing ? 0.25 : 0.08)) {
+      if (passing) this.steer.coast(dt); // on through, no hitch
+      else this.steer.halt(dt);
+      return true;
+    }
     _v.divideScalar(d);
-    // Slide round trunks in the way.
+    // Veer round trunks in the way.
     const p = this.root.position;
+    let veered = false;
     for (const t of this.trees) {
       const dx = t.x - p.x, dz = t.z - p.z;
       const ahead = dx * _v.x + dz * _v.z;
@@ -789,17 +802,18 @@ export class Crawler {
         const push = (clear - Math.abs(side)) / clear * 1.5 * (side > 0 ? -1 : 1);
         _v.x += lx * push; _v.z += lz * push;
         _v.normalize();
+        veered = true;
       }
     }
-    // Skittering: it surges, hesitates a beat, surges again.
+    // Skittering: it surges and eases off, surges again (a smooth swell, the same pace on average).
     this.surge = (this.surge ?? 0) + dt;
-    const k = 0.75 + 0.35 * Math.max(0, Math.sin(this.surge * 7.5));
-    const move = Math.min(d, speed * k * dt);
-    p.addScaledVector(_v, move);
-    this.moving = move / Math.max(dt, 1e-4);
-    this.faceTowards(_w.copy(p).add(_v));
+    const k = 0.86 + 0.16 * Math.sin(this.surge * 7.5);
     this.play('Walk');
-    return false;
+    // Round a trunk: steer for a point out past it; otherwise straight for the spot.
+    if (veered) _w.copy(p).addScaledVector(_v, Math.min(d, 1.6));
+    const goal = veered ? _w : to;
+    const there = this.steer.toward(dt, goal, speed * k, passing || veered ? { stop: false, reach: 0.02 } : {});
+    return there && !veered;
   }
 
   /** Its bony knocking as it moves, and now and then a laugh while it's near (the claws are the cabin's: level.claw). */

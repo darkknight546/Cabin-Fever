@@ -19,7 +19,6 @@ const PREDICT_MS = 900; // a slot you just changed yourself is left alone this l
 const r = Math.round;
 
 const idx = (list, v) => Math.max(0, list.indexOf(v));
-const _v = new THREE.Vector3();
 
 // ---------- host: what to send ----------
 
@@ -177,7 +176,6 @@ export class CabinMirror {
       // where it last vanished), and not across a jump.
       const glide = a[0] && b[0] && Math.hypot(b[1] - a[1], b[3] - a[3]) < JUMP * MM;
       const cur = glide || br.k < 0.5 ? a : b;
-      _v.copy(cr.root.position);
       cr.root.visible = !!cur[0];
       cr.state = CREATURE_STATES[cur[6]] || 'away';
       if (glide) {
@@ -194,21 +192,9 @@ export class CabinMirror {
       if (cr.seqSeen !== seq && cr._wanted === name) cr._wanted = null; // the same one-shot again
       cr.seqSeen = seq;
       if (cr._wanted !== name) cr.play(name);
-      // How fast it's going here, so legs keep pace with the ground.
-      if (glide) {
-        const sp = Math.hypot(cr.root.position.x - _v.x, cr.root.position.z - _v.z) / Math.max(dt, 1e-3);
-        cr.moving = (cr.moving || 0) + (Math.min(sp, 8) - (cr.moving || 0)) * Math.min(1, dt * 10);
-      }
-      if (cr.animate) cr.animate(dt); // the crawler moves its own limbs
-      else if (cr.mixer && cr.root.visible) {
-        const walk = name === 'Walk' && cr.kind?.stride && cr.actions?.Walk;
-        if (walk) walk.timeScale = Math.max(0.5, (cr.moving || 0) / cr.kind.stride);
-        cr.mixer.update(dt);
-      }
-      else if (cr.root.visible && cr.placeholder) {
-        const moving = name === 'Walk';
-        cr.placeholder.rotation.z = Math.sin(now * (moving ? 0.012 : 0.002)) * (moving ? 0.08 : 0.03);
-      }
+      // It moves its own limbs, blending its clips by how fast it's seen to go here (so its feet
+      // keep pace with the ground on your game too).
+      cr.animate(dt);
       // Footsteps and murmurs are worked out for your own ears.
       cr._sounds(dt, { headPos: player.headPos });
     });
