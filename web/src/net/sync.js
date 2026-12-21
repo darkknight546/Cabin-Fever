@@ -13,6 +13,7 @@ import { packPose, packV, packPQ, unpackPQ, unpackV, levelKey, parseLevelKey, MM
 import { ClockSync, SampleBuffer, lerpV, slerpQ } from './interp.js';
 import { cabinSnapshot, CabinMirror } from './cabin-sync.js';
 import { wallBetween } from './occlusion.js';
+import { cleanNight } from '../game/round.js';
 
 const POSE_EVERY = 1 / 20;   // seconds between your pose updates
 const SNAP_EVERY = 1 / 10;   // seconds between the host's world snapshots
@@ -24,10 +25,12 @@ const LEFT_BEHIND_S = 2;     // the host drops what a player was holding once th
 
 // Sounds each headset works out for itself and never sends: your own grabs, and creature
 // footsteps and murmurs (worked out from where each listener is).
-export const LOCAL_ONLY = new Set(['grab', 'creature_step', 'hollow_near', 'stilt_near']);
+export const LOCAL_ONLY = new Set(['grab', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near']);
 // Sounds your own headset plays straight away for what your own hands did; the host sends them
 // to everyone else.
-export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed']);
+export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed',
+  'door_open', 'door_shut', 'door_swing', 'door_lock', 'door_unlock', 'door_locked']);
+const DOOR_SEND_MS = 70; // a door you're swinging is sent to the host this often
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -47,10 +50,14 @@ export function levelKind(level) {
   return level.netKind || (level.director ? 'cabin' : 'lobby');
 }
 
-/** What another headset needs to build the same level. */
+/** What another headset needs to build the same level: the night's length, and which night of the run. */
 function levelOpts(level) {
-  return level?.director ? { ls: level.director.clock.lengthScale } : {};
+  const c = level?.director?.clock;
+  return c ? { ls: c.lengthScale, n: c.night } : {};
 }
+
+/** Level options from the network, cleaned. */
+const cleanOpts = (o) => ({ ls: cleanLength(o?.ls), n: cleanNight(o?.n) });
 
 /** A night's length from the network: 1 = full night, 0.5 = short. */
 export const cleanLength = (ls) => (typeof ls === 'number' && ls >= 0.1 && ls <= 3 ? ls : 1);
@@ -168,6 +175,7 @@ export class GameSync {
 
   /** Call every frame after the player and level update, before drawing. */
   afterUpdate(dt) {
+    this._sendDoors();
     this.inUpdate = false;
     if (!this.level) return;
     const now = this.now();
@@ -236,6 +244,15 @@ export class GameSync {
       this._queueFx({ k: 'z', e: level.entrances.indexOf(e) }, null); // players touching it feel the hit
       return res;
     };
+    const claw = level.claw.bind(level);
+    level.claw = (e) => {
+      const clear = claw(e);
+      this._queueFx({ k: 'z', e: level.entrances.indexOf(e) }, null);
+      return clear;
+    };
+    // Hitting the crawler: you feel it at once; the host's crawler is the one that flinches.
+    const hitCrawler = level.hitCrawler.bind(level);
+    level.hitCrawler = () => { if (this.isClient) this.request({ ch: 1 }); else hitCrawler(); };
     const nail = level._nail.bind(level);
     level._nail = (e, i) => {
       nail(e, i);
@@ -246,6 +263,21 @@ export class GameSync {
     };
     const restore = d.restorePower.bind(d);
     d.restorePower = () => { if (this.isClient) this.request({ b: 1 }); else restore(); };
+    // Doors your own hands swing or bolt: a guest's headset shows it at once and asks the host.
+    this.doorOut = new Map();
+    this.doorSentAt = 0;
+    level.onDoorMoved = (e) => {
+      if (!this.isClient) return;
+      const ei = level.entrances.indexOf(e);
+      this.doorOut.set(ei, Math.round(e.model.openness * 1000));
+      this.mirror?.predictDoor(ei);
+    };
+    level.onLockToggled = (e, on) => {
+      if (!this.isClient) return;
+      const ei = level.entrances.indexOf(e);
+      this.request({ lk: [ei, on ? 1 : 0] });
+      this.mirror?.predictLock(ei);
+    };
     if (this.isClient) this._mirrorOn();
   }
 
@@ -294,16 +326,27 @@ export class GameSync {
     if (now < this.followAt) return;
     this.followAt = now + 2500;
     this._letGo();
-    this.load(t.kind, { ls: cleanLength(t.opts?.ls) });
+    this.load(t.kind, cleanOpts(t.opts));
   }
 
   /** Start a night or go back to camp: the host does it, everyone else asks the host. */
   requestLevel(kind, opts = {}) {
-    if (this.isClient) { this.request({ go: [kind, { ls: cleanLength(opts.ls) }] }); return; }
+    if (this.isClient) { this.request({ go: [kind, cleanOpts(opts)] }); return; }
     const now = this.now();
     if (now < this.switchAt) return;
     this.switchAt = now + 1500;
-    this.load(kind, { ls: cleanLength(opts.ls) });
+    this.load(kind, cleanOpts(opts));
+  }
+
+  /** Doors you've swung since the last send: to the host, a few times a second at most. */
+  _sendDoors() {
+    if (!this.doorOut?.size || !this.isClient) return;
+    const now = this.now();
+    if (now - this.doorSentAt < DOOR_SEND_MS) return;
+    this.doorSentAt = now;
+    this.request({ dm: [...this.doorOut].slice(0, 4) });
+    for (const ei of this.doorOut.keys()) this.mirror?.predictDoor(ei);
+    this.doorOut.clear();
   }
 
   /** Ask the host to do something. */
@@ -557,6 +600,7 @@ export class GameSync {
       const st = this._item(i);
       if (owner !== st.owner) { st.buf.clear(); st.owner = owner; }
       if ((flags & 2) && !it.broken && it.breakApart) it.breakApart();
+      else if (!(flags & 2) && it.broken && it.repair) it.repair(); // a new night's supplies
       it.object.visible = !(flags & 8);
       if (shake !== st.shakeSeen) {
         if (st.shakeSeen !== null && it.slot) it.shake = 0.3;
@@ -628,13 +672,17 @@ export class GameSync {
       if (Number.isInteger(d.g)) this._hostGrab(d.g, from);
       if (Array.isArray(d.r)) this._hostRelease(d.r, from);
       if (Array.isArray(d.n)) this._hostNail(d.n);
+      if (Array.isArray(d.dm)) this._hostDoors(d.dm);
+      if (Array.isArray(d.lk)) this._hostLock(d.lk);
     } finally { this.origin = null; }
     // These everyone sees and hears, the player who asked included.
     const was = this.inUpdate;
     this.inUpdate = true; // their messages and sounds go out like the game's own
     try {
       if (d.b && level.director) level.director.restorePower();
+      if (d.ch && level.director) level.hitCrawler();
       if (d.sk) this.ctx.skipPhase?.();
+      if (d.carry && this.kind === 'lobby') this.ctx.carryOn?.();
       if (Array.isArray(d.go) && (d.go[0] === 'cabin' || d.go[0] === 'lobby')) this.requestLevel(d.go[0], d.go[1] || {});
     } finally { this.inUpdate = was; }
   }
@@ -668,6 +716,25 @@ export class GameSync {
       if (e && !it.broken && e.model.freeSlot() === slot[1] && this.level._placeBoard(it, e)) return;
     }
     this.level.onRelease(it, vel);
+  }
+
+  /** A guest swung doors with their hands: [[entrance, openness x 1000], ...]. */
+  _hostDoors(list) {
+    for (const item of list.slice(0, 4)) {
+      if (!Array.isArray(item)) continue;
+      const e = this.level.entrances?.[item[0] | 0];
+      if (!e?.door) continue;
+      const open = Math.min(1, Math.max(0, num(item[1], 0) / 1000));
+      if (open > e.model.openness + 1e-3 && !e.model.canOpen) continue; // bolted or boarded here
+      this.level._setDoorOpen(e, open, false);
+    }
+  }
+
+  /** A guest worked a bolt: [entrance, 1 bolted | 0 drawn back]. */
+  _hostLock([ei, on]) {
+    const e = this.level.entrances?.[ei | 0];
+    if (!e?.door || !!on === e.model.locked) return;
+    this.level.toggleLock(e, false);
   }
 
   _hostNail([ei, si]) {

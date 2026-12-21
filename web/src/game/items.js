@@ -90,6 +90,13 @@ export class Board extends Grabbable {
     this.object.material = brokenMat;
     this.object.scale.x = 0.55;
   }
+
+  /** A whole board again (a new night's supplies). */
+  repair() {
+    this.broken = false;
+    this.object.material = boardMat;
+    this.object.scale.x = 1;
+  }
 }
 
 export class Hammer extends Grabbable {

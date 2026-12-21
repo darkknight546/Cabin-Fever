@@ -55,16 +55,58 @@ test('a loose board falls off in one hit, a nailed one takes several', () => {
   assert.ok(w.breached);
 });
 
-test('a door bursts open if nobody holds it, and holding it shuts it', () => {
+test('a door bursts open if nobody holds it; a hand on it stops it, pushing it shuts it', () => {
   const d = new Entrance('d1', 'door', 2);
   d.pushing = true;
   for (let i = 0; i < 40; i++) d.update(0.1);
   assert.ok(d.openness > 0.4 && !d.breached);
+  const open = d.openness;
   d.held = true;
   for (let i = 0; i < 20; i++) d.update(0.1);
+  assert.equal(d.openness, open);
+  d.closing = true;
+  for (let i = 0; i < 20; i++) d.update(0.1);
   assert.equal(d.openness, 0);
-  d.held = false;
+  d.held = d.closing = false;
   for (let i = 0; i < 100; i++) d.update(0.1);
+  assert.ok(d.breached);
+});
+
+test('a bolted door takes the shoves until the bolt tears out', () => {
+  const d = new Entrance('d1', 'door', 2);
+  assert.ok(d.setLocked(true));
+  assert.ok(!d.canOpen);
+  const hits = [];
+  for (let i = 0; i < 5; i++) hits.push(d.strike().type);
+  assert.deepEqual(hits, ['lockHit', 'lockHit', 'lockHit', 'lockHit', 'lockBreak']);
+  assert.ok(!d.locked && d.boltBroken && d.canOpen);
+  assert.equal(d.strike().type, 'push');
+  assert.ok(!d.setLocked(true), 'a torn-out bolt does not bolt');
+  d.mendBolt();
+  assert.ok(d.setLocked(true));
+  d.pushing = true;
+  for (let i = 0; i < 100; i++) d.update(0.1);
+  assert.equal(d.openness, 0);
+});
+
+test('a door only bolts when it is shut', () => {
+  const d = new Entrance('d1', 'door', 2);
+  d.openness = 0.3;
+  assert.ok(!d.setLocked(true));
+  d.openness = 0;
+  assert.ok(d.setLocked(true));
+  assert.ok(d.setLocked(false));
+  assert.ok(!new Entrance('w', 'window', 3).setLocked(true));
+});
+
+test('opening a door wide yourself is not a breach; the creature finding it open is', () => {
+  const d = new Entrance('d1', 'door', 2);
+  d.openness = 1;
+  for (let i = 0; i < 10; i++) d.update(0.1);
+  assert.ok(!d.breached);
+  assert.equal(d.openness, 1, 'a door stays where it was left');
+  d.pushing = true;
+  d.update(0.1);
   assert.ok(d.breached);
 });
 

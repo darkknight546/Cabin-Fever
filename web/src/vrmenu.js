@@ -1,0 +1,140 @@
+// The in-headset menu: press Y on the left controller. It opens in front of you at chest height
+// with big buttons you slap with either hand: Resume, your mic (when voice chat is available),
+// and Back to the campfire. Playing alone, the night is paused while it's open; with others in
+// the room it goes on without you, and leaving the night takes everyone back to camp (the
+// night is shared), so the button says so.
+import * as THREE from 'three';
+import { textPanel } from './levels/common.js';
+
+const _inv = new THREE.Matrix4();
+const _p = new THREE.Vector3();
+const IDLE = 0x3b2b1d, LIT = 0x8a5a2a;
+
+export class VRMenu {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.isOpen = false;
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    ctx.scene.add(this.group);
+
+    this.board = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1, 0.02), new THREE.MeshBasicMaterial({ color: 0x14110e, fog: false }));
+    this.group.add(this.board);
+    this.title = textPanel(0.56, 0.09, { px: 512, bg: null, font: '46px Georgia, serif' });
+    this.title.material.fog = false;
+    this.group.add(this.title);
+    this.buttons = [];
+    this.resume = this._button('Resume', () => this.close());
+    this.mic = this._button('Turn on voice chat', () => this._toggleMic());
+    this.back = this._button('Back to the campfire', () => { this.close(); ctx.backToCampfire(); });
+  }
+
+  _button(label, action) {
+    const mat = new THREE.MeshBasicMaterial({ color: IDLE, fog: false });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.105, 0.04), mat);
+    const text = textPanel(0.48, 0.095, { px: 512, bg: null, font: 'bold 42px system-ui, sans-serif' });
+    text.position.z = 0.021;
+    text.material.fog = false;
+    text.set([label]);
+    mesh.add(text);
+    this.group.add(mesh);
+    const b = { mesh, mat, text, label, action, half: new THREE.Vector3(0.25, 0.0525, 0.02), flash: 0, inside: {} };
+    this.buttons.push(b);
+    return b;
+  }
+
+  _label(b, label) {
+    if (b.label === label) return;
+    b.label = label;
+    b.text.set([label]);
+  }
+
+  /** Voice chat (src/net/): only on the game's website, where it can reach other players. */
+  get _voice() {
+    const mp = this.ctx.multiplayer;
+    return mp?.available ? mp : null;
+  }
+
+  _toggleMic() {
+    const mp = this._voice;
+    if (!mp) return;
+    mp.toggleMic().then(() => this._label(this.mic, mp.micText()));
+    this._label(this.mic, mp.micText());
+  }
+
+  /** Others are in the room with you right now. */
+  get _together() { return (this.ctx.multiplayer?.session?.peerCount || 0) > 0; }
+
+  /** Stack the buttons that apply under the title, and size the board to fit. */
+  _layout() {
+    this._label(this.back, this._together && !this.ctx.level?.isLobby ? 'Everyone back to camp' : 'Back to the campfire');
+    const shown = [this.resume, ...(this._voice ? [this.mic] : []), this.back];
+    this.mic.mesh.visible = !!this._voice;
+    const gap = 0.14;
+    const height = 0.12 + shown.length * gap;
+    this.board.scale.y = height;
+    const top = height / 2;
+    this.title.position.set(0, top - 0.065, 0.012);
+    shown.forEach((b, i) => b.mesh.position.set(0, top - 0.17 - i * gap, 0.03));
+    if (this._voice) this._label(this.mic, this._voice.micText());
+  }
+
+  toggle() { if (this.isOpen) this.close(); else this.open(); }
+
+  open() {
+    const p = this.ctx.player;
+    if (!this.ctx.renderer.xr.isPresenting) return;
+    this._layout();
+    const fwd = p.headDir.clone().setY(0);
+    if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
+    fwd.normalize();
+    this.group.position.copy(p.headPos).addScaledVector(fwd, 0.48).add(_p.set(0, -0.3, 0));
+    this.group.lookAt(p.headPos); // its face (+Z) toward you, tilted up
+    this.group.updateMatrixWorld(true);
+    const lines = this.ctx.level?.statusLines?.() || [];
+    const word = this._together ? 'Menu' : 'Paused';
+    this.title.set([this.ctx.level?.isLobby || !lines[0] ? word : `${word} · ${lines[0]}`]);
+    // A hand already inside a button when the menu opens doesn't press it.
+    for (const b of this.buttons) for (const h of p.hands) b.inside[h.name] = this._inside(b, h.position);
+    this.group.visible = true;
+    this.isOpen = true;
+    p.setFrozen(true);
+    this.ctx.sfx.play('grab', this.group.position);
+  }
+
+  close() {
+    if (!this.isOpen) return;
+    this.isOpen = false;
+    this.group.visible = false;
+    this.ctx.player.setFrozen(false);
+  }
+
+  _inside(b, pos) {
+    if (!b.mesh.visible) return false;
+    _inv.copy(b.mesh.matrixWorld).invert();
+    _p.copy(pos).applyMatrix4(_inv);
+    const r = 0.04; // about a palm
+    return Math.abs(_p.x) < b.half.x + r && Math.abs(_p.y) < b.half.y + r && Math.abs(_p.z) < b.half.z + r;
+  }
+
+  update(dt) {
+    if (!this.isOpen) return;
+    if (!this.ctx.renderer.xr.isPresenting) { this.close(); return; }
+    const p = this.ctx.player;
+    let pressed = null;
+    for (const b of this.buttons) {
+      b.flash = Math.max(0, b.flash - dt);
+      for (const h of p.hands) {
+        const inside = this._inside(b, h.position);
+        if (inside && !b.inside[h.name]) { b.flash = 0.25; p.buzz(h, 0.7, 40); pressed = b; }
+        b.inside[h.name] = inside;
+      }
+      b.mat.color.setHex(b.flash > 0 || Object.values(b.inside).some(Boolean) ? LIT : IDLE);
+    }
+    if (this._voice) this._label(this.mic, this._voice.micText()); // "Allow the mic..." -> "Mute mic"
+    if (pressed) {
+      this.ctx.sfx.play('grab', pressed.mesh.getWorldPosition(_p)); // a local-only sound: others don't hear your menu
+      pressed.action();
+    }
+  }
+}

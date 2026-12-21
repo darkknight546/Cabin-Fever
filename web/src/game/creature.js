@@ -49,7 +49,8 @@ function stiltPlaceholder() {
 
 // Each model is tried as embedded glTF JSON first (a text file the artifact host serves),
 // then as the original .glb.
-export const HOLLOW = { name: 'hollow', models: ['assets/models/hollow.json', 'assets/models/hollow.glb'], snapScale: 0.6, placeholder: hollowPlaceholder };
+// stride: metres its Walk clip covers per second at normal speed (the walk is sped up to match, so the feet don't slide).
+export const HOLLOW = { name: 'hollow', models: ['assets/models/hollow.json', 'assets/models/hollow.glb'], snapScale: 0.6, placeholder: hollowPlaceholder, stride: 1.3 };
 export const STILT = { name: 'stilt', models: ['assets/models/stilt.json', 'assets/models/stilt.glb'], snapScale: 0.6, placeholder: stiltPlaceholder };
 
 const _v = new THREE.Vector3();
@@ -204,6 +205,8 @@ export class Creature {
     this.speed = speed;
     this.path = this._planPath(entrance);
     this.pathIndex = 0;
+    this.viaIndex = 0;
+    this.leaveVia = null;
     this.root.position.set(this.path[0].x, 0, this.path[0].z);
     this.root.visible = true;
     this.state = 'sneak';
@@ -241,6 +244,7 @@ export class Creature {
   /** Stilt only: give up the hunt and fade back into the trees. */
   callOff() {
     if (this.state !== 'lurk') return;
+    this.leaveVia = null;
     this.leaveTree = this._nearestTree(this.root.position);
     this.state = 'leave';
     this.play('Walk');
@@ -306,6 +310,12 @@ export class Creature {
       }
 
       case 'approach': {
+        // Round obstacles first (the gap in the porch railing), then up to the entrance.
+        const via = this.entrance.via;
+        if (via && this.viaIndex < via.length) {
+          if (this._atOrMove(dt, via[this.viaIndex], seen, 'Walk', 2.5)) this.viaIndex++;
+          break;
+        }
         if (this._atOrMove(dt, this.entrance.outside, seen, 'Walk', 2.5)) {
           this.faceTowards(this.entrance.center);
           ctx.noteVisit(this.entrance);
@@ -372,16 +382,24 @@ export class Creature {
       }
 
       case 'leave': {
-        // Back to the nearest cover, then gone.
+        // Back out the way it came, then to the nearest cover, then gone.
+        if (this.leaveVia && this.leaveIndex < this.leaveVia.length) {
+          if (this._atOrMove(dt, this.leaveVia[this.leaveIndex], false, 'Walk', 0, 1.6)) this.leaveIndex++;
+          break;
+        }
         const spot = this.hideSpot(this.leaveTree, ctx.headPos, 0, this.target);
         if (this._atOrMove(dt, spot, false, 'Walk', 0, 1.6)) this.hide();
         break;
       }
     }
+    // Stand on whatever is underfoot (the porch deck, the cabin floor).
+    if (this.root.visible && ctx.groundAt) this.root.position.y = ctx.groundAt(this.root.position.x, this.root.position.z);
   }
 
   _leave(ctx) {
     if (this.entrance?.model.kind === 'door') this.entrance.model.pushing = false;
+    this.leaveVia = this.entrance?.via ? [...this.entrance.via].reverse() : null;
+    this.leaveIndex = 0;
     this.leaveTree = this._nearestTree(this.root.position);
     this.state = 'leave';
     this.play('Walk');
@@ -401,6 +419,8 @@ export class Creature {
       return false;
     }
     this.play(anim);
+    const walk = anim === 'Walk' && this.kind.stride && this.actions.Walk;
+    if (walk) walk.timeScale = Math.max(0.5, this.speed * speedScale / this.kind.stride);
     this.root.position.addScaledVector(_v.normalize(), Math.min(d, this.speed * speedScale * dt));
     this.faceTowards(to);
     return false;

@@ -37,3 +37,14 @@ and loudness-normalised. Nothing was synthesised or added. Files are renamed; `m
 | `stingers/jumpscare.ogg` | [Jumpscare sound](https://opengameart.org/content/jumpscare-sound) | Orcblood Finegold | CC0 |
 | `stingers/hit_very_bassy_1.ogg`, `stingers/hit_very_bassy_2.ogg`, `stingers/hit_bassy_1.ogg`, `stingers/hit_bassy_5.ogg`, `stingers/hit_mid_1.ogg`, `stingers/hit_mid_6.ogg`, `stingers/hit_high_1.ogg`, `stingers/hit_high_9.ogg` | [Horror Hit Soundpack 1](https://opengameart.org/content/horror-hit-soundpack-1) | psychhead_ | CC0 |
 | `footsteps/footstep_1.ogg`, `footsteps/footstep_2.ogg`, `footsteps/footstep_3.ogg`, `footsteps/footstep_4.ogg`, `footsteps/footstep_5.ogg`, `footsteps/footstep_6.ogg` | [Footsteps](https://opengameart.org/content/footsteps-0) | GboxMikeFozzy | CC0 |
+| `fire/catch_fire.ogg` | [Catching fire](https://opengameart.org/content/catching-fire) | themightyglider | CC0 |
+| `fire/flare_ignite.ogg` | [Flare ignition](https://opengameart.org/content/flare-ignition) | qubodup | CC0 |
+| `fire/fire_crackle.ogg` | [Fire crackling](https://opengameart.org/content/fire-crackling) | AntumDeluge | CC0 |
+| `wood/nail_hit_1.ogg`, `wood/nail_hit_2.ogg`, `wood/hammer_ring_1.ogg`, `wood/wood_hit_1.ogg`, `wood/wood_hit_2.ogg`, `wood/wood_hit_3.ogg`, `wood/wood_fall_1.ogg`, `wood/wood_fall_2.ogg`, `wood/wood_fall_3.ogg`, `wood/wood_crack_1.ogg`, `wood/wood_crack_2.ogg`, `wood/wood_crack_3.ogg`, `wood/wood_break_1.ogg`, `wood/wood_break_2.ogg`, `wood/door_creak_1.ogg`, `wood/door_creak_2.ogg`, `wood/door_slam_1.ogg`, `wood/metal_clank_1.ogg`, `wood/grab_1.ogg` | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | CC0 |
+| `crawler/cackle_1.ogg` | [Ghostly Cackle Laugh 1](https://opengameart.org/content/ghostly-cackle-laugh-1) | Nocturnal_Vanguard | CC0 |
+| `crawler/cackle_2.ogg` | [Evil Cackle Laugh 2](https://opengameart.org/content/evil-cackle-laugh-2) | Nocturnal_Vanguard | CC0 |
+| `crawler/rattle.ogg` | [Bones 2](https://opengameart.org/content/bones-2) | AntumDeluge | CC0 |
+| `crawler/knock_1.ogg`, `crawler/knock_2.ogg`, `crawler/knock_3.ogg`, `crawler/knock_4.ogg`, `crawler/knock_5.ogg` | [Bones rattle](https://opengameart.org/content/bones-rattle) | congusbongus | CC0 |
+| `crawler/scrape_1.ogg`, `crawler/scrape_2.ogg`, `crawler/scrape_3.ogg`, `crawler/scrape_4.ogg` | [Scrapes](https://opengameart.org/content/scrapes) | AntumDeluge | CC0 |
+| `doors/bolt_lock.ogg`, `doors/bolt_unlock.ogg`, `doors/locked_jiggle.ogg` | [Door Lock Sounds](https://opengameart.org/content/door-lock-sounds) | Cough-E | CC0 |
+| `doors/door_open_1.ogg`, `doors/door_open_2.ogg`, `doors/door_open_3.ogg`, `doors/door_shut_1.ogg`, `doors/door_shut_2.ogg`, `doors/door_shut_3.ogg` | [Door Open, Door Close Set](https://opengameart.org/content/door-open-door-close-set) | qubodup | CC0 |

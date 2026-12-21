@@ -490,5 +490,263 @@
   "category": "ambience",
   "source": "fireplace-sound-loop",
   "original": "fire.wav"
+ },
+ {
+  "file": "fire/catch_fire.ogg",
+  "category": "fire",
+  "source": "catching-fire",
+  "original": "flame_0.ogg"
+ },
+ {
+  "file": "fire/flare_ignite.ogg",
+  "category": "fire",
+  "source": "flare-ignition",
+  "original": "ignition.flac"
+ },
+ {
+  "file": "fire/fire_crackle.ogg",
+  "category": "fire",
+  "source": "fire-crackling",
+  "original": "fire-1_0.ogg"
+ },
+ {
+  "file": "wood/nail_hit_1.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_hammer_01.ogg"
+ },
+ {
+  "file": "wood/nail_hit_2.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_hammer_02.ogg"
+ },
+ {
+  "file": "wood/hammer_ring_1.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/hammer_01.ogg"
+ },
+ {
+  "file": "wood/wood_hit_1.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_hit_03.ogg"
+ },
+ {
+  "file": "wood/wood_hit_2.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_hit_07.ogg"
+ },
+ {
+  "file": "wood/wood_hit_3.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_hit_09.ogg"
+ },
+ {
+  "file": "wood/wood_fall_1.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_falling_01.ogg"
+ },
+ {
+  "file": "wood/wood_fall_2.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_falling_04.ogg"
+ },
+ {
+  "file": "wood/wood_fall_3.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_falling_05.ogg"
+ },
+ {
+  "file": "wood/wood_crack_1.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_cracking_02.ogg"
+ },
+ {
+  "file": "wood/wood_crack_2.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_cracking_03.ogg"
+ },
+ {
+  "file": "wood/wood_crack_3.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_cracking_04.ogg"
+ },
+ {
+  "file": "wood/wood_break_1.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_breaking_01.ogg"
+ },
+ {
+  "file": "wood/wood_break_2.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_breaking_02.ogg"
+ },
+ {
+  "file": "wood/door_creak_1.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_squeak_01.ogg"
+ },
+ {
+  "file": "wood/door_creak_2.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_squeak_02.ogg"
+ },
+ {
+  "file": "wood/door_slam_1.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_slam_02.ogg"
+ },
+ {
+  "file": "wood/metal_clank_1.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/metal_hit_04.ogg"
+ },
+ {
+  "file": "wood/grab_1.ogg",
+  "category": "wood",
+  "source": "100-cc0-metal-and-wood-sfx",
+  "original": "100-CC0-wood-metal-SFX.zip/wood_misc_05.ogg"
+ },
+ {
+  "file": "crawler/cackle_1.ogg",
+  "category": "crawler",
+  "source": "ghostly-cackle-laugh-1",
+  "original": "ghostly_cackle_laugh_1.ogg"
+ },
+ {
+  "file": "crawler/cackle_2.ogg",
+  "category": "crawler",
+  "source": "evil-cackle-laugh-2",
+  "original": "evil_cackle_laugh_2.ogg"
+ },
+ {
+  "file": "crawler/rattle.ogg",
+  "category": "crawler",
+  "source": "bones-2",
+  "original": "bones-2.ogg"
+ },
+ {
+  "file": "crawler/knock_1.ogg",
+  "category": "crawler",
+  "source": "bones-rattle",
+  "original": "bones_rattle.zip/0.ogg"
+ },
+ {
+  "file": "crawler/knock_2.ogg",
+  "category": "crawler",
+  "source": "bones-rattle",
+  "original": "bones_rattle.zip/2.ogg"
+ },
+ {
+  "file": "crawler/knock_3.ogg",
+  "category": "crawler",
+  "source": "bones-rattle",
+  "original": "bones_rattle.zip/4.ogg"
+ },
+ {
+  "file": "crawler/knock_4.ogg",
+  "category": "crawler",
+  "source": "bones-rattle",
+  "original": "bones_rattle.zip/6.ogg"
+ },
+ {
+  "file": "crawler/knock_5.ogg",
+  "category": "crawler",
+  "source": "bones-rattle",
+  "original": "bones_rattle.zip/8.ogg"
+ },
+ {
+  "file": "crawler/scrape_1.ogg",
+  "category": "crawler",
+  "source": "scrapes",
+  "original": "scrapes.zip/scrape-1.wav"
+ },
+ {
+  "file": "crawler/scrape_2.ogg",
+  "category": "crawler",
+  "source": "scrapes",
+  "original": "scrapes.zip/scrape-3.wav"
+ },
+ {
+  "file": "crawler/scrape_3.ogg",
+  "category": "crawler",
+  "source": "scrapes",
+  "original": "scrapes.zip/scrape-5.wav"
+ },
+ {
+  "file": "crawler/scrape_4.ogg",
+  "category": "crawler",
+  "source": "scrapes",
+  "original": "scrapes.zip/scrape-7.wav"
+ },
+ {
+  "file": "doors/bolt_lock.ogg",
+  "category": "doors",
+  "source": "door-lock-sounds",
+  "original": "DoorLockSounds.zip/DoorLockSounds/DoorLock.ogg"
+ },
+ {
+  "file": "doors/bolt_unlock.ogg",
+  "category": "doors",
+  "source": "door-lock-sounds",
+  "original": "DoorLockSounds.zip/DoorLockSounds/UnlockDoor.ogg"
+ },
+ {
+  "file": "doors/locked_jiggle.ogg",
+  "category": "doors",
+  "source": "door-lock-sounds",
+  "original": "DoorLockSounds.zip/DoorLockSounds/LockedDoorHandleJiggle.ogg"
+ },
+ {
+  "file": "doors/door_open_1.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorOpen05.ogg"
+ },
+ {
+  "file": "doors/door_open_2.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorOpen07.ogg"
+ },
+ {
+  "file": "doors/door_open_3.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorOpen03.ogg"
+ },
+ {
+  "file": "doors/door_shut_1.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorClose07.ogg"
+ },
+ {
+  "file": "doors/door_shut_2.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorClose08.ogg"
+ },
+ {
+  "file": "doors/door_shut_3.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorClose09.ogg"
  }
 ]

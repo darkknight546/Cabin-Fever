@@ -13,6 +13,7 @@ import { P2PTransport } from './transport-p2p.js';
 import { Voice } from './voice.js';
 import { RemotePlayers } from './remote-players.js';
 import { GameSync, cleanLength } from './sync.js';
+import { cleanNight } from '../game/round.js';
 import { addRoomBoard } from './room-board.js';
 import { randomRoomCode, cleanRoomCode } from './codec.js';
 
@@ -41,7 +42,6 @@ export class Multiplayer {
     this.name = this._get('cf-name') || this._set('cf-name', `${NAMES[Math.floor(Math.random() * NAMES.length)]} ${10 + Math.floor(Math.random() * 90)}`);
     this.board = null;
     this.known = new Map(); // players we've announced: id -> name
-    this.yWas = false;
     this.hudTimer = 0;
 
     const relay = params.get('relay'); // own relay instead of the public ones (testing)
@@ -54,14 +54,16 @@ export class Multiplayer {
     this.remotes = new RemotePlayers(ctx, { voice: this.voice });
 
     // Starting a night or going back to camp goes through the host.
-    const start = ctx.startMatch, lobby = ctx.goLobby, skip = ctx.skipPhase;
+    const start = ctx.startMatch, lobby = ctx.goLobby, skip = ctx.skipPhase, carry = ctx.carryOn;
     this.sync = new GameSync(ctx, this.session, {
       voice: this.voice,
       remotes: this.remotes,
-      load: (kind, o) => (kind === 'cabin' ? start(cleanLength(o?.ls)) : lobby()),
+      load: (kind, o) => (kind === 'cabin' ? start(cleanLength(o?.ls), cleanNight(o?.n)) : lobby()),
     });
-    ctx.startMatch = (ls) => this.sync.requestLevel('cabin', { ls });
+    ctx.startMatch = (ls, n) => this.sync.requestLevel('cabin', { ls, n });
     ctx.goLobby = () => this.sync.requestLevel('lobby');
+    // Carrying on: from the night the host reached.
+    if (carry) ctx.carryOn = () => { if (this.session.isClient) this.sync.request({ carry: 1 }); else carry(); };
     if (skip) {
       ctx.skipPhase = () => {
         if (this.session.isClient) { this.sync.request({ sk: 1 }); return; }
@@ -220,14 +222,7 @@ export class Multiplayer {
 
   _frame(dt) {
     if (this.board && this.board.level === this.ctx.level) this.board.update(dt);
-    // Y on the left controller mutes and unmutes your mic.
-    const y = !!this.ctx.player.left.source?.gamepad?.buttons?.[5]?.pressed;
-    if (y && !this.yWas && this.voice.state === 'on') {
-      this.voice.setMuted(!this.voice.muted);
-      this.sync._banner('', this.voice.muted ? 'Mic muted' : 'Mic on');
-      this._refresh();
-    }
-    this.yWas = y;
+    // (Y on the left controller opens the in-game menu, which has the mic button: src/vrmenu.js.)
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) { this.hudTimer = 0.5; this._refreshHud(); }
   }

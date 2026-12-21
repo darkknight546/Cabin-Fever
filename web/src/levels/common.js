@@ -6,14 +6,59 @@ import { BoxCollider } from '../collision.js';
 
 const loader = new THREE.TextureLoader();
 const texCache = new Map();
-export function tex(name, repeatX = 1, repeatY = repeatX) {
-  const key = `${name}:${repeatX}:${repeatY}`;
+/**
+ * A PS1 texture from assets/textures/<name>.png, repeated repeatX x repeatY. If the file is
+ * missing (e.g. a texture the art thread hasn't delivered yet), `fallback` (another texture
+ * name) is shown instead, so scenes can name their final textures before they exist.
+ */
+export function tex(name, repeatX = 1, repeatY = repeatX, fallback = null, opts = {}) {
+  const key = `${name}:${repeatX}:${repeatY}:${opts.anisotropy || 0}`;
   if (!texCache.has(key)) {
-    const t = PS1.texture(loader.load(`assets/textures/${name}.png`));
+    const t = PS1.texture(loader.load(`assets/textures/${name}.png`, undefined, undefined, () => {
+      if (!fallback) return;
+      if (fallback.startsWith('#')) { t.image = solid(fallback); t.needsUpdate = true; return; }
+      loader.load(`assets/textures/${fallback}.png`, (f) => { t.image = f.image; t.needsUpdate = true; });
+    }), opts);
     t.repeat.set(repeatX, repeatY);
     texCache.set(key, t);
   }
   return texCache.get(key);
+}
+
+function solid(color) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 4;
+  const g = c.getContext('2d');
+  g.fillStyle = color; g.fillRect(0, 0, 4, 4);
+  return c;
+}
+
+/**
+ * A lit panel painted on a canvas (signs, notes, posters): draw(g, width, height) paints it.
+ * Unlike textPanel it's lit by the scene, so a sign by the fire glows warm and fades into the dark.
+ */
+export function paintedPanel(width, height, draw, { px = 512, side = THREE.FrontSide } = {}) {
+  const c = document.createElement('canvas');
+  c.width = px; c.height = Math.round(px * height / width);
+  draw(c.getContext('2d'), c.width, c.height);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  // Subdivided so the PS1 texture warp can't bend the writing much.
+  const geo = new THREE.PlaneGeometry(width, height, Math.max(1, Math.ceil(width / 0.2)), Math.max(1, Math.ceil(height / 0.2)));
+  return new THREE.Mesh(geo, PS1.material({ map: t, side }));
+}
+
+/** Wrap text to a width on a canvas; returns the lines. */
+export function wrapText(g, text, maxWidth) {
+  const words = text.split(' '), lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? line + ' ' + w : w;
+    if (g.measureText(test).width > maxWidth && line) { lines.push(line); line = w; } else line = test;
+  }
+  if (line) lines.push(line);
+  return lines;
 }
 
 export function gridTexture(lineColor = '#b9b9c0', bg = '#ffffff') {

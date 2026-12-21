@@ -6,7 +6,11 @@ import { Player } from './player.js';
 import { Sfx } from './sfx.js';
 import { LobbyLevel } from './levels/lobby.js';
 import { CabinLevel } from './levels/cabin.js';
+import { VRMenu } from './vrmenu.js';
+import { BuildMenu } from './buildmenu.js';
 import { Multiplayer } from './net/multiplayer.js';
+import { PlayerAvatar } from './avatar.js';
+import { loadProgress } from './game/progress.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -32,12 +36,24 @@ torch.target.position.set(0, -0.35, -1);
 ctx.player.camera.add(torch, torch.target);
 ctx.torch = torch;
 
+// ---------- loading ----------
+
+// Textures and models still on their way (everything loads through three's default manager).
+let pendingLoads = 0;
+THREE.DefaultLoadingManager.onStart = (url, loaded, total) => { pendingLoads = total - loaded; };
+THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => { pendingLoads = total - loaded; };
+THREE.DefaultLoadingManager.onLoad = () => { pendingLoads = 0; };
+
 // ---------- levels ----------
 
 let switching = false;
+let levelStarted = performance.now();
+let wasLoading = false;
 function switchLevel(make) {
   if (switching) return;
   switching = true;
+  menu.close();
+  build.close();
   ctx.player.fadeTo(1, 0.4);
   setTimeout(() => {
     ctx.level?.dispose(scene);
@@ -46,19 +62,53 @@ function switchLevel(make) {
     scene.fog = new THREE.Fog(PS1.settings.fogColor, PS1.settings.fogNear, PS1.settings.fogFar);
     ctx.level = make();
     ctx.player.teleport(ctx.level.spawn);
-    ctx.player.fadeTo(0, 0.8);
-    switching = false;
+    levelStarted = performance.now();
+    switching = false; // the frame loop fades back in once the level's textures and models are in
   }, 450);
 }
 
-ctx.startMatch = (lengthScale) => switchLevel(() => new CabinLevel(ctx, { lengthScale }));
+/** Fade to black with a message in front of your eyes until the level is ready (at most 15 s). */
+function updateLoading(now) {
+  const loading = switching || (pendingLoads > 0 && now - levelStarted < 15000);
+  if (loading && !wasLoading) ctx.player.fadeTo(1, 0.3);
+  if (!loading && wasLoading) ctx.player.fadeTo(0, 0.8);
+  wasLoading = loading;
+  const text = !loading || !renderer.xr.isPresenting ? null
+    : switching && !ctx.level?.isLobby ? 'Back to the campfire...'
+    : ctx.level?.isLobby ? 'Lighting the campfire...' : 'Walking to the cabin...';
+  ctx.player.setLoading(text);
+}
+
+const menu = new VRMenu(ctx);
+ctx.menu = menu;
+const build = new BuildMenu(ctx);
+ctx.buildMenu = build;
+ctx.onMenuButton = () => { if (switching) return; build.close(); menu.toggle(); };
+/** B on the right controller (B on the keyboard): the build menu. On a screen it hands you the hammer. */
+ctx.onBuildButton = () => {
+  if (switching || menu.isOpen) return;
+  if (renderer.xr.isPresenting) build.toggle();
+  else ctx.level?.equip?.('hammer', 'desktop');
+};
+/** Start a run of nights at the cabin (night: carry on from a later night). */
+ctx.startMatch = (lengthScale, night = 1) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night }));
 ctx.goLobby = () => switchLevel(() => new LobbyLevel(ctx));
+/** Pick up the run from the night you reached last time (saved on this device). */
+ctx.carryOn = () => { const p = loadProgress(); ctx.startMatch(p.lengthScale, p.night); };
+/** From the menu: in a match, end it; at the campfire, put you back by the fire (never stuck). */
+ctx.backToCampfire = () => {
+  if (ctx.level?.isLobby) { ctx.player.fadeTo(1, 0.2); ctx.player.teleport(ctx.level.spawn); setTimeout(() => ctx.player.fadeTo(0, 0.6), 250); }
+  else ctx.goLobby();
+};
 ctx.onBanner = (title, sub) => {
   $('banner').textContent = [title, sub].filter(Boolean).join(' · ');
   $('banner').classList.add('show');
   clearTimeout(ctx._bt);
   ctx._bt = setTimeout(() => $('banner').classList.remove('show'), 4000);
 };
+
+// Figures of players fold their robes onto whatever floor is under them.
+PlayerAvatar.groundAt = (x, z) => ctx.level?.groundAt?.(x, z) ?? 0;
 
 ctx.level = new LobbyLevel(ctx);
 ctx.player.teleport(ctx.level.spawn);
@@ -72,24 +122,56 @@ ctx.skipPhase = () => {
 };
 
 // Playing together: room codes, voice chat, keeping everyone's game in step (src/net/).
-try { new Multiplayer(ctx); } catch (err) { console.warn('Multiplayer is off:', err); }
+try { new Multiplayer(ctx); } catch (err) { console.warn('Multiplayer is off:', err); } // sets ctx.multiplayer, ctx.net, ctx.voice
 
 // ---------- menu ----------
 
-async function enterVR() {
-  await ctx.sfx.unlock();
+/**
+ * Start VR. The session is requested first, straight from the click (or the store app's launch),
+ * because the browser only allows it while that click is fresh; sound is switched on after,
+ * without waiting for it. Resolves true once you're in VR.
+ */
+function enterVR() {
+  if (!navigator.xr) return Promise.resolve(false);
+  if (renderer.xr.isPresenting) return Promise.resolve(true);
+  let request;
   try {
-    const session = await navigator.xr.requestSession('immersive-vr', {
-      optionalFeatures: ['local-floor', 'bounded-floor'],
-    });
-    await renderer.xr.setSession(session);
-    document.body.classList.add('playing', 'in-vr');
-    session.addEventListener('end', () => document.body.classList.remove('playing', 'in-vr'));
+    request = navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
   } catch (err) {
+    request = Promise.reject(err);
+  }
+  ctx.sfx.unlock();
+  return request.then(async (session) => {
+    await renderer.xr.setSession(session);
+    onSessionStarted(session);
+    return true;
+  }).catch((err) => {
     $('vr-note').textContent = `The headset didn't start VR here (${err.message || err.name}). ` +
       'Try opening this page in its own browser tab, outside the Claude app.';
-  }
+    return false;
+  });
 }
+
+function onSessionStarted(session) {
+  document.body.classList.add('playing', 'in-vr');
+  ctx.sfx.resume();
+  // The headset's own menu (or a system dialog) over the game: pause, hide your hands, mute.
+  session.addEventListener('visibilitychange', () => {
+    if (session.visibilityState === 'visible') ctx.sfx.resume(); else ctx.sfx.suspend();
+  });
+  // Recentring (hold the Meta button): keep your body where it is in the world.
+  renderer.xr.getReferenceSpace()?.addEventListener?.('reset', () => ctx.player.recenter());
+  session.addEventListener('end', () => {
+    document.body.classList.remove('playing', 'in-vr');
+    menu.close();
+    build.close();
+    ctx.player.setHidden(false);
+    ctx.sfx.resume();
+  });
+}
+
+// For the store app (store/site/pwa.js) and anything else that wants to start VR itself.
+window.cabinFever = { enterVR, version: 1 };
 
 function playDesktop() {
   ctx.sfx.unlock();
@@ -122,10 +204,20 @@ renderer.setAnimationLoop((t, frame) => {
   const now = performance.now();
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
+  // Out of view (the headset's menu is up): you stop moving and your hands are hidden, but keep
+  // drawing. With the in-game menu open, only your hands move (to press its buttons). Playing
+  // alone, the night waits for you; with others in the room it goes on (it's their night too).
+  const session = renderer.xr.isPresenting ? renderer.xr.getSession() : null;
+  const outOfView = !!session && session.visibilityState !== 'visible';
+  const together = (ctx.multiplayer?.session?.peerCount || 0) > 0;
+  ctx.player.setHidden(outOfView);
   ctx.net?.beforeUpdate(dt);
-  ctx.player.update(dt, frame);
-  if (!switching) ctx.level.update(dt);
+  if (!outOfView) ctx.player.update(dt, frame);
+  if (!switching && (together || (!outOfView && !menu.isOpen))) ctx.level.update(dt);
   ctx.net?.afterUpdate(dt);
+  menu.update(dt);
+  build.update(dt);
+  updateLoading(now);
   PS1.update(renderer, ctx.player.camera);
   ctx.sfx.updateListener(ctx.player.headPos, ctx.player.headDir, up.set(0, 1, 0).applyQuaternion(ctx.player.camera.getWorldQuaternion(upQ)));
   renderer.render(scene, ctx.player.camera);

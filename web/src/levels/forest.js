@@ -18,11 +18,18 @@ const COLLIDE = 30;     // trunks closer than this can be climbed and hidden beh
 
 // ---------- stand-ins, the same size and orientation as the props ----------
 
+function tint(geo, hex) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const c = new THREE.Color(hex), col = new Float32Array(g.attributes.position.count * 3);
+  for (let i = 0; i < col.length; i += 3) c.toArray(col, i);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
 function pine(tiers, height) {
-  const parts = [new THREE.CylinderGeometry(0.11, 0.2, height, 6, 2).translate(0, height / 2, 0)];
+  const parts = [tint(new THREE.CylinderGeometry(0.11, 0.2, height, 6, 2).translate(0, height / 2, 0), 0x4a3a2c)];
   for (let i = 0; i < tiers; i++) {
     const t = i / tiers;
-    parts.push(new THREE.ConeGeometry(2.2 * (1 - t * 0.8), 2.1 - t * 0.6, 7).translate(0, height * 0.32 + i * (height * 0.62 / tiers), 0));
+    parts.push(tint(new THREE.ConeGeometry(2.2 * (1 - t * 0.8), 2.1 - t * 0.6, 7).translate(0, height * 0.32 + i * (height * 0.62 / tiers), 0), 0x2a4430));
   }
   return mergeGeometries(parts);
 }
@@ -44,7 +51,7 @@ const STANDINS = {
   mushrooms: () => new THREE.ConeGeometry(0.12, 0.2, 6).translate(0, 0.1, 0),
 };
 const STANDIN_COLOR = {
-  pine_tall: 0x2a4430, pine_medium: 0x2a4430, pine_scraggly: 0x2a4430, dead_tree_a: 0x4a4038, dead_tree_b: 0x4a4038,
+  pine_tall: 0xffffff, pine_medium: 0xffffff, pine_scraggly: 0xffffff, dead_tree_a: 0x4a4038, dead_tree_b: 0x4a4038,
   dead_birch: 0xcfcbbf, bush_a: 0x2b3d24, bush_b: 0x2b3d24, fern_a: 0x2f4a26, fern_b: 0x2f4a26, grass_tuft: 0x4a5a2a,
   rock_small: 0x6c6a66, rock_medium: 0x6c6a66, boulder: 0x5a6650, log_fallen: 0x4a4038, stump: 0x4a4038, mushrooms: 0xd9cfb8,
 };
@@ -53,7 +60,8 @@ const STANDIN_COLOR = {
 
 /**
  * Fill the woods around a level. opts: clearing (radius kept open), seed, exclude(x, z, pad)
- * for spots to keep clear (default: the cabin), extra(place, climbable) to add props of your own.
+ * for spots to keep clear (default: the cabin), reserve ([[x, z, radius], ...] already taken by
+ * the level's own props), extra(place, climbable) to add props of your own.
  */
 export function buildForest(level, opts = {}) {
   const CLEARING = opts.clearing ?? CLEARING_DEFAULT;
@@ -62,10 +70,11 @@ export function buildForest(level, opts = {}) {
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const group = level.group;
   const trees = []; // {x, z, r} for the creatures to hide behind
-  const taken = [];
+  const taken = [...(opts.reserve || [])];
   const free = (x, z, r) => taken.every(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) > r + tr);
   const inCabin = (x, z, pad = 0.6) => Math.abs(x) < 3 + pad && Math.abs(z) < 2.5 + pad;
   const exclude = opts.exclude ?? inCabin;
+  const reservedFree = (x, z, r) => (opts.reserve || []).every(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) > r + tr);
   const spot = (min, max) => {
     const a = rnd() * Math.PI * 2, d = min + Math.sqrt(rnd()) * (max - min);
     return [Math.cos(a) * d, Math.sin(a) * d, d];
@@ -139,24 +148,25 @@ export function buildForest(level, opts = {}) {
     const [cx, cz] = spot(6.5, FAR);
     for (let k = 0, n = 1 + Math.floor(rnd() * 3); k < n; k++) {
       const x = cx + (rnd() - 0.5) * 2.5, z = cz + (rnd() - 0.5) * 2.5;
-      if (!exclude(x, z, 2)) place(pick(['bush_a', 'bush_b']), x, 0, z, rnd() * 6.28, 0.6 + rnd() * 0.6);
+      if (!exclude(x, z, 2) && reservedFree(x, z, 0.6)) place(pick(['bush_a', 'bush_b']), x, 0, z, rnd() * 6.28, 0.6 + rnd() * 0.6);
     }
   }
   for (let i = 0; i < 520; i++) {
     const [x, z, d] = spot(i < 90 ? 3.8 : 6.5, FAR);
-    if (exclude(x, z, 0.8)) continue;
+    if (exclude(x, z, 0.8) || !reservedFree(x, z, 0.2)) continue;
     const kind = d < 8 ? 'grass_tuft' : pick(['fern_a', 'fern_b', 'grass_tuft', 'grass_tuft']);
     place(kind, x, 0, z, rnd() * 6.28, 0.7 + rnd() * 0.7);
   }
   for (let i = 0; i < 70; i++) {
     const [x, z] = spot(6, FAR * 0.7);
+    if (exclude(x, z, 0.5) || !reservedFree(x, z, 0.2)) continue;
     place('mushrooms', x, 0, z, rnd() * 6.28, 0.8 + rnd() * 0.8);
   }
 
   // Leaf litter patches and a wall of dark trunks past the edge (simple shapes, no props).
-  const litterMat = PS1.material({ map: tex('ForestFloor', 1, 1), color: 0xa88a62 });
+  const litterMat = PS1.material({ map: tex('ForestFloor', 1, 1), color: 0xd2bd96 }); // only a shade off the ground
   const litter = [];
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < 55; i++) {
     const [x, z] = spot(4.5, FAR);
     if (exclude(x, z, 1)) continue;
     const sc = 0.6 + rnd() * 1.6;
@@ -174,19 +184,31 @@ export function buildForest(level, opts = {}) {
 
   opts.extra?.(place, climbable, level);
 
-  // Draw each prop kind: stand-in now, the real prop as soon as it loads.
+  // Draw each prop kind: stand-in now, the real prop as soon as it loads. Every prop shares one
+  // photo atlas (bark strips, branch and leaf cards with cut-out alpha), so one material.
   const loader = new GLTFLoader();
+  const mat = propMaterial();
   for (const [name, l] of Object.entries(lists)) {
-    const standin = addInstanced(group, STANDINS[name](), PS1.material({ color: STANDIN_COLOR[name] }), l.matrices, l.colors);
+    const sg = STANDINS[name]();
+    const standin = addInstanced(group, sg, PS1.material({ color: STANDIN_COLOR[name], vertexColors: !!sg.attributes.color }), l.matrices, l.colors);
     loadProp(loader, name, (geo) => {
       if (!standin.parent) return; // level already gone
-      const mat = PS1.material({ vertexColors: true, side: THREE.DoubleSide });
       addInstanced(group, geo, mat, l.matrices, l.colors);
       group.remove(standin);
       standin.geometry.dispose();
     });
   }
   return trees;
+}
+
+let atlasMat = null;
+function propMaterial() {
+  if (!atlasMat) {
+    const atlas = PS1.texture(new THREE.TextureLoader().load('assets/textures/ForestAtlas.png'));
+    atlas.flipY = false; // glTF UVs
+    atlasMat = PS1.material({ map: atlas, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5 });
+  }
+  return atlasMat;
 }
 
 function addInstanced(group, geo, mat, matrices, colors) {

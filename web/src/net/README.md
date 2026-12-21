@@ -17,8 +17,8 @@ the microphone and connections to other players.
   (`session.js`, `sync.js`).
 - **Each player** sends their head, hands, held items, held doors and voice level 20 times a
   second (`codec.js`). They ask the host to change the world: grab, release, nail, breaker,
-  start a night, skip a phase. Your own hands act at once on your own headset, and the host
-  confirms.
+  swing a door, work a bolt, start a night, skip a phase. Your own hands act at once on your own
+  headset, and the host confirms (a bolted or boarded door on the host's game won't swing open).
 - **The host** sends a world snapshot 10 times a second: items, the clock, power, boards, nails,
   doors, creatures and the fake teammate (`sync.js`, `cabin-sync.js`). It also sends its sounds,
   banners, fades and haptic hits. Footsteps and murmurs are worked out on each headset, from
@@ -27,16 +27,20 @@ the microphone and connections to other players.
   audio, is muffled through walls and fades out past 15 to 27 m (`voice.js`, `occlusion.js`).
   Each headset keeps up to 6 short clips per speaker, in memory only. At midnight and deep night
   the creature replays them from outside, and the fake teammate calls out in a real player's
-  voice. Players can mute each other on the room board, and Y mutes your own mic.
+  voice. Players can mute each other on the room board; your own mic is on the board and in the Y menu.
 
 ## Hooks into the game
 
 - `main.js` calls `ctx.net.beforeUpdate()` and `ctx.net.afterUpdate()` around the player and
-  level updates. `ctx.startMatch`, `ctx.goLobby` and `ctx.skipPhase` are routed through the host.
+  level updates. `ctx.startMatch`, `ctx.goLobby`, `ctx.carryOn` and `ctx.skipPhase` are routed through the host
+  (carrying on starts from the host's saved night; level options carry the night number `n`).
 - `ctx.net.allHeads()` returns every player's head in the level, as `[{id, pos, dir, me}]`. The
   director and creatures use it: anyone looking freezes a creature, each creature reacts to the
   nearest player, and the Stilt hunts whoever strayed farthest.
 - `ctx.net.doorHeld(id)`: another player's hand is holding that door.
+- The cabin calls `level.onDoorMoved(entrance)` when your own hand or head swings a door, and
+  `level.onLockToggled(entrance, on)` when you work a bolt; on a guest's headset these are sent
+  to the host (`dm`, `lk`).
 - On clients, `level.mirror` (a `CabinMirror`) replaces the cabin's own update.
 - A level can set `roomBoardSpot` (a `Vector3`) to place the room board. Otherwise it stands
   beside the spawn point, facing it.
