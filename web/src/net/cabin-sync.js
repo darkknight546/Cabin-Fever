@@ -10,7 +10,7 @@ import { cleanNight } from '../game/round.js';
 
 const SLOT_STATES = ['empty', 'loose', 'nailed'];
 const CLOCK_STATES = ['running', 'won', 'lost'];
-const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'Scream', 'ClimbIn', 'Lunge', 'Flinch'];
+const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'Scream', 'ClimbIn', 'Lunge', 'Flinch', 'Stare'];
 const CREATURE_STATES = ['away', 'sighting', 'sneak', 'approach', 'peek', 'attack', 'lurk', 'leave', 'inside',
   // the crawler's
   'emerge', 'chase', 'toWindow', 'claw', 'climbIn', 'hunt', 'toExit', 'flinch', 'retreat', 'lunge'];

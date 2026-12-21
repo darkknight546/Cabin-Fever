@@ -263,6 +263,7 @@ try {
   }, cedarId);
   await waitFor(cedar, () => window.__ctx.level.director.clock.night === 3, null, 'Cedar is on night 3 with everyone else');
   await waitFor(cedar, () => window.__ctx.level.director.crawler.root.visible, null, 'Cedar sees the crawler come out of the trees');
+  await waitFor(cedar, () => { const c = window.__ctx.level.director.crawler; return !!c.headBone && ['Stare', 'Walk', 'Lunge'].includes(c._wanted); }, null, "It's the real crawler model on Cedar's game, staring or coming");
   await cedar.waitForTimeout(400);
   const crawlerAt = async (page) => get(page, () => window.__ctx.level.director.crawler.root.position.toArray());
   const [cb, cc] = [await crawlerAt(birch), await crawlerAt(cedar)];

@@ -6,9 +6,11 @@
 //
 // The director says when it comes out (hunt / raid); this file decides how it moves.
 // The model (assets/models/crawler.json, from the art thread) faces -Z with its origin on the
-// ground under its chest. Clips: Idle, Walk (the crawl, 1.2 m per cycle), Peek, Strike (claws,
-// the hit lands at 0.45 s), ClimbIn (3.2 s, root motion baked in: from entrance.outside to
-// entrance.inside), Lunge, and Flinch if it has one. Until it loads, a stand-in built here
+// ground under its chest. Clips: Idle, Walk (the crawl, 1.2 m per cycle), Peek (at a window: hands
+// on the sill and face in the lower pane by 1.0 s), Stare (craning round a tree trunk, no travel:
+// in the woods and when it has just dropped in), Strike (claws, the hit lands at 0.45 s), ClimbIn
+// (3.2 s, root motion baked in: from entrance.outside to entrance.inside), Lunge and Flinch.
+// Strike and ClimbIn start from Peek's 1.0 s pose. Until the model loads, a stand-in built here
 // crawls with procedural legs.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -25,6 +27,16 @@ const STRIDE = 1.2;        // metres per Walk cycle at timeScale 1 (the model's)
 const INSIDE_SPEED = 1.8;  // m/s inside the cabin (at night 3), where there's room to swing at it
 const LANDED_PAUSE = 0.9;  // seconds it crouches, looking for you, after it drops in
 const HIT_RADIUS = 0.42;
+const PEEK = 1.0;          // seconds it looks in over the sill (Strike and ClimbIn start from this pose)
+// Where its face is, in the model's head bone (the bone sits where the skull meets the neck).
+const FACE_IN_HEAD = new THREE.Vector3(0, 0.14, 0.13);
+// Body points the hammer can hit (model bones), and how close counts.
+const HIT_BONES = [['head', HIT_RADIUS], ['neck1', HIT_RADIUS], ['spine2', HIT_RADIUS], ['pelvis', HIT_RADIUS], ['HandL', 0.3], ['HandR', 0.3]];
+// One-shot clips; the looks hold their ground and swing back and forth.
+const ONCE = new Set(['Strike', 'ClimbIn', 'Lunge', 'Flinch']);
+const PING_PONG = new Set(['Peek', 'Stare']);
+// When a clip is missing: what to play instead.
+const STAND_IN_FOR = { Flinch: 'Idle', Stare: 'Peek' };
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -200,6 +212,10 @@ export class Crawler {
       this.model = m;
       this.mixer = new THREE.AnimationMixer(m);
       for (const clip of gltf.animations) this.actions[clip.name] = this.mixer.clipAction(clip);
+      // Bones for where its face is and what the hammer can hit (glTF names lose their dots).
+      const bone = (n) => m.getObjectByName(n) || m.getObjectByName(n.replace(/([LR])$/, '.$1'));
+      this.headBone = bone('head');
+      this.hitBones = HIT_BONES.map(([n, r]) => [bone(n), r]).filter(([b]) => b);
       this.current = null;
       const climb = this.actions.ClimbIn?.getClip().duration;
       if (climb > 0.5) this.climbTime = climb;
@@ -216,11 +232,17 @@ export class Crawler {
     if (name !== 'ClimbIn') this.climbT = -1;
     else if (fresh) this.climbT = 0;
     if (fresh && name === 'Strike') this.strikeT = 0;
-    const next = this.actions[name] || (name === 'Flinch' ? this.actions.Idle : null);
+    const next = this.actions[name] || this.actions[STAND_IN_FOR[name]];
     if (!next || (next === this.current && name !== 'Strike')) return;
+    if (next === this.current) {
+      // Clawing again: start the strike over (it ends in the pose it starts from). A crossfade
+      // from itself would blend from the bind pose.
+      next.stop();
+      next.play();
+      return;
+    }
     next.reset();
-    const once = name === 'Strike' || name === 'ClimbIn' || name === 'Lunge' || name === 'Flinch';
-    next.setLoop(once ? THREE.LoopOnce : name === 'Peek' ? THREE.LoopPingPong : THREE.LoopRepeat);
+    next.setLoop(ONCE.has(name) ? THREE.LoopOnce : PING_PONG.has(name) ? THREE.LoopPingPong : THREE.LoopRepeat);
     next.clampWhenFinished = true;
     // The climb has its travel baked in: cut to it and out of it, or it slides back.
     if (this.current && name !== 'ClimbIn' && this.current !== this.actions.ClimbIn) next.crossFadeFrom(this.current, 0.2, false);
@@ -246,7 +268,7 @@ export class Crawler {
 
   _animateStandin(dt, walking) {
     const P = this.parts;
-    const rear = this._wanted === 'Peek' || this._wanted === 'Strike' ? 1 : 0;
+    const rear = this._wanted === 'Peek' || this._wanted === 'Stare' || this._wanted === 'Strike' ? 1 : 0;
     this.bodyLift += (rear - this.bodyLift) * Math.min(1, dt * 6);
     const lift = this.bodyLift;
     // Through a window: the body travels over the sill (the model's clip does this itself).
@@ -319,6 +341,11 @@ export class Crawler {
 
   /** Where its face is, in the world (it leads with it). */
   facePos(out = new THREE.Vector3()) {
+    if (this.headBone) {
+      this.headBone.updateWorldMatrix(true, false); // it may have moved since the last frame was drawn
+      return this.headBone.localToWorld(out.copy(FACE_IN_HEAD));
+    }
+    this.root.updateWorldMatrix(true, false);
     out.set(0, 0.95 + this.bodyLift * 0.6, -0.9);
     if (this.climbT >= 0 && this._wanted === 'ClimbIn') {
       const t = smooth(this.climbT);
@@ -331,7 +358,13 @@ export class Crawler {
   /** Is a point (the hammer's head) on its body? */
   hitTest(p) {
     if (!this.root.visible || this.state === 'away' || this.state === 'lunge') return false;
+    if (this.hitBones?.length) {
+      if (this.facePos(_v).distanceTo(p) < HIT_RADIUS) return true;
+      for (const [b, r] of this.hitBones) if (b.getWorldPosition(_v).distanceTo(p) < r) return true;
+      return false;
+    }
     const climb = this.climbT >= 0 && this._wanted === 'ClimbIn' ? smooth(this.climbT) : 0;
+    this.root.updateWorldMatrix(true, false);
     const pts = [[0, 0.95 + this.bodyLift * 0.6, -0.9], [0, 0.84 + this.bodyLift * 0.45, -0.32], [0, 0.74, 0.5]];
     if (this.bodyLift > 0.5) pts.push([-0.35, 1.1, -1.05], [0.35, 1.1, -1.05]); // hands at the boards
     for (const [x, y, z] of pts) {
@@ -367,7 +400,7 @@ export class Crawler {
     this.state = 'emerge';
     this.timer = 3.2;     // gives up waiting to be noticed after this
     this.seenFor = 0;
-    this.play('Peek');
+    this.play('Stare');   // craning round the trunk at you
     this.sfx.play('crawler_laugh', this.root.position.clone().setY(1), { volume: 1.1 });
   }
 
@@ -508,7 +541,7 @@ export class Crawler {
         if (this._travel(dt, e.outside, ctx.speed * 0.8, ctx)) {
           this.faceTowards(e.center);
           this.state = 'peek';
-          this.timer = 1.2;
+          this.timer = PEEK;
           this.play('Peek');
           this.sfx.play('crawler_laugh', e.outside.clone().setY(1.2), { volume: 0.9 });
         }
@@ -549,7 +582,7 @@ export class Crawler {
             // In. It stays low a moment and finds you before it comes.
             this.state = 'hunt';
             this.timer = LANDED_PAUSE;
-            this.play('Peek');
+            this.play('Stare');
             this.sfx.play('crawler_laugh', this.root.position.clone().setY(0.8), { volume: 1.2 });
           }
         }
