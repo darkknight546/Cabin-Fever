@@ -694,5 +694,59 @@
   "category": "crawler",
   "source": "scrapes",
   "original": "scrapes.zip/scrape-7.wav"
+ },
+ {
+  "file": "doors/bolt_lock.ogg",
+  "category": "doors",
+  "source": "door-lock-sounds",
+  "original": "DoorLockSounds.zip/DoorLockSounds/DoorLock.ogg"
+ },
+ {
+  "file": "doors/bolt_unlock.ogg",
+  "category": "doors",
+  "source": "door-lock-sounds",
+  "original": "DoorLockSounds.zip/DoorLockSounds/UnlockDoor.ogg"
+ },
+ {
+  "file": "doors/locked_jiggle.ogg",
+  "category": "doors",
+  "source": "door-lock-sounds",
+  "original": "DoorLockSounds.zip/DoorLockSounds/LockedDoorHandleJiggle.ogg"
+ },
+ {
+  "file": "doors/door_open_1.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorOpen05.ogg"
+ },
+ {
+  "file": "doors/door_open_2.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorOpen07.ogg"
+ },
+ {
+  "file": "doors/door_open_3.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorOpen03.ogg"
+ },
+ {
+  "file": "doors/door_shut_1.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorClose07.ogg"
+ },
+ {
+  "file": "doors/door_shut_2.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorClose08.ogg"
+ },
+ {
+  "file": "doors/door_shut_3.ogg",
+  "category": "doors",
+  "source": "door-open-door-close-set",
+  "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorClose09.ogg"
  }
 ]

@@ -4,10 +4,14 @@
 // been hammered NAILS_NEEDED times, then it is "nailed" and has NAILED_HP. The creature's hits
 // knock loose boards straight off and chip nailed ones.
 // A window with no boards left lets the creature in. A door with no boards left can be
-// pushed open, unless a player holds it shut.
+// pushed open, unless a player holds it shut or its bolt is across. A bolted door takes the
+// shoves on the bolt until it tears out of the wood (mended again at the next dusk).
+// Players open and shut doors themselves too; only the creature pushing one all the way open
+// is a breach.
 
 export const NAILS_NEEDED = 2;
 export const NAILED_HP = 3;
+export const LOCK_HP = 5;
 
 export class Entrance {
   constructor(id, kind, slotCount) {
@@ -15,9 +19,13 @@ export class Entrance {
     this.kind = kind; // 'window' | 'door'
     this.slots = Array.from({ length: slotCount }, () => ({ state: 'empty', nails: 0, hp: 0 }));
     // Doors only:
-    this.openness = 0; // 0 shut .. 1 burst open
+    this.openness = 0; // 0 shut .. 1 wide open
     this.pushing = false; // set by the creature each frame it pushes
-    this.held = false; // set by the game each frame a player hand is on it
+    this.held = false; // set by the game each frame a player hand is on it (the creature can't push past)
+    this.closing = false; // set each frame something pushes it shut (keyboard players' Space)
+    this.locked = false; // the bolt is across
+    this.lockHp = LOCK_HP;
+    this.boltBroken = false; // torn out: no bolting it until it's mended at dusk
     this.breached = false;
     this.climb = 0; // windows: strikes against an empty window (the second one gets it in)
   }
@@ -34,6 +42,23 @@ export class Entrance {
   }
 
   freeSlot() { return this.slots.findIndex(s => s.state === 'empty'); }
+
+  /** Doors: can it swing in? Not while it's bolted or boarded. */
+  get canOpen() { return this.kind === 'door' && !this.locked && this.boardCount === 0; }
+
+  /** Slide the bolt across (on = true) or back. Only a shut door with its bolt intact bolts. */
+  setLocked(on) {
+    if (this.kind !== 'door') return false;
+    if (on && (this.boltBroken || this.openness > 0.02)) return false;
+    this.locked = !!on;
+    return true;
+  }
+
+  /** A new dusk: the bolt has been hammered back into the frame. */
+  mendBolt() {
+    this.boltBroken = false;
+    this.lockHp = LOCK_HP;
+  }
 
   placeBoard(i) {
     const s = this.slots[i];
@@ -61,7 +86,8 @@ export class Entrance {
 
   /**
    * The creature strikes. Returns what happened:
-   *  {type:'boardHit', slot} | {type:'boardOff', slot} | {type:'reach'} | {type:'breach'} | {type:'push'}
+   *  {type:'boardHit', slot} | {type:'boardOff', slot} | {type:'reach'} | {type:'breach'} |
+   *  {type:'lockHit'} | {type:'lockBreak'} | {type:'push'}
    */
   strike(rng = Math.random) {
     const filled = this.slots.map((s, i) => i).filter(i => this.slots[i].state !== 'empty');
@@ -80,17 +106,24 @@ export class Entrance {
       this.breached = true;
       return { type: 'breach' };
     }
+    if (this.locked) {
+      if (--this.lockHp > 0) return { type: 'lockHit' };
+      this.locked = false;
+      this.boltBroken = true;
+      return { type: 'lockBreak' };
+    }
     return { type: 'push' };
   }
 
-  /** Door physics: pushed open by the creature, pushed shut by players. */
+  /**
+   * The creature's side of the door: it pushes the door in, unless it's bolted, boarded or a
+   * hand is in the way. Otherwise the door stays where it was left (players move it by hand).
+   */
   update(dt) {
     if (this.kind !== 'door') return;
-    const blocked = this.boardCount > 0;
-    if (this.pushing && !blocked && !this.held) this.openness += dt * 0.12;
-    else if (this.held) this.openness -= dt * 0.6;
-    else if (!this.pushing) this.openness -= dt * 0.05; // swings back on its own, slowly
+    if (this.pushing && this.canOpen && !this.held) this.openness += dt * 0.12;
+    if (this.closing) this.openness -= dt * 0.6;
     this.openness = Math.min(1, Math.max(0, this.openness));
-    if (this.openness >= 1) this.breached = true;
+    if (this.pushing && this.openness >= 1) this.breached = true;
   }
 }

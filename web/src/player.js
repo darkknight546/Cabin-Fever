@@ -14,6 +14,14 @@ const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const _s = new THREE.Vector3(1, 1, 1);
+const ZERO = new THREE.Vector3();
+
+// How a tool sits in your fist when the build menu hands it to you (relative to the palm, in
+// WebXR grip space): the handle runs through the fist with the head up past your thumb (-Z),
+// striking forward (-Y).
+const TOOL_IN_HAND = new THREE.Matrix4()
+  .makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0))
+  .setPosition(0, 0.01, -0.04);
 
 // Where the hand's collision sphere sits in WebXR grip space: a little in front of the fist, at the palm.
 const VELOCITY_WINDOW = 0.08; // seconds of hand movement averaged into a throw
@@ -27,7 +35,10 @@ class HandState {
     this.gripping = false;
     this.wasGripping = false;
     this.grip = 0; this.trigger = 0; this.thumb = 0; // controller inputs, for the fingers
+    this.triggerDown = false;      // the trigger went down this frame
+    this._triggerWas = false;
     this.held = null;
+    this.fixture = null;           // something fixed you have hold of (a door handle): {door, handle, offset}
     this.heldOffset = new THREE.Matrix4();
     this.velocity = new THREE.Vector3();
     this.trail = [];               // recent {t, p}, for a steady throwing velocity
@@ -36,6 +47,8 @@ class HandState {
   }
   get collider() { return this.loco?.isTouching ? this.loco.collider : null; }
   get touchedThisFrame() { return !!this.loco?.touchedThisFrame; }
+  /** Touched something after being off every surface for a moment (not a hand sliding along). */
+  get freshTouch() { return !!this.loco?.freshTouch; }
 }
 
 export class Player {
@@ -149,7 +162,7 @@ export class Player {
       const L = this.loco;
       L.velocity.set(0, 0, 0);
       L._history.length = 0;
-      for (const h of [L.left, L.right]) { h.initialised = false; h.isTouching = false; h.collider = null; }
+      for (const h of [L.left, L.right]) L.release(h, true);
     }
     this.frozen = frozen;
   }
@@ -159,7 +172,7 @@ export class Player {
   }
 
   teleport(pos) {
-    for (const h of this.hands) { this._drop(h, new THREE.Vector3()); h.trail.length = 0; }
+    for (const h of this.hands) { this._drop(h, new THREE.Vector3()); this._letGoFixture(h); h.trail.length = 0; }
     if (this.desktopHeld) { this.desktopHeld.heldBy = null; this.desktopHeld = null; }
     this.loco.teleport(pos);
     this.rig.position.copy(pos);
@@ -190,6 +203,8 @@ export class Player {
       this.keys.add(e.code);
       if (e.code === 'KeyE') this._desktopGrab();
       if (e.code === 'KeyF') this.ctx.level?.desktopUse(this);
+      if (e.code === 'KeyL') this.ctx.level?.desktopLock?.(this);
+      if (e.code === 'KeyB') this.ctx.onBuildButton?.(null);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
   }
@@ -257,6 +272,7 @@ export class Player {
       this.headQuat.set(o.x, o.y, o.z, o.w);
     }
     const local = { left: null, right: null };
+    for (const h of this.hands) h.triggerDown = false;
     for (const src of frame.session.inputSources) {
       const h = src.handedness === 'left' ? this.left : src.handedness === 'right' ? this.right : null;
       if (!h || !src.gripSpace) continue;
@@ -272,10 +288,18 @@ export class Player {
       h.grip = b?.[1]?.value ?? 0;
       h.trigger = b?.[0]?.value ?? 0;
       h.thumb = [3, 4, 5, 6].some(i => b?.[i]?.touched) ? 1 : 0;
-      // Left Y button: the in-game menu.
-      const y = h === this.left && !!b?.[5]?.pressed;
-      if (y && !this._yWas) this.ctx.onMenuButton?.();
-      if (h === this.left) this._yWas = y;
+      const trig = !!(b?.[0]?.pressed || (b?.[0]?.value ?? 0) > 0.6);
+      h.triggerDown = trig && !h._triggerWas && !this.frozen;
+      h._triggerWas = trig;
+      // Left Y button: the in-game menu. Right B button: the build menu.
+      const top = !!b?.[5]?.pressed;
+      if (h === this.left) {
+        if (top && !this._yWas) this.ctx.onMenuButton?.();
+        this._yWas = top;
+      } else {
+        if (top && !this._bWas) this.ctx.onBuildButton?.(h);
+        this._bWas = top;
+      }
     }
     // A controller that isn't tracked rests at your side.
     for (const h of this.hands) {
@@ -294,7 +318,7 @@ export class Player {
       L.velocity.set(0, 0, 0);
       L._history.length = 0;
       L._headInit = false;
-      for (const h of [L.left, L.right]) { h.initialised = false; h.isTouching = false; h.collider = null; }
+      for (const h of [L.left, L.right]) L.release(h, true);
       for (const h of this.hands) h.trail.length = 0;
     }
     if (this.frozen) {
@@ -313,7 +337,7 @@ export class Player {
       if (h.loco.isTouching && !this.frozen) h.position.copy(h.loco.position);
       else h.position.copy(this.loco.root).add(local[h.name]);
       if (this.frozen) { h.wasGripping = h.gripping; continue; }
-      if (h.loco.touchedThisFrame) this.buzz(h, 0.25, 30);
+      if (h.loco.freshTouch) this.buzz(h, 0.25, 30);
       // Grab / let go.
       if (h.gripping && !h.wasGripping) this._grab(h);
       if (!h.gripping && h.wasGripping) this._drop(h, h.velocity);
@@ -327,7 +351,7 @@ export class Player {
       const p = pose[h.name];
       p.pos = h.position;
       p.quat = h.quat;
-      p.grip = h.held ? Math.max(h.grip, 0.85) : h.grip;
+      p.grip = h.held || h.fixture ? Math.max(h.grip, 0.85) : h.grip;
       p.trigger = h.held ? Math.max(h.trigger, 0.6) : h.trigger;
       p.thumb = h.thumb || (h.held ? 1 : 0);
       p.touching = h.loco.isTouching && !this.frozen;
@@ -353,7 +377,11 @@ export class Player {
       const d = it.distanceTo(h.position);
       if (d < it.grabRadius && d < bd) { best = it; bd = d; }
     }
-    if (!best) return;
+    if (!best) {
+      // Nothing to pick up: something fixed to take hold of instead (a door handle)?
+      if (this.ctx.level.grabFixture?.(h)) { this.buzz(h, 0.35, 30); }
+      return;
+    }
     best.heldBy = h.name;
     best.resting = true;
     h.held = best;
@@ -364,7 +392,42 @@ export class Player {
     this.ctx.sfx.play('grab', h.position);
   }
 
+  _letGoFixture(h) {
+    if (!h.fixture) return;
+    if (this.ctx.level?.releaseFixture) this.ctx.level.releaseFixture(h); else h.fixture = null;
+  }
+
+  /**
+   * Put an item straight into a hand, held the way a tool is held (the build menu does this).
+   * handName 'left' or 'right' (the other hand if that one's full), or 'desktop'.
+   */
+  putInHand(handName, item) {
+    if (handName === 'desktop' || !this.ctx.renderer.xr.isPresenting) {
+      if (this.desktopHeld === item) return true;
+      if (this.desktopHeld) this._desktopGrab(); // put down what you had
+      item.heldBy = 'desktop';
+      item.resting = true;
+      this.desktopHeld = item;
+      this.ctx.sfx.play('grab');
+      return true;
+    }
+    let h = handName === 'left' ? this.left : this.right;
+    const other = h === this.left ? this.right : this.left;
+    if (h.held && !other.held) h = other;
+    this._drop(h, ZERO);
+    this._letGoFixture(h);
+    item.heldBy = h.name;
+    item.resting = true;
+    item.velocity?.set(0, 0, 0);
+    h.held = item;
+    h.heldOffset.copy(TOOL_IN_HAND);
+    this.buzz(h, 0.5, 50);
+    this.ctx.sfx.play('grab', h.position);
+    return true;
+  }
+
   _drop(h, velocity) {
+    this._letGoFixture(h);
     const it = h.held;
     if (!it) return;
     h.held = null;

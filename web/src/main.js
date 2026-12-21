@@ -7,6 +7,7 @@ import { Sfx } from './sfx.js';
 import { LobbyLevel } from './levels/lobby.js';
 import { CabinLevel } from './levels/cabin.js';
 import { VRMenu } from './vrmenu.js';
+import { BuildMenu } from './buildmenu.js';
 import { Multiplayer } from './net/multiplayer.js';
 import { PlayerAvatar } from './avatar.js';
 import { loadProgress } from './game/progress.js';
@@ -52,6 +53,7 @@ function switchLevel(make) {
   if (switching) return;
   switching = true;
   menu.close();
+  build.close();
   ctx.player.fadeTo(1, 0.4);
   setTimeout(() => {
     ctx.level?.dispose(scene);
@@ -79,7 +81,15 @@ function updateLoading(now) {
 
 const menu = new VRMenu(ctx);
 ctx.menu = menu;
-ctx.onMenuButton = () => { if (!switching) menu.toggle(); };
+const build = new BuildMenu(ctx);
+ctx.buildMenu = build;
+ctx.onMenuButton = () => { if (switching) return; build.close(); menu.toggle(); };
+/** B on the right controller (B on the keyboard): the build menu. On a screen it hands you the hammer. */
+ctx.onBuildButton = () => {
+  if (switching || menu.isOpen) return;
+  if (renderer.xr.isPresenting) build.toggle();
+  else ctx.level?.equip?.('hammer', 'desktop');
+};
 /** Start a run of nights at the cabin (night: carry on from a later night). */
 ctx.startMatch = (lengthScale, night = 1) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night }));
 ctx.goLobby = () => switchLevel(() => new LobbyLevel(ctx));
@@ -154,6 +164,7 @@ function onSessionStarted(session) {
   session.addEventListener('end', () => {
     document.body.classList.remove('playing', 'in-vr');
     menu.close();
+    build.close();
     ctx.player.setHidden(false);
     ctx.sfx.resume();
   });
@@ -205,6 +216,7 @@ renderer.setAnimationLoop((t, frame) => {
   if (!switching && (together || (!outOfView && !menu.isOpen))) ctx.level.update(dt);
   ctx.net?.afterUpdate(dt);
   menu.update(dt);
+  build.update(dt);
   updateLoading(now);
   PS1.update(renderer, ctx.player.camera);
   ctx.sfx.updateListener(ctx.player.headPos, ctx.player.headDir, up.set(0, 1, 0).applyQuaternion(ctx.player.camera.getWorldQuaternion(upQ)));

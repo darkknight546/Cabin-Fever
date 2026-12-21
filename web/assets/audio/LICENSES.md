@@ -46,3 +46,5 @@ and loudness-normalised. Nothing was synthesised or added. Files are renamed; `m
 | `crawler/rattle.ogg` | [Bones 2](https://opengameart.org/content/bones-2) | AntumDeluge | CC0 |
 | `crawler/knock_1.ogg`, `crawler/knock_2.ogg`, `crawler/knock_3.ogg`, `crawler/knock_4.ogg`, `crawler/knock_5.ogg` | [Bones rattle](https://opengameart.org/content/bones-rattle) | congusbongus | CC0 |
 | `crawler/scrape_1.ogg`, `crawler/scrape_2.ogg`, `crawler/scrape_3.ogg`, `crawler/scrape_4.ogg` | [Scrapes](https://opengameart.org/content/scrapes) | AntumDeluge | CC0 |
+| `doors/bolt_lock.ogg`, `doors/bolt_unlock.ogg`, `doors/locked_jiggle.ogg` | [Door Lock Sounds](https://opengameart.org/content/door-lock-sounds) | Cough-E | CC0 |
+| `doors/door_open_1.ogg`, `doors/door_open_2.ogg`, `doors/door_open_3.ogg`, `doors/door_shut_1.ogg`, `doors/door_shut_2.ogg`, `doors/door_shut_3.ogg` | [Door Open, Door Close Set](https://opengameart.org/content/door-open-door-close-set) | qubodup | CC0 |

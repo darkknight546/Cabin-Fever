@@ -6,7 +6,7 @@
 // their board slots, the doors, the lamps and the breaker.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
-import { Level, tex } from './common.js';
+import { Level, tex, textPanel } from './common.js';
 import { BoxCollider } from '../collision.js';
 import { Entrance } from '../game/barricade.js';
 import { Board, Hammer, BOARD_SIZE } from '../game/items.js';
@@ -21,6 +21,10 @@ import {
 const FLOOR = 0.05;     // top of the cabin floor
 const WINDOW = { w: 0.9, bottom: 0.8, top: 1.72, slots: 3 };
 const DOOR = { w: 1.0, bottom: 0, top: 2.0, slots: 2 };
+const DOOR_SWING = THREE.MathUtils.degToRad(95); // a door wide open (it swings into the cabin)
+const BOLT_TRAVEL = 0.05;  // how far the bolt slides across into its keeper
+const BOLT_REACH = 0.13;   // a hand this close to the bolt's knob works it with the trigger
+const HANDLE_REACH = 0.12; // ...and this close to a handle can take hold of it
 // Boards go on the inside face, just clear of the casing trim around the opening.
 const SLOT_DEPTH = R + 0.035 + BOARD_SIZE.d / 2 + 0.006;
 // The yard around the cabin that the woods keep clear of: x0, x1, z0, z1.
@@ -48,6 +52,7 @@ const WALLS = {
 };
 
 const _v = new THREE.Vector3();
+const _k = new THREE.Vector3();
 
 export class CabinLevel extends Level {
   constructor(ctx, { lengthScale = 1, night = 1 } = {}) {
@@ -64,6 +69,7 @@ export class CabinLevel extends Level {
       lever: PS1.material({ color: 0xaa2a1a }),
       door: PS1.material({ map: tex('cabin/DoorWood', 1, 1, 'Planks'), vertexColors: true }),
       iron: PS1.material({ vertexColors: true }),
+      bolt: PS1.material({ color: 0x3c3a38 }),
       glass: PS1.material({ color: 0xa8bcc6, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }),
     });
 
@@ -170,12 +176,18 @@ export class CabinLevel extends Level {
     this.entrances.push(e);
   }
 
-  /** A plank door, hinged on one side, swinging inward. Doors only sit in the front and back walls. */
+  /**
+   * A plank door, hinged on one side, swinging into the cabin. Doors only sit in the front and
+   * back walls. Push it open from outside (or wider from inside once it's ajar), push it shut
+   * from inside, or squeeze grip on a handle and pull. A slide bolt on the inside face, above the
+   * handle: pull the trigger with your hand at its knob to throw it across or draw it back.
+   */
   _makeDoor(b, e, o) {
     const hinge = o.hinge ?? -1, dir = -hinge, w = o.w;
     const pivot = new THREE.Group();
     pivot.position.copy(e.center).addScaledVector(e.along, hinge * w / 2).addScaledVector(e.normal, -(R - 0.035)).setY(0);
     this.group.add(pivot);
+    const inSide = -e.normal.z; // the inside face is on this side of the panel (local z)
 
     // The panel: the door texture once across each face, hinge side at u = 0.
     const y0 = FLOOR + 0.008, pw = w - 0.06, ph = o.top - 0.015 - y0, pd = 0.05;
@@ -196,18 +208,52 @@ export class CabinLevel extends Level {
       db.add('iron', box(0.022, 0.2, 0.022, 1), xform([hx, 1.0, z * (pd / 2 + 0.045)]), 0x2a2a2a);
       for (const dy of [-0.085, 0.085]) db.add('iron', box(0.018, 0.018, 0.05, 1), xform([hx, 1.0 + dy, z * (pd / 2 + 0.022)]), 0x2a2a2a);
     }
-    db.add('iron', box(0.05, 0.03, 0.03, 1), xform([dir * (w - 0.06), 1.15, -e.normal.z * (pd / 2 + 0.015)]), 0x2a2a2a); // latch
+    // The bolt's back plate and the two staples it slides through.
+    const by = 1.26, bx = dir * (w - 0.03 - 0.1);
+    db.add('iron', box(0.16, 0.052, 0.008, 1), xform([bx, by, inSide * (pd / 2 + 0.004)]), 0x262626);
+    for (const sx of [-0.055, 0.035]) db.add('iron', box(0.022, 0.036, 0.026, 1), xform([bx + dir * sx, by, inSide * (pd / 2 + 0.017)]), 0x1e1e1e);
     db.build(pivot, { door: this.mats.door, iron: this.mats.iron });
 
-    // Collider stand-in (a unit box scaled to the panel) and the handle you grab to hold it shut.
+    // The bolt itself slides: a square rod with a knob to flick it by.
+    const bolt = new THREE.Group();
+    const knobMat = PS1.material({ color: 0x7a5a2a, emissive: 0x000000 });
+    const rod = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.016, 0.016), this.mats.bolt);
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 6), knobMat);
+    knob.rotation.x = Math.PI / 2;
+    knob.position.set(dir * -0.025, 0, inSide * 0.03);
+    bolt.add(rod, knob);
+    const boltX = dir * (w - 0.03 - 0.075); // drawn back: its tip just short of the latch edge
+    bolt.position.set(boltX, by, inSide * (pd / 2 + 0.017));
+    pivot.add(bolt);
+    // The keeper it slides into, fixed to the log by the latch side of the doorway.
+    const keeper = pivot.position.clone().add(new THREE.Vector3(dir * (w + 0.016), by, inSide * (pd / 2 + 0.017)));
+    b.add('iron', box(0.034, 0.05, 0.03, 1), xform(keeper.toArray()), 0x1e1e1e);
+
+    // A note by the bolt while your hand is near it: what the trigger will do.
+    const label = textPanel(0.25, 0.055, { px: 320, bg: 'rgba(8,7,6,0.78)', fg: '#efe4cc', font: 'bold 30px system-ui, sans-serif' });
+    label.position.set(bx, by + 0.085, inSide * (pd / 2 + 0.035));
+    if (inSide < 0) label.rotation.y = Math.PI;
+    label.visible = false;
+    pivot.add(label);
+
+    // Collider stand-in (a unit box scaled to the panel), and the handles you take hold of.
     const panel = new THREE.Object3D();
     panel.position.set(dir * (0.03 + pw / 2), y0 + ph / 2, 0);
     panel.scale.set(pw, ph, pd + 0.02);
     const handle = new THREE.Object3D();
-    handle.position.set(hx, 1.0, -e.normal.z * (pd / 2 + 0.045));
-    pivot.add(panel, handle);
+    handle.position.set(hx, 1.0, inSide * (pd / 2 + 0.045));
+    const handleOut = new THREE.Object3D();
+    handleOut.position.set(hx, 1.0, -inSide * (pd / 2 + 0.045));
+    pivot.add(panel, handle, handleOut);
     const collider = this.addCollider(new BoxCollider(new THREE.Vector3(), new THREE.Vector3(), null, e));
-    e.door = { pivot, panel, handle, collider, sign: -e.normal.z * hinge, rattle: 0 };
+    collider.yieldTo = (from, to, r) => this._yieldDoor(e, from, to, r);
+    e.door = {
+      pivot, panel, handle, handleOut, collider, bolt, boltX, knob, knobMat, label, dir,
+      sign: -e.normal.z * hinge, rattle: 0,
+      hinge: pivot.position.clone(), u0: e.along.clone().multiplyScalar(dir), w: e.normal.clone().negate(),
+      y0, y1: y0 + ph, reach: w - 0.03,
+      boltT: 0, moved: 0, creak: 0, jiggle: 0, refused: 0, near: false, heldLocal: false, labelText: '', ajar: false,
+    };
     this._syncDoor(e);
 
     // Threshold board across the bottom of the opening.
@@ -219,8 +265,191 @@ export class CabinLevel extends Level {
   _syncDoor(e) {
     const d = e.door;
     const jitter = d.rattle > 0 ? Math.sin(performance.now() * 0.06) * 0.05 * Math.min(1, d.rattle) : 0;
-    d.pivot.rotation.y = d.sign * (e.model.openness * THREE.MathUtils.degToRad(80) + jitter);
+    d.pivot.rotation.y = d.sign * (e.model.openness * DOOR_SWING + Math.max(0, jitter));
+    d.bolt.position.x = d.boltX + d.dir * BOLT_TRAVEL * d.boltT;
     d.collider.syncFromMesh(d.panel);
+  }
+
+  // ---------- doors: your hands, the bolt, the swing ----------
+
+  /** Where a point is around a door's hinge: angle from the shut panel (into the cabin positive), and distance. */
+  _doorPolar(e, p) {
+    const d = e.door;
+    const dx = p.x - d.hinge.x, dz = p.z - d.hinge.z;
+    const px = dx * d.u0.x + dz * d.u0.z, pw = dx * d.w.x + dz * d.w.z;
+    return { phi: Math.atan2(pw, px), rho: Math.hypot(px, pw) };
+  }
+
+  /**
+   * A hand or head pushes on a door (the collision world asks before it blocks): swing it out
+   * of the way, if it can go that way. From outside it swings in, unless it's bolted or
+   * boarded; from inside it swings back toward shut, and stops there.
+   */
+  _yieldDoor(e, from, to, r) {
+    const d = e.door, m = e.model;
+    if (to.y < d.y0 - r || to.y > d.y1 + r) return false;
+    const pt = this._doorPolar(e, to);
+    if (pt.rho < 0.06 || pt.rho > d.reach + r * 0.5) return false;
+    const a = m.openness * DOOR_SWING;
+    const gap = Math.asin(Math.min(1, (r + 0.045) / Math.max(pt.rho, r + 0.045)));
+    let want;
+    if (this._doorPolar(e, from).phi < a) {
+      if (!m.canOpen) { d.refused = 0.25; return false; }
+      want = Math.min(DOOR_SWING, Math.max(a, pt.phi + gap));
+    } else {
+      want = Math.max(0, Math.min(a, pt.phi - gap));
+    }
+    if (Math.abs(want - a) < 1e-4) return false;
+    this._setDoorOpen(e, want / DOOR_SWING, true);
+    return true;
+  }
+
+  /**
+   * Swing a door to `open` (0 shut .. 1 wide). `local`: your own hands did it (on a guest's
+   * headset that's sent to the host).
+   */
+  _setDoorOpen(e, open, local = false) {
+    const before = e.model.openness;
+    e.model.openness = THREE.MathUtils.clamp(open, 0, 1);
+    if (e.model.openness === before) return;
+    this._syncDoor(e);
+    this._doorMoved(e, before);
+    if (local) this.onDoorMoved?.(e);
+  }
+
+  /** The latch giving and catching, and a creak now and then while it swings. */
+  _doorMoved(e, before) {
+    const d = e.door, now = e.model.openness;
+    const at = d.handle.getWorldPosition(_k);
+    if (before < 0.012 && now >= 0.012) this.ctx.sfx.play('door_open', at, { volume: 0.9 });
+    // The latch catches once it's back in the frame, however slowly it was pushed there.
+    if (now > 0.04) d.ajar = true;
+    else if (d.ajar && now < 0.012) { d.ajar = false; this.ctx.sfx.play('door_shut', at); }
+    d.moved += Math.abs(now - before);
+    if (d.moved > 0.12 && d.creak <= 0 && now > 0.05) {
+      this.ctx.sfx.play('door_swing', at, { volume: 0.5 });
+      d.creak = 1.2;
+      d.moved = 0;
+    }
+  }
+
+  /** Throw the bolt across, or draw it back. `local`: your own hand did it. */
+  toggleLock(e, local = true) {
+    const m = e.model, d = e.door;
+    const on = !m.locked;
+    if (!m.setLocked(on)) {
+      if (local && m.boltBroken) this.ctx.player.banner('', 'The bolt has been torn out of the frame.', '#ffb070');
+      return false;
+    }
+    this.ctx.sfx.play(on ? 'door_lock' : 'door_unlock', d.knob.getWorldPosition(_k));
+    if (local) this.onLockToggled?.(e, on);
+    return true;
+  }
+
+  /** Is this point a hand flat against the inside face of the door? */
+  _againstInside(e, p) {
+    const d = e.door;
+    if (p.y < d.y0 || p.y > d.y1) return false;
+    const pp = this._doorPolar(e, p);
+    const a = e.model.openness * DOOR_SWING;
+    if (pp.phi <= a || pp.rho > d.reach || pp.rho < 0.1) return false;
+    return pp.rho * Math.sin(Math.min(Math.PI / 2, pp.phi - a)) < 0.12;
+  }
+
+  /** Squeezing grip by a door handle (nothing else to pick up there): take hold of it. */
+  grabFixture(h) {
+    for (const e of this.entrances) {
+      if (e.kind !== 'door') continue;
+      const d = e.door;
+      for (const handle of [d.handle, d.handleOut]) {
+        if (h.position.distanceTo(handle.getWorldPosition(_k)) > HANDLE_REACH) continue;
+        h.fixture = { door: e, handle, offset: this._doorPolar(e, h.position).phi - e.model.openness * DOOR_SWING };
+        d.collider.blocksHands = false; // the hand moving it mustn't also bump into it
+        return true;
+      }
+    }
+    return false;
+  }
+
+  releaseFixture(h) {
+    const e = h.fixture?.door;
+    h.fixture = null;
+    if (e && !this.ctx.player.hands.some(o => o.fixture?.door === e)) e.door.collider.blocksHands = true;
+  }
+
+  /**
+   * Your own hands on the doors, every frame (the host's game and everyone else's): a handle in
+   * your grip swings the door with your hand, the trigger at the bolt's knob works the bolt, a
+   * hand against the inside holds it.
+   */
+  _doorHands() {
+    const player = this.ctx.player;
+    const xr = this.ctx.renderer?.xr?.isPresenting;
+    for (const e of this.entrances) {
+      if (e.kind !== 'door') continue;
+      const d = e.door, m = e.model;
+      let held = !!e.desktopHeld, near = false;
+      const knob = d.knob.getWorldPosition(_k).clone();
+      for (const h of player.hands) {
+        if (h.fixture?.door === e) {
+          held = true;
+          const a = m.openness * DOOR_SWING;
+          const want = THREE.MathUtils.clamp(this._doorPolar(e, h.position).phi - h.fixture.offset, 0, DOOR_SWING);
+          if (want > a + 0.01 && !m.canOpen) {
+            if (d.jiggle <= 0) { this.ctx.sfx.play('door_locked', knob); player.buzz(h, 0.6, 80); d.jiggle = 1.1; }
+          } else if (Math.abs(want - a) > 1e-4) this._setDoorOpen(e, want / DOOR_SWING, true);
+          if (h.position.distanceTo(h.fixture.handle.getWorldPosition(_v)) > 0.3) this.releaseFixture(h);
+        }
+        if (!xr) continue;
+        if (h.collider === d.collider || this._againstInside(e, h.position)) held = true;
+        const inside = this._doorPolar(e, h.position).phi > m.openness * DOOR_SWING;
+        const dk = h.position.distanceTo(knob);
+        if (inside && dk < 0.25) near = true;
+        if (h.triggerDown && inside && dk < BOLT_REACH) {
+          if (this.toggleLock(e)) player.buzz(h, 0.7, 60);
+          else player.buzz(h, 0.3, 30);
+        }
+      }
+      // Pushing on a bolted or boarded door from outside: it won't give.
+      if (d.refused > 0 && d.jiggle <= 0) { this.ctx.sfx.play('door_locked', knob, { volume: 0.8 }); d.jiggle = 1.4; }
+      d.near = near;
+      d.heldLocal = held;
+    }
+  }
+
+  /** Every frame, host or not: the bolt sliding, the note by it, timers. */
+  _doorFrame(e, dt) {
+    const d = e.door, m = e.model;
+    d.jiggle = Math.max(0, d.jiggle - dt);
+    d.creak = Math.max(0, d.creak - dt);
+    d.refused = Math.max(0, d.refused - dt);
+    d.moved = Math.max(0, d.moved - dt * 0.2);
+    d.boltT += ((m.locked ? 1 : 0) - d.boltT) * Math.min(1, dt * 18);
+    d.knobMat.emissive.setHex(d.near ? 0x5a3c12 : 0x000000);
+    d.label.visible = d.near;
+    if (d.near) {
+      const text = m.boltBroken ? 'Bolt torn out' : m.locked ? 'Trigger: unlock' : m.openness > 0.02 ? 'Shut it to bolt it' : 'Trigger: lock';
+      if (text !== d.labelText) { d.labelText = text; d.label.set([text]); }
+    }
+    this._syncDoor(e);
+  }
+
+  /** Keyboard players: L by a door, from inside, works the bolt. */
+  desktopLock(player) {
+    const e = this._nearestDoor(player.headPos, 1.8);
+    if (!e) return;
+    if (!this.isInside(player.headPos)) { this.ctx.sfx.play('door_locked', e.center, { volume: 0.8 }); return; }
+    this.toggleLock(e);
+  }
+
+  _nearestDoor(p, max) {
+    let best = null, bd = max;
+    for (const e of this.entrances) {
+      if (e.kind !== 'door') continue;
+      const dist = Math.hypot(p.x - e.center.x, p.z - e.center.z);
+      if (dist < bd) { best = e; bd = dist; }
+    }
+    return best;
   }
 
   /** What's left of a window: the sash frame in the middle of the wall and a few shards of glass. */
@@ -428,6 +657,15 @@ export class CabinLevel extends Level {
     } else if (res.type === 'push') {
       sfx.play('door_push', e.center);
       sfx.play('door_creak', e.center, { volume: 0.9 });
+    } else if (res.type === 'lockHit') {
+      sfx.play('door_push', e.center);
+      sfx.play('door_locked', e.center, { volume: 1.2 });
+      if (e.door) e.door.rattle = Math.max(e.door.rattle, 0.7);
+    } else if (res.type === 'lockBreak') {
+      sfx.play('board_break', e.center);
+      sfx.play('door_slam', e.center);
+      if (e.door) e.door.rattle = 1.2;
+      this.ctx.player.banner('', `The bolt on the ${e.name} tore loose!`, '#ff8a70');
     }
     // Feel it through your hands if you're touching that entrance.
     for (const h of this.ctx.player.hands) {
@@ -441,8 +679,9 @@ export class CabinLevel extends Level {
     this.director.crawler.hit();
   }
 
-  /** Dusk of a new night: broken boards are gone, and whole ones lie out in the clearing again. */
+  /** Dusk of a new night: broken boards are gone, whole ones lie out in the clearing again, bolts are mended. */
   restock() {
+    for (const e of this.entrances) if (e.kind === 'door') e.model.mendBolt();
     const rnd = Math.random;
     for (const it of this.items) {
       if (it.kind !== 'board' || !it.broken || it.slot || it.heldBy) continue;
@@ -516,13 +755,33 @@ export class CabinLevel extends Level {
       if (best) this._nail(...best);
       return;
     }
-    if (head.distanceTo(this.breaker.pos) < 2) this.director.restorePower();
+    if (head.distanceTo(this.breaker.pos) < 2) { this.director.restorePower(); return; }
+    // By a door with your hands free: open it, or shut it.
+    const e = this._nearestDoor(head, 1.8);
+    if (!e) return;
+    if (e.model.openness > 0.3) this._setDoorOpen(e, 0, true);
+    else if (e.model.canOpen) this._setDoorOpen(e, 0.85, true);
+    else this.ctx.sfx.play('door_locked', e.center, { volume: 0.9 });
   }
 
   desktopHoldDoor(player, holding) {
     for (const e of this.entrances) {
       if (e.kind === 'door') e.desktopHeld = holding && player.headPos.distanceTo(e.center) < 2.2;
     }
+  }
+
+  // ---------- the build menu ----------
+
+  /** What the build menu offers here. */
+  buildOptions() { return [{ id: 'hammer', label: 'Hammer', note: 'into your hand' }]; }
+
+  /** From the build menu: put a tool in your hand. Returns true if it's there. */
+  equip(id, handName = 'right') {
+    if (id !== 'hammer') return false;
+    const p = this.ctx.player, hm = this.hammer;
+    if (hm.heldBy === 'left' || hm.heldBy === 'right') return true; // you have it already
+    if (hm.heldBy) { p.banner('', 'Someone else has the hammer.', '#ffd9a0'); return false; }
+    return p.putInHand(handName, hm);
   }
 
   update(dt) {
@@ -536,19 +795,19 @@ export class CabinLevel extends Level {
       if (heads.some(h => h.pos.distanceTo(e.center) < 3)) e.lastWatched = this.director.time;
     }
 
-    // Doors: held shut by any hand on them.
+    // Doors: your hands on them (handles, the bolt), then the creature's side of them.
+    this._doorHands();
     for (const e of this.entrances) {
       if (e.kind !== 'door') continue;
-      let held = !!e.desktopHeld;
-      for (const h of player.hands) {
-        if (h.collider === e.door.collider) held = true;
-        if (h.gripping && h.position.distanceTo(e.door.handle.getWorldPosition(_v)) < 0.25) held = true;
-      }
-      e.model.held = held || !!this.ctx.net?.doorHeld(e.id); // other players' hands count too
-      e.model.update(dt);
-      if (e.door.rattle > 0 && e.door.rattle - dt <= 0.9 && e.door.rattle > 0.9) this.ctx.sfx.play('door_creak', e.center, { volume: 0.6 });
-      e.door.rattle = Math.max(0, e.door.rattle - dt);
-      this._syncDoor(e);
+      const d = e.door, m = e.model;
+      m.held = d.heldLocal || !!this.ctx.net?.doorHeld(e.id); // other players' hands count too
+      m.closing = !!e.desktopHeld;
+      const before = m.openness;
+      m.update(dt);
+      if (m.openness !== before) this._doorMoved(e, before);
+      if (d.rattle > 0 && d.rattle - dt <= 0.9 && d.rattle > 0.9) this.ctx.sfx.play('door_creak', e.center, { volume: 0.6 });
+      d.rattle = Math.max(0, d.rattle - dt);
+      this._doorFrame(e, dt);
     }
 
     // Breaker: touch it to bring the power back.

@@ -86,22 +86,97 @@ test('walking your real head into a wall is blocked', () => {
   assert.ok(loco.head.z <= 1 - 0.15 + 0.01, `head at ${loco.head.z}`);
 });
 
-test('you can hang on a wall with one hand, and know what you are holding', () => {
+test('a hand pressed against a wall holds you up while it stays there', () => {
   const w = new CollisionWorld();
   const wall = w.add(new BoxCollider(V(0, 5, 1.1), V(5, 6, 0.5), null, 'wall')); // face at z = 0.6
   const loco = new ArmLocomotion(w, defaultSettings(), V(0, 5, 0));
-  loco.step(DT, HEAD, V(-0.3, 1.6, 0.3), UP);
-  const reach = V(-0.3, 1.6, 0.7);
-  for (let i = 0; i < 144; i++) loco.step(DT, HEAD, reach, UP);
+  loco.step(DT, HEAD, V(-0.3, 1.6, 0.545), UP); // hand just off the wall
+  const press = V(-0.3, 1.6, 0.56);
+  for (let i = 0; i < 144; i++) loco.step(DT, HEAD, press, UP);
   assert.ok(loco.left.isTouching);
   assert.equal(loco.left.collider, wall);
   const y = loco.root.y;
-  for (let i = 0; i < 72; i++) loco.step(DT, HEAD, reach, UP);
+  for (let i = 0; i < 72; i++) loco.step(DT, HEAD, press, UP);
   near(loco.root.y, y, 0.001);
   // Disabling what you hold (a board breaking) drops you.
   wall.enabled = false;
-  for (let i = 0; i < 10; i++) loco.step(DT, HEAD, reach, UP);
+  for (let i = 0; i < 10; i++) loco.step(DT, HEAD, press, UP);
   assert.ok(!loco.left.isTouching);
+});
+
+/** Gravity off, left hand resting against a wall whose face is at z = 0.6. */
+function onWall() {
+  const w = new CollisionWorld();
+  w.add(new BoxCollider(V(0, 1, 1.1), V(5, 3, 0.5)));
+  const s = defaultSettings(); s.gravity.set(0, 0, 0);
+  const loco = new ArmLocomotion(w, s, V(0, 0, 0));
+  loco.step(DT, HEAD, V(-0.3, 1.2, 0.5), UP);
+  for (let i = 0; i < 10; i++) loco.step(DT, HEAD, V(-0.3, 1.2, 0.5 + 0.01 * (i + 1)), UP);
+  assert.ok(loco.left.isTouching, 'the hand should be on the wall');
+  return loco;
+}
+
+test('sliding a hand along a wall lets go instead of dragging you', () => {
+  const loco = onWall();
+  const root = loco.root.clone();
+  const at = loco.root.clone().add(V(-0.3, 1.2, 0.6)).sub(loco.root); // where the controller is now
+  for (let i = 1; i <= 10; i++) loco.step(DT, HEAD, V(at.x - 0.02 * i, at.y, loco.left.position.z - loco.root.z), UP);
+  assert.ok(!loco.left.isTouching, 'it should have slid off');
+  assert.ok(Math.abs(loco.root.x - root.x) < 0.01, `dragged ${(loco.root.x - root.x).toFixed(3)} m`);
+});
+
+test('easing a hand off a wall lets go instead of pulling you in', () => {
+  const loco = onWall();
+  const z0 = loco.root.z;
+  const local = loco.left.position.clone().sub(loco.root);
+  for (let i = 1; i <= 20; i++) loco.step(DT, HEAD, V(local.x, local.y, local.z - 0.003 * i), UP);
+  assert.ok(!loco.left.isTouching);
+  assert.ok(loco.root.z - z0 < 0.002, `pulled in ${(loco.root.z - z0).toFixed(4)} m`);
+});
+
+test('brushing a tree on the way past keeps your speed', () => {
+  const w = new CollisionWorld();
+  w.add(new BoxCollider(V(1.5, 1, -0.45), V(0.15, 3, 0.15))); // a trunk, its near side at z = -0.3
+  const s = defaultSettings(); s.gravity.set(0, 0, 0);
+  const loco = new ArmLocomotion(w, s, V(0, 0, 0));
+  const hand = V(0.3, 1.2, -0.258); // right hand out to the side: clips the trunk by 8 mm
+  loco.step(DT, HEAD, UP, hand);
+  loco.velocity.set(4, 0, 0);
+  let grazed = false;
+  for (let i = 0; i < 60; i++) {
+    loco.step(DT, HEAD, UP, hand);
+    grazed ||= loco.right.position.z > loco.root.z + hand.z + 0.004; // pushed out by the bark
+    assert.ok(!loco.right.isTouching, `caught on the trunk at step ${i}`);
+  }
+  assert.ok(grazed, 'the hand should have slid along the trunk');
+  assert.ok(loco.root.x > 3, `only got to x = ${loco.root.x.toFixed(2)}`);
+  near(loco.velocity.x, 4, 0.001);
+});
+
+test('a hand swung into a trunk head-on still stops there', () => {
+  const w = new CollisionWorld();
+  w.add(new BoxCollider(V(1.5, 1, -0.3), V(0.15, 3, 0.15)));
+  const s = defaultSettings(); s.gravity.set(0, 0, 0);
+  const loco = new ArmLocomotion(w, s, V(0, 0, 0));
+  const hand = V(0.3, 1.2, -0.3);
+  loco.step(DT, HEAD, UP, hand);
+  loco.velocity.set(4, 0, 0);
+  for (let i = 0; i < 60; i++) loco.step(DT, HEAD, UP, hand);
+  assert.ok(loco.root.x < 1.35 - 0.3 + 0.01, `went through to x = ${loco.root.x.toFixed(2)}`);
+});
+
+test('something that gives way is pushed instead of you', () => {
+  const w = new CollisionWorld();
+  const door = w.add(new BoxCollider(V(0, 1, 0.65), V(0.5, 1, 0.025)));
+  let pushes = 0;
+  door.yieldTo = (from, to, r) => { pushes++; door.center.z = to.z + r + door.half.z + 0.01; return true; };
+  const s = defaultSettings(); s.gravity.set(0, 0, 0);
+  const loco = new ArmLocomotion(w, s, V(0, 0, 0));
+  loco.step(DT, HEAD, V(-0.3, 1.2, 0.4), UP);
+  for (let i = 1; i <= 30; i++) loco.step(DT, HEAD, V(-0.3, 1.2, 0.4 + 0.01 * i), UP);
+  assert.ok(pushes > 0);
+  near(loco.root.z, 0, 0.001);
+  assert.ok(door.center.z > 0.7 + 0.05, `door at ${door.center.z.toFixed(3)}`);
 });
 
 test('a rotated box still blocks hands', () => {
@@ -121,9 +196,10 @@ test('a quick touch while flying keeps most of your speed', () => {
   loco.velocity.set(0, 0, 5);
   for (let i = 0; i < 20; i++) loco.step(DT, HEAD, ...air(1.0));
   near(loco.velocity.z, 5, 0.001);
-  // Brush the floor for two frames, then lift off again.
-  for (let i = 0; i < 2; i++) loco.step(DT, HEAD, ...air(0.88));
-  assert.ok(loco.isGripping, 'the hands should have touched the floor');
+  // Brush the floor, then lift off again.
+  loco.step(DT, HEAD, ...air(0.88));
+  assert.ok(loco.left.touchedThisFrame && loco.right.touchedThisFrame, 'the hands should have touched the floor');
+  loco.step(DT, HEAD, ...air(0.88));
   loco.step(DT, HEAD, ...air(1.0));
   assert.ok(!loco.isGripping);
   assert.ok(loco.velocity.z > 3, `kept ${loco.velocity.z.toFixed(2)} m/s of 5`);

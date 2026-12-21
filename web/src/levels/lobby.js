@@ -373,11 +373,11 @@ export class LobbyLevel extends Level {
       g.fillText('HOW TO LAST THE NIGHT', W * 0.06, H * 0.13);
       const lines = [
         'Move with your arms: push the ground and drag your hands back to go forward. Let go mid-swing to jump.',
-        'Grab trees, logs and walls to climb.',
+        'Push off trees, logs and walls to climb.',
         'Squeeze grip to pick things up. Let go mid-swing to throw.',
         'Hold a board over a window or door and let go, then hit it twice with the hammer.',
-        'Keep a hand on a door to hold it shut when something pushes.',
-        'Press Y for the menu.',
+        'Push a door open, or squeeze grip on its handle and pull. To bolt it, put your hand on the bolt inside and pull the trigger. A hand on a door holds it shut.',
+        'Press B for the build menu (the hammer), Y for the menu.',
         `A run is ${NIGHTS} nights in the same cabin, and what you nail up stays up. From night 3 something crawls out of the woods: hit it with the hammer.`,
         'To begin, throw the log or the sticks into the fire.',
       ];

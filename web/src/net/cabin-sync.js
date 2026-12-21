@@ -1,7 +1,7 @@
 // The night in the cabin, shared. The host's game runs it (clock, creatures, boards, doors,
 // power) and sends a snapshot ten times a second; everyone else's cabin mirrors it.
-// The mirror still handles what your own hands do (holding a door, hammering, slapping the
-// breaker) and asks the host to make it real.
+// The mirror still handles what your own hands do (holding, swinging and bolting a door,
+// hammering, slapping the breaker) and asks the host to make it real.
 import * as THREE from 'three';
 import { BoxCollider } from '../collision.js';
 import { MM, packV } from './codec.js';
@@ -34,6 +34,7 @@ export function cabinSnapshot(level) {
     en: level.entrances.map(e => [
       r(e.model.openness * 1000), e.model.breached ? 1 : 0, e.model.climb | 0, r((e.door?.rattle || 0) * 1000),
       e.model.slots.map((s, i) => [idx(SLOT_STATES, s.state), s.nails | 0, s.hp | 0, e.boards[i] ? level.items.indexOf(e.boards[i]) : -1]),
+      (e.model.locked ? 1 : 0) | (e.model.boltBroken ? 2 : 0),
     ]),
     cr: d.creatures.map(cr => [
       cr.root.visible ? 1 : 0, ...packV(cr.root.position), r(cr.root.rotation.y * 1000),
@@ -57,6 +58,8 @@ export class CabinMirror {
     this.lastState = level.director.clock.state;
     this.localDoors = [];
     this.predicted = new Map(); // "entrance:slot" -> until (ms)
+    this.doorPredicted = new Map(); // entrance index -> until (ms): you're swinging that door yourself
+    this.lockPredicted = new Map(); // entrance index -> until (ms): you just worked that bolt
     // Hide the creatures until the host says where they are.
     for (const cr of level.director.creatures) cr.root.visible = false;
     if (level.director.teammate) level.director.teammate.group.visible = false;
@@ -66,6 +69,10 @@ export class CabinMirror {
   predict(e, si) {
     this.predicted.set(`${e.id}:${si}`, this.sync.now() + PREDICT_MS);
   }
+
+  /** You're swinging this door, or just worked its bolt: your own headset leads for a moment. */
+  predictDoor(ei) { this.doorPredicted.set(ei, this.sync.now() + PREDICT_MS); }
+  predictLock(ei) { this.lockPredicted.set(ei, this.sync.now() + PREDICT_MS); }
 
   /** A snapshot arrived from the host. t: the host's clock (ms) when it was sent. */
   apply(s, t) {
@@ -98,9 +105,13 @@ export class CabinMirror {
     s.en.forEach((row, ei) => {
       const e = level.entrances[ei];
       if (!e || !Array.isArray(row)) return;
-      const [open, breached, climb, rattle, slots] = row;
+      const [open, breached, climb, rattle, slots, lock] = row;
       this.doorTargets[ei] = open / 1000;
       e.model.breached = !!breached;
+      if (e.door) {
+        if ((this.lockPredicted.get(ei) || 0) <= now) e.model.locked = !!(lock & 1);
+        e.model.boltBroken = !!(lock & 2);
+      }
       e.model.climb = climb | 0;
       if (e.door && rattle > 0) e.door.rattle = Math.max(e.door.rattle, rattle / 1000);
       if (!Array.isArray(slots)) return;
@@ -149,12 +160,11 @@ export class CabinMirror {
     level.setLamps(d.powerOn && c.state !== 'won', d.flicker);
     level.breaker.lever.rotation.z = d.powerOn ? 0 : 0.9;
 
-    // Doors glide to where the host has them.
+    // Doors glide to where the host has them (except one you're swinging yourself).
     level.entrances.forEach((e, ei) => {
       if (!e.door) return;
-      e.model.openness += (this.doorTargets[ei] - e.model.openness) * Math.min(1, dt * 8);
+      if ((this.doorPredicted.get(ei) || 0) <= now) e.model.openness += (this.doorTargets[ei] - e.model.openness) * Math.min(1, dt * 8);
       e.door.rattle = Math.max(0, e.door.rattle - dt);
-      level._syncDoor(e);
     });
 
     // Creatures.
@@ -224,16 +234,13 @@ export class CabinMirror {
     }
 
     // ---- your own hands ----
-    // Doors you're holding shut: the host adds your hands to its own.
+    // Doors: handles, the bolt, a hand holding it shut (the host adds your hands to its own).
+    level._doorHands();
     this.localDoors.length = 0;
     for (const e of level.entrances) {
       if (e.kind !== 'door') continue;
-      let held = !!e.desktopHeld;
-      for (const h of player.hands) {
-        if (h.collider === e.door.collider) held = true;
-        if (h.gripping && h.position.distanceTo(e.door.handle.getWorldPosition(_v)) < 0.25) held = true;
-      }
-      if (held) this.localDoors.push(e.id);
+      if (e.door.heldLocal) this.localDoors.push(e.id);
+      level._doorFrame(e, dt);
     }
     // Breaker.
     for (const h of player.hands) {

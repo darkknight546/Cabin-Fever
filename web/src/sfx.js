@@ -56,6 +56,13 @@ export const SOUND_FILES = {
   board_break: many('wood', ['wood_break_1', 'wood_break_2']),
   door_creak: many('wood', ['door_creak_1', 'door_creak_2']),
   door_slam: many('wood', ['door_slam_1']),
+  // Doors you work yourself: the latch, the swing, the bolt
+  door_open: many('doors', ['door_open_1', 'door_open_2', 'door_open_3']),
+  door_shut: many('doors', ['door_shut_1', 'door_shut_2', 'door_shut_3']),
+  door_swing: many('wood', ['door_creak_1', 'door_creak_2']),
+  door_lock: many('doors', ['bolt_lock']),
+  door_unlock: many('doors', ['bolt_unlock']),
+  door_locked: many('doors', ['locked_jiggle']),
   power_on: many('wood', ['metal_clank_1']),
 };
 
@@ -63,7 +70,8 @@ export const SOUND_FILES = {
 const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
   'stilt_spotted', 'hollow_scream', 'stilt_scream', 'jumpscare', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
-  'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on'];
+  'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
+  'door_unlock', 'door_locked'];
 
 export class Sfx {
   constructor(listenerObject) {

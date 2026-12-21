@@ -28,7 +28,9 @@ const LEFT_BEHIND_S = 2;     // the host drops what a player was holding once th
 export const LOCAL_ONLY = new Set(['grab', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near']);
 // Sounds your own headset plays straight away for what your own hands did; the host sends them
 // to everyone else.
-export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed']);
+export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed',
+  'door_open', 'door_shut', 'door_swing', 'door_lock', 'door_unlock', 'door_locked']);
+const DOOR_SEND_MS = 70; // a door you're swinging is sent to the host this often
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -173,6 +175,7 @@ export class GameSync {
 
   /** Call every frame after the player and level update, before drawing. */
   afterUpdate(dt) {
+    this._sendDoors();
     this.inUpdate = false;
     if (!this.level) return;
     const now = this.now();
@@ -260,6 +263,21 @@ export class GameSync {
     };
     const restore = d.restorePower.bind(d);
     d.restorePower = () => { if (this.isClient) this.request({ b: 1 }); else restore(); };
+    // Doors your own hands swing or bolt: a guest's headset shows it at once and asks the host.
+    this.doorOut = new Map();
+    this.doorSentAt = 0;
+    level.onDoorMoved = (e) => {
+      if (!this.isClient) return;
+      const ei = level.entrances.indexOf(e);
+      this.doorOut.set(ei, Math.round(e.model.openness * 1000));
+      this.mirror?.predictDoor(ei);
+    };
+    level.onLockToggled = (e, on) => {
+      if (!this.isClient) return;
+      const ei = level.entrances.indexOf(e);
+      this.request({ lk: [ei, on ? 1 : 0] });
+      this.mirror?.predictLock(ei);
+    };
     if (this.isClient) this._mirrorOn();
   }
 
@@ -318,6 +336,17 @@ export class GameSync {
     if (now < this.switchAt) return;
     this.switchAt = now + 1500;
     this.load(kind, cleanOpts(opts));
+  }
+
+  /** Doors you've swung since the last send: to the host, a few times a second at most. */
+  _sendDoors() {
+    if (!this.doorOut?.size || !this.isClient) return;
+    const now = this.now();
+    if (now - this.doorSentAt < DOOR_SEND_MS) return;
+    this.doorSentAt = now;
+    this.request({ dm: [...this.doorOut].slice(0, 4) });
+    for (const ei of this.doorOut.keys()) this.mirror?.predictDoor(ei);
+    this.doorOut.clear();
   }
 
   /** Ask the host to do something. */
@@ -643,6 +672,8 @@ export class GameSync {
       if (Number.isInteger(d.g)) this._hostGrab(d.g, from);
       if (Array.isArray(d.r)) this._hostRelease(d.r, from);
       if (Array.isArray(d.n)) this._hostNail(d.n);
+      if (Array.isArray(d.dm)) this._hostDoors(d.dm);
+      if (Array.isArray(d.lk)) this._hostLock(d.lk);
     } finally { this.origin = null; }
     // These everyone sees and hears, the player who asked included.
     const was = this.inUpdate;
@@ -685,6 +716,25 @@ export class GameSync {
       if (e && !it.broken && e.model.freeSlot() === slot[1] && this.level._placeBoard(it, e)) return;
     }
     this.level.onRelease(it, vel);
+  }
+
+  /** A guest swung doors with their hands: [[entrance, openness x 1000], ...]. */
+  _hostDoors(list) {
+    for (const item of list.slice(0, 4)) {
+      if (!Array.isArray(item)) continue;
+      const e = this.level.entrances?.[item[0] | 0];
+      if (!e?.door) continue;
+      const open = Math.min(1, Math.max(0, num(item[1], 0) / 1000));
+      if (open > e.model.openness + 1e-3 && !e.model.canOpen) continue; // bolted or boarded here
+      this.level._setDoorOpen(e, open, false);
+    }
+  }
+
+  /** A guest worked a bolt: [entrance, 1 bolted | 0 drawn back]. */
+  _hostLock([ei, on]) {
+    const e = this.level.entrances?.[ei | 0];
+    if (!e?.door || !!on === e.model.locked) return;
+    this.level.toggleLock(e, false);
   }
 
   _hostNail([ei, si]) {

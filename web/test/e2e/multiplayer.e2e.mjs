@@ -175,6 +175,33 @@ try {
   await waitFor(ash, () => window.__ctx.level.entrances.find(x => x.id === 'front-window').model.slots.some(s => s.state === 'nailed'), null, "Birch's two hammer hits nail it on Ash's game");
   await waitFor(birch, () => window.__ctx.level.entrances.find(x => x.id === 'front-window').model.slots.some(s => s.state === 'nailed' && s.nails === 2), null, 'And Birch still sees it nailed');
 
+  // ---------- doors ----------
+  // Birch throws the bolt on the front door; it's bolted on Ash's game too.
+  await get(birch, () => { const L = window.__ctx.level; L.toggleLock(L.entrances.find(x => x.id === 'front-door'), true); });
+  await waitFor(ash, () => window.__ctx.level.entrances.find(x => x.id === 'front-door').model.locked, null, "Birch bolts the front door and it's bolted for Ash");
+  await birch.waitForTimeout(600);
+  check(await get(birch, () => window.__ctx.level.entrances.find(x => x.id === 'front-door').model.locked), 'Birch still sees it bolted');
+  // Bolted, it won't swing open when Birch pushes on it from outside.
+  const pushed = await get(birch, () => {
+    const L = window.__ctx.level, e = L.entrances.find(x => x.id === 'front-door');
+    const out = e.center.clone().addScaledVector(e.normal, 0.3).addScaledVector(e.along, 0.2);
+    const into = e.center.clone().addScaledVector(e.normal, -0.2).addScaledVector(e.along, 0.2);
+    return L._yieldDoor(e, out, into, 0.05);
+  });
+  await ash.waitForTimeout(400);
+  check(!pushed && await get(ash, () => window.__ctx.level.entrances.find(x => x.id === 'front-door').model.openness === 0), 'A bolted door stays shut when Birch pushes on it');
+  // Birch draws the bolt and pushes the door open; Ash sees it swing.
+  await get(birch, () => { const L = window.__ctx.level, e = L.entrances.find(x => x.id === 'front-door'); L.toggleLock(e, true); L._setDoorOpen(e, 0.6, true); });
+  await waitFor(ash, () => { const e = window.__ctx.level.entrances.find(x => x.id === 'front-door'); return !e.model.locked && Math.abs(e.model.openness - 0.6) < 0.02; }, null, "Birch unbolts it and swings it open, and it swings open on Ash's game");
+  // Ash pushes it shut; Birch sees it shut.
+  await get(ash, () => { const L = window.__ctx.level; L._setDoorOpen(L.entrances.find(x => x.id === 'front-door'), 0, true); });
+  await waitFor(birch, () => window.__ctx.level.entrances.find(x => x.id === 'front-door').model.openness < 0.02, null, 'Ash shuts it, and Birch sees it shut');
+  // Birch leans on it (Space by a door): Ash's game knows someone is holding it.
+  await get(birch, () => { const p = window.__ctx.player; p.teleport(window.__ctx.level.entrances.find(x => x.id === 'front-door').inside.clone()); p.keys.add('Space'); });
+  await waitFor(ash, () => window.__ctx.net.doorHeld('front-door'), null, "Birch holds the front door and Ash's game counts it as held");
+  await get(birch, () => window.__ctx.player.keys.delete('Space'));
+  await waitFor(ash, () => !window.__ctx.net.doorHeld('front-door'), null, 'And lets go of it');
+
   // Ash holds the back door; a Hollow comes for the front window.
   await get(ash, () => {
     const ctx = window.__ctx, d = ctx.level.director;

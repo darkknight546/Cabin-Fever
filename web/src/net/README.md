@@ -17,8 +17,8 @@ the microphone and connections to other players.
   (`session.js`, `sync.js`).
 - **Each player** sends their head, hands, held items, held doors and voice level 20 times a
   second (`codec.js`). They ask the host to change the world: grab, release, nail, breaker,
-  start a night, skip a phase. Your own hands act at once on your own headset, and the host
-  confirms.
+  swing a door, work a bolt, start a night, skip a phase. Your own hands act at once on your own
+  headset, and the host confirms (a bolted or boarded door on the host's game won't swing open).
 - **The host** sends a world snapshot 10 times a second: items, the clock, power, boards, nails,
   doors, creatures and the fake teammate (`sync.js`, `cabin-sync.js`). It also sends its sounds,
   banners, fades and haptic hits. Footsteps and murmurs are worked out on each headset, from
@@ -38,6 +38,9 @@ the microphone and connections to other players.
   director and creatures use it: anyone looking freezes a creature, each creature reacts to the
   nearest player, and the Stilt hunts whoever strayed farthest.
 - `ctx.net.doorHeld(id)`: another player's hand is holding that door.
+- The cabin calls `level.onDoorMoved(entrance)` when your own hand or head swings a door, and
+  `level.onLockToggled(entrance, on)` when you work a bolt; on a guest's headset these are sent
+  to the host (`dm`, `lk`).
 - On clients, `level.mirror` (a `CabinMirror`) replaces the cabin's own update.
 - A level can set `roomBoardSpot` (a `Vector3`) to place the room board. Otherwise it stands
   beside the spawn point, facing it.
