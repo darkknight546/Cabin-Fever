@@ -1,0 +1,125 @@
+# Builds the Meta Quest store app (an Android APK that opens the website) with Meta's Bubblewrap,
+# from store/quest/twa-manifest.json, and attaches it UNSIGNED to a draft GitHub release named
+# quest-apk-draft (drafts are visible only to people who can push to the repo).
+#
+# The signing key never comes near GitHub. Sign the APK with store/quest/sign-apk.sh (see
+# store/README.md), or build and sign on a computer in one step with store/quest/build-apk.mjs.
+#
+# The app only has to be rebuilt to change its name, icon, web address, permissions or version
+# number. Game updates go out through the website.
+name: Build Quest app (unsigned)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Version code (each upload to Meta needs a higher one). Empty = twa-manifest.json's.
+        required: false
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - store/quest/**
+      - .github/workflows/quest-apk.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: quest-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Bubblewrap 1.24.1 insists on JDK 17.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK parts Bubblewrap and the project use
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "build-tools;34.0.0" "platforms;android-34" > /dev/null
+          # Bubblewrap only accepts an SDK folder with tools/ or bin/ at its top, which the runner's
+          # SDK doesn't have (its sdkmanager lives in cmdline-tools/latest/bin). A bin/sdkmanager
+          # link satisfies the check and still runs the real sdkmanager.
+          mkdir -p "$ANDROID_HOME/bin"
+          ln -sf "$SDKM" "$ANDROID_HOME/bin/sdkmanager"
+
+      - name: Install and configure Bubblewrap
+        run: |
+          npm install --global @meta-quest/bubblewrap-cli@1.24.1
+          mkdir -p ~/.bubblewrap
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > ~/.bubblewrap/config.json
+
+      - name: Generate the Android project and apply the store edits
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          mkdir -p build && cp store/quest/twa-manifest.json build/
+          # The app's icons come from this commit (store/site/icons), not from the live website, so
+          # a new icon goes into the app even before the website has it. The server keeps running for
+          # the build step too.
+          nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory store/site/icons > /dev/null 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8765/icon-512.png && break; sleep 0.5; done
+          cd build
+          node -e '
+            const f = "twa-manifest.json", fs = require("fs"), m = JSON.parse(fs.readFileSync(f));
+            if (process.env.VERSION_CODE) m.appVersionCode = Number(process.env.VERSION_CODE);
+            m.iconUrl = "http://127.0.0.1:8765/icon-512.png";
+            m.maskableIconUrl = "http://127.0.0.1:8765/icon-maskable-512.png";
+            fs.writeFileSync(f, JSON.stringify(m, null, 2));'
+          bubblewrap update --skipVersionUpgrade --manifest=twa-manifest.json
+          node ../store/quest/patch-android.mjs .
+
+      - name: Build (unsigned)
+        working-directory: build
+        run: bubblewrap build --skipSigning --manifest=twa-manifest.json
+
+      - name: Check what the app declares
+        working-directory: build
+        run: |
+          AAPT2="$ANDROID_HOME/build-tools/34.0.0/aapt2"
+          BADGING=$("$AAPT2" dump badging app-release-unsigned-aligned.apk)
+          XML=$("$AAPT2" dump xmltree --file AndroidManifest.xml app-release-unsigned-aligned.apk)
+          grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|uses-feature|application:|launchable)" <<<"$BADGING" || true
+          # What the Meta Horizon Store's upload checks and review look for.
+          fail=0
+          need() { grep -q -- "$2" <<<"$3" || { echo "::error::Missing: $1"; fail=1; }; }
+          need "target SDK 34" "targetSdkVersion:'34'" "$BADGING"
+          need "minimum SDK 32" "sdkVersion:'32'" "$BADGING"
+          need "Quest device list" '"quest2|questpro|quest3|quest3s"' "$XML"
+          need "VR launcher category" "com.oculus.intent.category.VR" "$XML"
+          need "immersive web app mode" "horizonos.pwa.APP_MODE" "$XML"
+          need "excluded from recents" "excludeFromRecents(0x01010017)=true" "$XML"
+          need "install location auto" "installLocation(0x010102b7)=0" "$XML"
+          grep -A1 '"android.hardware.vr.headtracking"' <<<"$XML" | grep -q "required(0x0101028e)=true" \
+            || { echo "::error::Missing: head tracking required"; fail=1; }
+          if grep -q "POST_NOTIFICATIONS" <<<"$BADGING"; then echo "::error::Unneeded notifications permission"; fail=1; fi
+          if grep -qi "handtracking\|HAND_TRACKING" <<<"$XML"; then echo "::error::Declares hand tracking, but the game needs controllers"; fail=1; fi
+          if unzip -Z1 app-release-unsigned-aligned.apk | grep '^lib/' | grep -v '^lib/arm64-v8a/'; then
+            echo "::error::Native code for other processors than 64-bit ARM"; fail=1
+          fi
+          [ "$fail" = 0 ] || exit 1
+          VERSION=$(node -p 'require("./twa-manifest.json").appVersionCode')
+          cp app-release-unsigned-aligned.apk "cabin-fever-quest-v${VERSION}-unsigned.apk"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Attach to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete quest-apk-draft --yes 2>/dev/null || true
+          gh release create quest-apk-draft --draft --target "$GITHUB_SHA" \
+            --title "Quest app v${VERSION} (unsigned, sign before uploading)" \
+            --notes "Built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}. Unsigned: sign it with store/quest/sign-apk.sh before uploading to Meta." \
+            "build/cabin-fever-quest-v${VERSION}-unsigned.apk"

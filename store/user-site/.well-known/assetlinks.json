@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.darkknight546.cabinfever",
+      "sha256_cert_fingerprints": ["02:3D:3D:74:62:16:4C:76:FC:26:02:FA:D5:09:CB:F8:2B:8A:DC:76:31:0C:53:6C:E0:3B:25:2D:C8:28:A6:F2"]
+    }
+  }
+]
