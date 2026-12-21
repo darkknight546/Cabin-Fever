@@ -1,5 +1,5 @@
-// The player character: a hooded figure in a sackcloth robe, with long sleeves and bare, chunky,
-// pale hands (the art thread's assets/models/avatar.json).
+// The player character: a gaunt young man in a grey hoodie with the hood up, dark trousers and
+// worn sneakers, with realistic hands (the art thread's assets/models/avatar.json).
 //
 // One class draws both you and the other players:
 //   new PlayerAvatar(parent, { local: true })   your own arms and hands only (the camera is inside
@@ -14,7 +14,8 @@
 // the WebXR grip orientation.
 //
 // Bones (T-pose, facing -Z, palms down, thumbs forward): Hips, Spine, Chest, Neck, Head,
-// Shoulder/UpperArm/LowerArm/Hand .L/.R, Thumb1-3/Index1-3/Middle1-3/Ring1-3/Pinky1-3 .L/.R.
+// Shoulder/UpperArm/LowerArm/Hand .L/.R, Thumb1-3/Index1-3/Middle1-3/Ring1-3/Pinky1-3 .L/.R,
+// and, when the model has legs, UpperLeg/LowerLeg/Foot .L/.R under Hips (feet planted by _legs).
 // The arm solver works from each bone's rest pose, so it doesn't care how the bones are rolled.
 // Until the model has loaded, a stand-in of rigid pieces hangs on a skeleton of the same names.
 import * as THREE from 'three';
@@ -253,6 +254,7 @@ export class PlayerAvatar {
       eyes.applyMatrix4(eyesMesh.matrixWorld).applyMatrix4(_m2.copy(this.root.matrixWorld).invert());
     }
     this._measure(this.bone('Hips'), eyes);
+    this.hasLegs = SIDES.every((s) => this.bone(`UpperLeg.${s}`) && this.bone(`LowerLeg.${s}`) && this.bone(`Foot.${s}`));
 
     if (this.local) {
       // First person: keep only what's skinned to the arms (sleeves and hands).
@@ -344,11 +346,12 @@ export class PlayerAvatar {
       const b = this.bone(name);
       if (!b) continue;
       const pos = _v.copy(b.userData.restPos).sub(D.chestTop).applyQuaternion(bodyQ).add(chestTop);
-      if (name === 'Hips') fold = this._fold(pos, b.userData.restPos.y);
+      if (name === 'Hips' && !this.hasLegs) fold = this._fold(pos, b.userData.restPos.y);
       this._setWorld(b, pos, _q.copy(bodyQ).multiply(b.userData.restWorldQuat));
       const sy = name === 'Hips' ? fold : name === 'Spine' ? 1 / fold : 1;
       if (b.scale.y !== sy) { b.scale.set(1, sy, 1); b.updateMatrixWorld(true); }
     }
+    if (this.hasLegs) this._legs(bodyQ);
     const hb = this.bone('Head');
     const hp = _v.copy(hb.userData.restPos).sub(D.eyes).applyQuaternion(head.quat).add(head.pos);
     this._setWorld(hb, hp, _q.copy(head.quat).multiply(hb.userData.restWorldQuat));
@@ -356,6 +359,52 @@ export class PlayerAvatar {
       this.standinRobe.position.copy(chestTop);
       this.standinRobe.quaternion.copy(bodyQ);
       this.standinRobe.scale.set(1, Math.max(0.3, chestTop.y - this._groundY(chestTop) - 0.02), 1);
+    }
+  }
+
+  /**
+   * Legs of a figure that has them: each foot is planted on the ground under its hip and the
+   * knee bends forward (two-bone IK), so a low head (walking on your hands) reads as a crouch.
+   * A taller player than the model gets legs up to 12% longer; past that (a jump) they hang straight.
+   */
+  _legs(bodyQ) {
+    const inv = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(bodyQ);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(bodyQ);
+    for (const s of SIDES) {
+      const ub = this.bone(`UpperLeg.${s}`), lb = this.bone(`LowerLeg.${s}`), fb = this.bone(`Foot.${s}`);
+      const rH = ub.userData.restPos, rK = lb.userData.restPos, rA = fb.userData.restPos;
+      ub.updateWorldMatrix(true, false);
+      const H = new THREE.Vector3().setFromMatrixPosition(ub.matrixWorld).applyMatrix4(inv);
+      // The ankle goes under the hip, as far out and forward of it as at rest, at its rest height.
+      const A = new THREE.Vector3(rA.x - rH.x, 0, rA.z - rH.z).applyQuaternion(bodyQ).add(H);
+      A.y = this._groundY(A) + rA.y;
+      const toA = A.clone().sub(H);
+      let c = toA.length();
+      const sc = THREE.MathUtils.clamp(c / (rH.distanceTo(rK) + rK.distanceTo(rA)), 1, 1.12);
+      if (ub.scale.x !== sc) { ub.scale.setScalar(sc); ub.updateMatrixWorld(true); }
+      const L1 = rH.distanceTo(rK) * sc, L2 = rK.distanceTo(rA) * sc;
+      if (c > L1 + L2 - 0.001) { A.copy(H).addScaledVector(toA, (L1 + L2 - 0.001) / c); c = L1 + L2 - 0.001; }
+      c = Math.max(c, Math.abs(L1 - L2) + 0.05);
+      const d = toA.normalize();
+      // Knees forward and a little out.
+      const perp = fwd.clone().addScaledVector(right, SIGN[s] * 0.15);
+      perp.addScaledVector(d, -perp.dot(d));
+      if (perp.lengthSq() < 1e-6) perp.copy(fwd);
+      perp.normalize();
+      const cosA = Math.min(1, Math.max(-1, (L1 * L1 + c * c - L2 * L2) / (2 * L1 * c)));
+      const K = H.clone().addScaledVector(d, L1 * cosA).addScaledVector(perp, L1 * Math.sqrt(1 - cosA * cosA));
+      const Af = H.clone().addScaledVector(d, c);
+      const restX = new THREE.Vector3(1, 0, 0);
+      this._frame(ub, H, K.clone().sub(H).normalize(), right, rK.clone().sub(rH).normalize(), restX);
+      this._frame(lb, K, Af.clone().sub(K).normalize(), right, rA.clone().sub(rK).normalize(), restX);
+      // Standing, the foot is flat and points where the body faces. As the shin tips back (knee
+      // forward) the toes go down, then back under you when kneeling, sole up.
+      const shin = Af.clone().sub(K).normalize();
+      const tilt = THREE.MathUtils.clamp(Math.atan2(-shin.dot(fwd), -shin.y), 0, Math.PI / 2);
+      const pitch = tilt * (0.4 + 1.6 * tilt / (Math.PI / 2));
+      _q.setFromAxisAngle(right, -pitch).multiply(bodyQ).multiply(fb.userData.restWorldQuat);
+      this._setWorld(fb, Af, _q);
     }
   }
 
@@ -381,7 +430,9 @@ export class PlayerAvatar {
     const UPPER = D.upper, LOWER = D.lower;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(bodyQ);
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(bodyQ);
-    const S = chestTop.clone().addScaledVector(right, x * D.shoulderW).addScaledVector(back, 0.02);
+    // The stand-in's shoulder sits 2 cm back; a model's sits where its rest pose has it (moving it
+    // would pull the sleeve away from the hoodie and fold the cloth at the seam).
+    const S = chestTop.clone().addScaledVector(right, x * D.shoulderW).addScaledVector(back, this.modelLoaded ? 0 : 0.02);
     const W = WRIST_IN_GRIP[s].clone().applyQuaternion(P.quat).add(P.pos);
     // Out of reach: the shoulder comes forward to meet the hand (out of sight on your own body).
     const reach = UPPER + LOWER - 0.002;
