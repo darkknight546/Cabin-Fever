@@ -16,6 +16,10 @@
 // so you scrape to a stop within a metre or so instead of gliding on for ever. In the air nothing
 // slows you, so a run on your hands keeps its speed.
 //
+// You have a body: your head, and an upright torso under it. Its bottom is what comes to rest on the
+// ground, so lying there your eyes are a torso's length up and your arms have the rest of their
+// reach to push off with. It never tips over, and no part of it goes through anything.
+//
 // Things that give way (an unlocked door) can say so: a collider with a `yieldTo(from, to,
 // radius)` method is asked to move out of the way of a hand or head before it blocks it.
 //
@@ -25,7 +29,8 @@
 import * as THREE from 'three';
 
 export const defaultSettings = () => ({
-  headRadius: 0.15,
+  headRadius: 0.15,      // your head, and as far as your torso reaches out round it
+  bodyLength: 0.6,       // from your eyes down to the bottom of your torso
   handRadius: 0.05,
   maxArmLength: 1.5,
   gravity: new THREE.Vector3(0, -9.81, 0),
@@ -72,6 +77,7 @@ export class ArmLocomotion {
     this.right = new Hand();
     this.head = new THREE.Vector3();
     this._headInit = false;
+    this._drops = [];     // how far below your eyes each of the spheres that make up your body is
     this._history = []; // [{v, dt}] how fast the body moved each recent frame, newest last
     this._gravityBias = 0;
     this.grounded = false; // your body is lying on something, with no hand holding you up
@@ -111,7 +117,7 @@ export class ArmLocomotion {
       h.freeFor += dt;
     }
 
-    // 1. Your real head moving can't push your virtual head into a wall.
+    // 1. Your real head moving can't push your body into a wall, or down into the ground.
     this._resolveHead(headLocal);
 
     // 2. No hand holding on: fall and fly, or scrape along the ground.
@@ -276,19 +282,27 @@ export class ArmLocomotion {
     }
   }
 
-  // Collide-and-slide for the head sphere: how far it got, and the way every surface it ran into
-  // was facing. Things that give way (an unlocked door) are asked to move first.
+  /** Your body, as spheres below your eyes: head, chest and hips, with no gap anything fits through. */
+  _body(radius) {
+    const low = Math.max(0, this.settings.bodyLength - radius), n = Math.ceil(low / (radius * 1.6)), d = this._drops;
+    d.length = n + 1;
+    for (let i = 0; i <= n; i++) d[i] = n ? low * i / n : 0;
+    return d;
+  }
+
+  // Collide-and-slide for your body (origin: your eyes): how far it got, and the way every surface
+  // it ran into was facing. Things that give way (an unlocked door) are asked to move first.
   _sweepSlide(origin, delta, radius) {
-    const pos = origin.clone();
+    const pos = origin.clone(), body = this._body(radius);
     let remaining = delta.clone();
     const normals = [];
     for (let i = 0; i < 3; i++) {
       const dist = remaining.length();
       if (dist < 1e-6) break;
       const dir = remaining.clone().divideScalar(dist);
-      let hit = this.world.sphereCast(pos, radius, dir, dist + this.settings.skinWidth, false);
+      let hit = this.world.sphereCast(pos, radius, dir, dist + this.settings.skinWidth, false, body);
       if (hit?.collider.yieldTo?.(pos, _t.copy(pos).add(remaining), radius)) {
-        hit = this.world.sphereCast(pos, radius, dir, dist + this.settings.skinWidth, false);
+        hit = this.world.sphereCast(pos, radius, dir, dist + this.settings.skinWidth, false, body);
       }
       if (!hit) { pos.add(remaining); break; }
       const travel = Math.max(0, hit.distance - this.settings.skinWidth);

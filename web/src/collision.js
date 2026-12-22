@@ -17,6 +17,8 @@ const _n = new THREE.Vector3();
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _tri = new THREE.Triangle();
+const _low = new THREE.Vector3();
+const ONE_SPHERE = [0];
 
 /** What every shape has in common. */
 class Collider {
@@ -496,13 +498,16 @@ export class CollisionWorld {
     return out;
   }
 
-  /** First of `list` (moving into it) overlapped by a sphere at point, or null. */
-  _overlap(list, point, radius, dir, outNormal) {
+  /** First of `list` (moving into it) overlapped by a sphere at point (or one hung below it), or null. */
+  _overlap(list, point, radius, dir, outNormal, drops) {
     let best = null, bestDepth = 0;
-    for (const c of list) {
-      const depth = c.penetration(point, radius, _n);
-      if (depth > bestDepth && _n.dot(dir) < 0) {
-        best = c; bestDepth = depth; outNormal.copy(_n);
+    for (const drop of drops) {
+      _low.set(point.x, point.y - drop, point.z);
+      for (const c of list) {
+        const depth = c.penetration(_low, radius, _n);
+        if (depth > bestDepth && _n.dot(dir) < 0) {
+          best = c; bestDepth = depth; outNormal.copy(_n);
+        }
       }
     }
     return best;
@@ -512,33 +517,36 @@ export class CollisionWorld {
    * Sweep a sphere. Returns {distance, normal, collider} for the first thing it runs into
    * within maxDistance, or null. Surfaces the sphere is moving away from are ignored, so a
    * hand resting on the floor can always be lifted off it.
+   * `drops` sweeps a whole upright body: spheres these many metres below the origin, together.
    */
-  sphereCast(origin, radius, dir, maxDistance, forHands = false) {
-    const list = this.gather(origin, _p.copy(dir).multiplyScalar(maxDistance).add(origin), radius, this._near);
+  sphereCast(origin, radius, dir, maxDistance, forHands = false, drops = ONE_SPHERE) {
+    const tall = drops[drops.length - 1] / 2;
+    _low.set(origin.x, origin.y - tall, origin.z);
+    const list = this.gather(_low, _p.copy(dir).multiplyScalar(maxDistance).add(_low), radius + tall, this._near);
     let n = 0;
     for (const c of list) if (c.enabled && (!forHands || c.blocksHands)) list[n++] = c;
     list.length = n;
     if (!n) return null;
 
     const normal = new THREE.Vector3();
-    const start = this._overlap(list, origin, radius, dir, normal);
+    const start = this._overlap(list, origin, radius, dir, normal, drops);
     if (start) return { distance: 0, normal, collider: start };
 
     const step = Math.max(0.005, Math.min(radius * 0.5, 0.03));
     let prev = 0;
     for (let t = Math.min(step, maxDistance); ; t = Math.min(t + step, maxDistance)) {
       _p.copy(dir).multiplyScalar(t).add(origin);
-      const hit = this._overlap(list, _p, radius, dir, normal);
+      const hit = this._overlap(list, _p, radius, dir, normal, drops);
       if (hit) {
         // Narrow down the moment of contact.
         let lo = prev, hi = t;
         for (let i = 0; i < 8; i++) {
           const mid = (lo + hi) / 2;
           _p.copy(dir).multiplyScalar(mid).add(origin);
-          if (this._overlap(list, _p, radius, dir, normal)) hi = mid; else lo = mid;
+          if (this._overlap(list, _p, radius, dir, normal, drops)) hi = mid; else lo = mid;
         }
         _p.copy(dir).multiplyScalar(hi).add(origin);
-        const c = this._overlap(list, _p, radius, dir, normal) || hit;
+        const c = this._overlap(list, _p, radius, dir, normal, drops) || hit;
         return { distance: lo, normal: normal.clone(), collider: c };
       }
       if (t >= maxDistance) return null;
