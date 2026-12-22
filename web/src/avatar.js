@@ -24,6 +24,7 @@ import * as THREE from 'three';
 import { loadModel } from './models.js';
 import * as PS1 from './ps1.js';
 import { RobeCloth } from './robe.js';
+import { sleeves } from './sleeves.js';
 
 const SIDES = ['L', 'R'];
 const SIGN = { L: -1, R: 1 };          // the character's left is -X (it faces -Z)
@@ -31,7 +32,15 @@ const SIGN = { L: -1, R: 1 };          // the character's left is -X (it faces -
 export const PALM_IN_GRIP = new THREE.Vector3(0, -0.01, -0.03);
 // Where the wrist sits in WebXR grip space (origin = middle of the fist; +Y runs up the forearm).
 const WRIST_IN_GRIP = { L: new THREE.Vector3(-0.01, 0.075, 0.015), R: new THREE.Vector3(0.01, 0.075, 0.015) };
-const ARM_BONES = /^(Shoulder|UpperArm|LowerArm|Hand|Thumb|Index|Middle|Ring|Pinky)/;
+// Hands can get further from your shoulders than the figure's arms are long: your own arms may be longer, and
+// a push or a climb takes a hand further still. The arms stretch up to this many times their length, so they
+// still come from the shoulders.
+const STRETCH = 1.6;
+/**
+ * How many times its length an arm gets for a hand this far off (in arm's lengths). From 0.9 on that's a
+ * little more than it needs, so the elbow eases straight instead of snapping.
+ */
+const stretchFor = (far) => (far < 0.9 ? 1 : Math.min(STRETCH, far / (1 - 0.1 * Math.exp((0.9 - far) / 0.1))));
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -93,6 +102,12 @@ export class PlayerAvatar {
       b.userData.restPos = _v.clone();
       b.userData.restLocal = b.quaternion.clone();
     });
+    // Which of its own axes an arm bone lies along (1 or 0 each), to stretch it that way only.
+    for (const s of SIDES) for (const n of ['UpperArm', 'LowerArm']) {
+      const { restWorldQuat } = this.bone(`${n}.${s}`).userData;
+      const a = new THREE.Vector3(1, 0, 0).applyQuaternion(_q.copy(restWorldQuat).invert());
+      this.bone(`${n}.${s}`).userData.along = a.multiply(a);
+    }
     const P = (n) => this.bone(n).userData.restPos;
     const shoulder = P('UpperArm.R');
     this.dims = {
@@ -124,6 +139,8 @@ export class PlayerAvatar {
     this.bones = bones;
     this.root.add(model);
     model.updateWorldMatrix(true, true); // it's in its rest pose: measure it
+    // Every part of an arm hangs from the shoulder itself, so that a stretched one doesn't skew the next.
+    for (const s of SIDES) for (const n of ['LowerArm', 'Hand']) this.bone(`Shoulder.${s}`).attach(this.bone(`${n}.${s}`));
     const eyes = new THREE.Vector3(0, 1.636, -0.09);
     if (eyesMesh) {
       eyesMesh.geometry.computeBoundingBox();
@@ -145,36 +162,18 @@ export class PlayerAvatar {
     }
 
     if (this.local) {
-      // First person: keep only what's skinned to the arms (sleeves and hands).
+      // First person: only the sleeves and hands.
       if (eyesMesh) eyesMesh.visible = false;
-      for (const mesh of skinned) this._keepArms(mesh);
+      for (const mesh of skinned) {
+        const arms = sleeves(mesh);
+        if (arms) mesh.geometry = arms; else mesh.visible = false;
+      }
     } else if (eyesMesh) {
       const dict = eyesMesh.morphTargetDictionary || {};
       this.eyes = { mesh: eyesMesh, wide: dict.Wide, narrow: dict.Narrow, mat: eyesMesh.material };
       eyesMesh.material.emissiveIntensity = 0.6;
     }
     if (this.layer !== null) this.root.traverse((o) => o.layers.set(this.layer));
-  }
-
-  /** Cut a skinned mesh down to the triangles that move only with the arm bones. */
-  _keepArms(mesh) {
-    const geo = mesh.geometry.clone();
-    const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
-    if (!si || !sw || !mesh.skeleton) { mesh.visible = false; return; }
-    const armBone = mesh.skeleton.bones.map(b => ARM_BONES.test(b.userData.name || b.name));
-    const keep = new Uint8Array(si.count);
-    for (let i = 0; i < si.count; i++) {
-      let w = 0;
-      for (let k = 0; k < 4; k++) if (armBone[si.getComponent(i, k)]) w += sw.getComponent(i, k);
-      keep[i] = w > 0.99 ? 1 : 0;
-    }
-    const src = geo.index ? geo.index.array : Array.from({ length: si.count }, (_, i) => i);
-    const out = [];
-    for (let i = 0; i < src.length; i += 3) {
-      if (keep[src[i]] && keep[src[i + 1]] && keep[src[i + 2]]) out.push(src[i], src[i + 1], src[i + 2]);
-    }
-    geo.setIndex(out);
-    mesh.geometry = geo;
   }
 
   // ---------- input ----------
@@ -315,15 +314,15 @@ export class PlayerAvatar {
   /** Two-bone arm: shoulder to the wrist under your controller, elbow bent the natural way. */
   _arm(s, chestTop, bodyQ, dt) {
     const D = this.dims, P = this.pose[s], x = SIGN[s];
-    const UPPER = D.upper, LOWER = D.lower;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(bodyQ);
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(bodyQ);
     const S = chestTop.clone().addScaledVector(right, x * D.shoulderW);
     const W = WRIST_IN_GRIP[s].clone().applyQuaternion(P.quat).add(P.pos);
-    // Out of reach: the shoulder comes forward to meet the hand (out of sight on your own body).
-    const reach = UPPER + LOWER - 0.002;
+    // Out of reach the arm stretches, and past that the shoulder comes forward to meet the hand.
     const toW = W.clone().sub(S);
     let c = toW.length();
+    const stretch = stretchFor(c / (D.upper + D.lower));
+    const UPPER = D.upper * stretch, LOWER = D.lower * stretch, reach = (UPPER + LOWER) * 0.9999;
     if (c > reach) { S.addScaledVector(toW, (c - reach) / c); c = reach; }
     c = Math.max(c, Math.abs(UPPER - LOWER) + 0.02);
     const d = toW.copy(W).sub(S).normalize();
@@ -360,6 +359,10 @@ export class PlayerAvatar {
       nFore.applyAxisAngle(lowerDir, ang * 0.5);
     }
 
+    for (const n of ['UpperArm', 'LowerArm']) {
+      const b = this.bone(`${n}.${s}`);
+      b.scale.copy(b.userData.along).multiplyScalar(stretch - 1).addScalar(1);
+    }
     const clav = chestTop.clone().addScaledVector(right, x * 0.03);
     this._frame(this.bone(`Shoulder.${s}`), clav, S.clone().sub(clav).normalize(), new THREE.Vector3(0, x, 0), restDir, restN);
     this._frame(this.bone(`UpperArm.${s}`), S, upperDir, n, restDir, restN);
