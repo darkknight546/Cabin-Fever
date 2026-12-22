@@ -97,46 +97,80 @@ export function planRoute(from, to, nav) {
 
 // ---------- round things in the way ----------
 
-const AHEAD = 4; // metres ahead that it starts to go round something
+const AHEAD = 4;     // metres ahead that it starts to go round something
+const SPARE = 0.12;  // metres of room to spare as it goes round
+
+/** The angle `a`, turned by whole circles until it's within half a circle of `near`. */
+const beside = (a, near) => a - Math.round((a - near) / (Math.PI * 2)) * Math.PI * 2;
+
+/** The first thing it would walk into on its way from `from` to `aim` (`to` is where it's going in the end). */
+function inTheWay(from, aim, to, obstacles, body, skip) {
+  const dx = aim.x - from.x, dz = aim.z - from.z, len = Math.hypot(dx, dz);
+  if (len < 1e-4) return null;
+  const ux = dx / len, uz = dz / len;
+  let hit = null, first = Math.min(len, AHEAD);
+  for (const o of obstacles) {
+    if (skip?.includes(o)) continue;
+    const ox = o.x - from.x, oz = o.z - from.z;
+    // It can always stand where it stands, and get to where it's told to stand.
+    const reach = Math.min(o.r + body, Math.hypot(ox, oz) - 0.01, Math.hypot(o.x - to.x, o.z - to.z) - 0.01);
+    if (reach <= 0) continue;
+    const along = ox * ux + oz * uz, aside = oz * ux - ox * uz;
+    if (along <= 0 || Math.abs(aside) >= reach) continue;
+    const meets = along - Math.sqrt(reach * reach - aside * aside);
+    if (meets < first) { hit = o; first = meets; }
+  }
+  return hit;
+}
 
 /**
- * Where to make for on the way to a spot, so as to go round whatever stands in between (tree
- * trunks, rocks). Call it every frame: it hugs its way round, and holds on to the side it chose.
+ * Where to make for on the way to a spot, so as to go round whatever stands in between: tree trunks,
+ * rocks, and fallen logs, which are rows of round things. Whatever stands too close together to pass
+ * between is gone round as one lump, from end to end, so it never gets caught in the middle of it.
+ * Call it every frame: it hugs its way round, and holds on to the side it chose.
  * @param from       {x, z} where it is
  * @param to         {x, z} where it's going
  * @param obstacles  [{x, z, r}] round things near it
  * @param body       how much room it needs either side
- * @param memo       {thing, side}: kept by the caller from frame to frame
+ * @param memo       {lump, side}: kept by the caller from frame to frame
  * @param out        {x, z} to fill in and return
  */
 export function dodge(from, to, obstacles, body, memo, out = { x: 0, z: 0 }) {
   out.x = to.x; out.z = to.z;
-  let was = null;
-  for (let pass = 0; pass < 3; pass++) {
-    const dx = out.x - from.x, dz = out.z - from.z, len = Math.hypot(dx, dz);
-    if (len < 1e-4) break;
-    const ux = dx / len, uz = dz / len;
-    let hit = null, first = Infinity, side = 0, room = 0;
-    for (const o of obstacles) {
-      if (o === was) continue;
-      const ox = o.x - from.x, oz = o.z - from.z, away = Math.hypot(ox, oz);
-      // It can always stand where it stands, and get to where it's told to stand.
-      const reach = Math.min(o.r + body, away - 0.01, Math.hypot(o.x - to.x, o.z - to.z) - 0.01);
-      if (reach <= 0) continue;
-      const along = ox * ux + oz * uz, aside = oz * ux - ox * uz; // aside > 0: it's on the (-uz, ux) side
-      if (along <= 0 || Math.abs(aside) >= reach) continue;
-      const meets = along - Math.sqrt(reach * reach - aside * aside);
-      if (meets > Math.min(len, AHEAD) || meets >= first) continue;
-      hit = o; first = meets; side = aside > 0 ? -1 : 1; room = o.r + body + 0.12;
-    }
+  let lump = null, way = Math.atan2(to.z - from.z, to.x - from.x);
+  for (let pass = 0; pass < 4; pass++) {
+    const hit = inTheWay(from, out, to, obstacles, body, lump);
     if (!hit) break;
-    if (pass === 0) {
-      if (memo.thing === hit) side = memo.side;
-      else { memo.thing = hit; memo.side = side; }
+    // The lump it's part of: how far round to either side that goes, seen from here (as angles), and
+    // what's at each end of it.
+    lump = [hit];
+    const seen = [beside(Math.atan2(hit.z - from.z, hit.x - from.x), way)];
+    let left = -Infinity, right = Infinity, atLeft = hit, atRight = hit;
+    for (let i = 0; i < lump.length; i++) {
+      const o = lump[i], away = Math.hypot(o.x - from.x, o.z - from.z), room = o.r + body + SPARE;
+      const wide = away > room ? Math.asin(room / away) : Math.PI / 2;
+      if (seen[i] + wide > left) { left = seen[i] + wide; atLeft = o; }
+      if (seen[i] - wide < right) { right = seen[i] - wide; atRight = o; }
+      for (const n of obstacles) {
+        if (Math.hypot(n.x - o.x, n.z - o.z) >= n.r + o.r + body * 2 || lump.includes(n)) continue;
+        lump.push(n);
+        seen.push(beside(Math.atan2(n.z - from.z, n.x - from.x), seen[i]));
+      }
     }
-    out.x = hit.x - uz * side * room;
-    out.z = hit.z + ux * side * room;
-    was = hit;
+    if (left - right > Math.PI * 2 - 0.1) { out.x = to.x; out.z = to.z; break; } // shut in all round: straight through, then
+    // Round by the shorter side. But the first thing in its way it goes on round the way it was going
+    // already, unless the other side has become far shorter.
+    let side = left - way < way - right ? 1 : -1;
+    if (pass === 0) {
+      if (memo.lump?.some((o) => lump.includes(o)) && Math.abs(left + right - way * 2) < 1.2) side = memo.side;
+      memo.lump = lump;
+      memo.side = side;
+    }
+    const end = side > 0 ? atLeft : atRight, away = Math.hypot(end.x - from.x, end.z - from.z), room = end.r + body + SPARE;
+    const far = Math.max(0.6, Math.sqrt(Math.max(0, away * away - room * room)));
+    way = side > 0 ? left : right;
+    out.x = from.x + Math.cos(way) * far;
+    out.z = from.z + Math.sin(way) * far;
   }
   return out;
 }

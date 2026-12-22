@@ -19,12 +19,12 @@ Walker.prototype._load = () => {}; // nothing is drawn here, so they need no mod
 const DT = 1 / 60;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
-/** A clearing with a cabin 6 m square in the middle of it (a window on the left, a door at the back), in some woods. */
+/** A clearing with a cabin 6 m square in the middle of it (a window on the left, a door at the back), in some woods (one tree in three is bare). */
 function night() {
   const world = new CollisionWorld(), rnd = seeded(3), trees = [];
   for (let x = -100; x <= 100; x += 6) for (let z = -100; z <= 100; z += 6) {
     const t = { x: x + rnd() * 3, z: z + rnd() * 3, r: 0.3 }, d = Math.hypot(t.x, t.z);
-    if (d > 8 && d < 100) trees.push(t);
+    if (d > 8 && d < 100) trees.push({ ...t, bare: trees.length % 3 === 0 });
   }
   const forest = {
     trees, edgeAt: () => 110,
@@ -58,12 +58,13 @@ function night() {
 }
 
 /**
- * Run a monster for a while. Fails if it ever turns up near someone, jumps, or goes any way but the
- * way it faces (a step or two aside from behind a trunk is fine). `each` may end it by returning true.
+ * Run a monster for a while. Fails if it ever turns up near someone, jumps, goes any way but the way it
+ * faces (slow steps aside behind a trunk are fine), or keeps starting a clip over. `each` may end it by
+ * returning true.
  */
 function run(cr, ctx, seconds, each = () => false, { fastest = 4.6 } = {}) {
   const p = cr.root.position, was = V(0, 0, 0);
-  let shown = cr.root.visible, state = cr.state, far = 0, wrong = 0;
+  let shown = cr.root.visible, state = cr.state, far = 0, wrong = 0, seq = cr.seq, over = 0;
   was.copy(p);
   for (let t = 0; t < seconds; t += DT) {
     cr.update(DT, ctx);
@@ -72,12 +73,14 @@ function run(cr, ctx, seconds, each = () => false, { fastest = 4.6 } = {}) {
     else if (shown && !['climb', 'climbIn'].includes(cr.state) && !['climb', 'climbIn'].includes(state)) {
       assert.ok(step < fastest * DT + 1e-6, `it goes ${(step / DT).toFixed(1)} m/s (${state} to ${cr.state})`);
       far += step;
-      if (step > 1e-5) {
+      if (step > 1e-5 && !(cr.hidden && step < 0.5 * DT)) {
         const ahead = -((p.x - was.x) * Math.sin(cr.root.rotation.y) + (p.z - was.z) * Math.cos(cr.root.rotation.y)) / step;
         if (ahead < 0.5) wrong += step;
       }
     }
-    was.copy(p); shown = cr.root.visible; state = cr.state;
+    over = cr.seq === seq ? 0 : over + 1;
+    assert.ok(over < 4, `it plays ${cr._wanted} from the top every frame (${state} to ${cr.state})`);
+    was.copy(p); shown = cr.root.visible; state = cr.state; seq = cr.seq;
     if (each(t)) break;
   }
   assert.ok(wrong < 1.5 + far * 0.02, `it goes the way it faces (${wrong.toFixed(2)} of ${far.toFixed(0)} m it did not)`);
@@ -121,6 +124,46 @@ test('the Stilt stands still while you look at it', () => {
   assert.ok(!ctx.dead);
   run(stilt, ctx, 60, () => { look(false); return ctx.dead; });
   assert.ok(ctx.dead, 'then you turn your back');
+});
+
+test('it hides behind a bare trunk if there is one, where its face shows when it peeks', () => {
+  const { level, sfx, ctx, me } = night(), stilt = new Stilt(level, sfx), from = { x: 40, z: 24 };
+  me.pos.set(20, 0.7, 12);
+  me.dir.set(-1, 0, 0);
+  ctx.prey = me;
+  const way = (t) => Math.hypot(t.x - from.x, t.z - from.z), left = (t) => Math.hypot(t.x - me.pos.x, t.z - me.pos.z);
+  const near = level.forest.trees.filter((t) => way(t) < 8.5 && left(t) < left(from) - 2);
+  assert.ok(near.length > 2, `${near.length} trunks to choose from`);
+  for (const t of near) t.bare = false;
+  const bare = near[near.length - 1];
+  bare.bare = true;
+  stilt._comeFrom(from, me.pos);
+  stilt.state = 'lurk';
+  run(stilt, ctx, 20, () => stilt.hidden);
+  assert.equal(stilt.tree, bare);
+  assert.ok(stilt.hidden && Math.hypot(stilt.root.position.x - bare.x, stilt.root.position.z - bare.z) < 1);
+});
+
+test('from behind a bare trunk they really look round it, and behind a pine they keep still', () => {
+  for (const kind of [Stilt, Hollow]) {
+    let longest = 0;
+    for (let i = 0; i < 8 && longest < 1.3; i++) { // now and then there isn't a bare one on its way
+      const { level, sfx, ctx, me, e } = night(), cr = new kind(level, sfx);
+      me.pos.set(...(kind === Stilt ? [20, 0.7, 12] : [2, 0.7, 2]));
+      me.dir.set(0, -1, 0); // looking at the floor
+      if (kind === Stilt) { ctx.prey = me; cr.arrive(); } else cr.visit(e, 'attack', { attackSeconds: 5 });
+      let looks = 0, seq = -1, at = null;
+      run(cr, ctx, 120, () => {
+        const tree = kind === Stilt ? cr.tree : cr.path?.[cr.leg];
+        looks = cr.hidden && cr._wanted === 'Peek' && cr.seq === seq && tree === at ? looks + DT : 0;
+        if (looks) assert.ok(tree.bare, 'its face would be lost in the needles');
+        longest = Math.max(longest, looks);
+        seq = cr.seq; at = tree;
+        return ctx.dead || !['arrive', 'roam', 'lurk', 'sneak'].includes(cr.state);
+      });
+    }
+    assert.ok(longest > 1.3, `${kind.name}: it looks for ${longest.toFixed(1)} s`);
+  }
 });
 
 test('close behind you it rises up before it runs, and it cannot run for long', () => {

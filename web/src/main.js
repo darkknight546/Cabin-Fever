@@ -30,10 +30,10 @@ const ctx = { renderer, scene, world: new CollisionWorld(), level: null };
 ctx.player = new Player(ctx);
 ctx.sfx = new Sfx(ctx.player.camera);
 
-// A flashlight on your head, used at night.
+// A flashlight on your head, used at night: it shines the way you look, a little downward.
 const torch = new THREE.SpotLight(0xffeedd, 0, 22, Math.PI / 6, 0.5, 1.4);
 torch.position.set(0.15, -0.2, 0);
-torch.target.position.set(0, -0.35, -1);
+torch.target.position.set(0.13, -0.35, -1);
 ctx.player.camera.add(torch, torch.target);
 ctx.torch = torch;
 

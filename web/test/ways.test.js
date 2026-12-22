@@ -2,19 +2,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dodge, FloorMap, Ways } from '../src/game/nav.js';
+import { layoutForest, walkingRound } from '../src/levels/forest-layout.js';
+import { seeded } from '../src/levels/build.js';
 
-/** Walk a point from a to b the way a monster would, steering by dodge(). Returns the closest it came to each thing. */
-function walk(from, to, things, body = 0.4) {
+/**
+ * Walk a point from a to b the way a monster would, steering by dodge(). Returns the closest it came to
+ * each thing. near(p): the things round about, if there are too many to look at them all.
+ */
+function walk(from, to, things, body = 0.4, near = () => things) {
   const p = { ...from }, memo = {}, out = { x: 0, z: 0 }, closest = things.map(() => Infinity);
   let steps = 0, gone = 0;
   while (Math.hypot(to.x - p.x, to.z - p.z) > 0.1 && steps++ < 5000) {
-    dodge(p, to, things, body, memo, out);
+    dodge(p, to, near(p), body, memo, out);
     const d = Math.hypot(out.x - p.x, out.z - p.z), s = Math.min(d, 0.04) / d;
     p.x += (out.x - p.x) * s; p.z += (out.z - p.z) * s;
     gone += Math.min(d, 0.04);
     things.forEach((o, i) => { closest[i] = Math.min(closest[i], Math.hypot(o.x - p.x, o.z - p.z) - o.r); });
   }
-  return { arrived: steps < 5000, closest, gone };
+  return { arrived: steps < 5000, closest, gone, end: p };
 }
 
 test('it goes round a trunk in its way, not through it, and not far out of its way', () => {
@@ -32,6 +37,41 @@ test('it finds its way through a thick stand of trees', () => {
   const { arrived, closest } = walk({ x: 0, z: 0.4 }, { x: 24, z: -0.3 }, things);
   assert.ok(arrived);
   assert.ok(Math.min(...closest) > 0.2, `never squeezes through a trunk (${Math.min(...closest).toFixed(2)} m)`);
+});
+
+/** A fallen log, 4.4 m from end to end: a row of round things. */
+const log = (x, z, yaw) => Array.from({ length: 9 }, (_, i) => ({ x: x + Math.cos(yaw) * (i - 4) * 0.55, z: z + Math.sin(yaw) * (i - 4) * 0.55, r: 0.35 }));
+
+test('it goes round the end of a fallen log, whichever way it lies', () => {
+  for (let yaw = 0; yaw < Math.PI; yaw += 0.2) for (const aside of [0, 0.7, -1.4]) {
+    const { arrived, closest, gone } = walk({ x: 0, z: 0 }, { x: 12, z: 0 }, log(6, aside, yaw));
+    assert.ok(arrived, `log at ${yaw.toFixed(1)}, ${aside}`);
+    assert.ok(Math.min(...closest) > 0.3, `${Math.min(...closest).toFixed(2)} m from it`);
+    assert.ok(gone < 14.5, `${gone.toFixed(1)} m for a 12 m walk`);
+  }
+});
+
+test('it gets out of a nook between a log, a stump and a tree', () => {
+  const things = [...log(6, 0, Math.PI / 2), { x: 5.1, z: 2.4, r: 0.5 }, { x: 4.9, z: -2.3, r: 0.33 }, { x: 4.1, z: -2.6, r: 0.33 }];
+  for (const z of [0, 1, -1]) {
+    const { arrived, gone } = walk({ x: 5.1, z }, { x: 12, z: 0 }, things);
+    assert.ok(arrived && gone < 16, `${gone.toFixed(1)} m`);
+  }
+});
+
+test('nothing in the real woods ever stops it', () => {
+  const { solid, trees } = walkingRound(layoutForest({ radius: 120, seed: 7 })), rnd = seeded(5), squares = new Map(), id = (x, z) => Math.floor(x / 8) * 8192 + Math.floor(z / 8);
+  for (const o of solid) { const k = id(o.x, o.z); if (squares.has(k)) squares.get(k).push(o); else squares.set(k, [o]); }
+  const near = (p) => { const l = []; for (const dx of [-8, 0, 8]) for (const dz of [-8, 0, 8]) l.push(...(squares.get(id(p.x + dx, p.z + dz)) || [])); return l.filter((o) => Math.hypot(o.x - p.x, o.z - p.z) < 7 + o.r); };
+  const inner = trees.filter((t) => Math.hypot(t.x, t.z) < 105), by = () => { const t = inner[Math.floor(rnd() * inner.length)]; return { x: t.x + 0.62, z: t.z }; };
+  let far = 0, gone = 0;
+  for (let i = 0; i < 150; i++) {
+    const a = by(), b = by(), w = walk(a, b, [], 0.45, near);
+    assert.ok(w.arrived, `from ${a.x.toFixed(1)}, ${a.z.toFixed(1)} to ${b.x.toFixed(1)}, ${b.z.toFixed(1)} it gets as far as ${w.end.x.toFixed(1)}, ${w.end.z.toFixed(1)}`);
+    far += Math.hypot(b.x - a.x, b.z - a.z);
+    gone += w.gone;
+  }
+  assert.ok(gone < far * 1.12, `${(gone / far).toFixed(2)} times as far as the crow flies`);
 });
 
 test('it can stand right behind the trunk it hides behind', () => {

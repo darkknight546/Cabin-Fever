@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { segmentBlocked } from '../collision.js';
 import { smoothstep } from './gait.js';
-import { Walker, flat, rand, pick, nearest } from './creature.js';
+import { Walker, flat, rand, pick, pickTrunk, nearest } from './creature.js';
 
 export const HOLLOW = {
   name: 'hollow', snapScale: 0.15,
@@ -19,9 +19,9 @@ export const HOLLOW = {
   steer: { turnTime: 0.3, maxTurn: 3.2, accelTime: 0.5, brakeTime: 0.3, decel: 2.5 },
   fades: { foot: 0.45, Peek: 0.6, Strike: 0.12, Flinch: 0.12, ClimbIn: 0.4 },
   legs: [['ThighL', 'ShinL', 'FootL', ['Toe1aL', 'Toe0aL', 'Toe2aL']], ['ThighR', 'ShinR', 'FootR', ['Toe1aR', 'Toe0aR', 'Toe2aR']]],
-  neck: ['neck2', 'neck4', 'head'], look: { side: 1.1, up: 0.5, time: 0.4 },
+  neck: ['neck2', 'neck4', 'head'], look: { side: 1.1, up: 0.5, time: 0.4 }, face: [0, 0.11, 0.13],
   feet: { lift: 0.13, speed: 1.3 },
-  height: 1.73, hips: 0.89, girth: 0.24, room: 0.38, step: { volume: 0.6, rate: 1.1 },
+  height: 1.73, hips: 0.89, girth: 0.24, room: 0.38, stoop: 0.35, step: { volume: 0.6, rate: 1.1 },
 };
 
 const REACH = 1.0;       // metres: near enough to get hold of you
@@ -30,6 +30,9 @@ const CLIMB = 3.4;       // seconds to come through a window
 const FUSE_BLOWS = 3;    // this many blows and the fuse box is dead
 const GATHERS = 0.9;     // seconds it takes to straighten up and look round once it's in
 const ROAM = 16;         // in the dark it goes after anyone this near the middle of the cabin
+const LEAN = 0.5;        // metres it steps out from behind a trunk to look round it
+const LOOKS = 1.8;       // seconds it looks for
+const STARED = 7;        // seconds of being stared at, and it gives up
 
 // Through a window, head first: how far along its hips are (metres from the spot outside it, the
 // wall is at 1), how high they are, and how far over it's bent (radians), at each moment (0 to 1).
@@ -211,10 +214,11 @@ export class Hollow extends Walker {
       const next = this.trees.filter((t) => t !== cur && flat(t, goal) < here - 2.5 && flat(t, cur) < 11 && (t === goal || Math.hypot(t.x, t.z) > 6));
       if (!next.length) break;
       next.sort((a, b) => flat(a, goal) - flat(b, goal));
-      cur = !e && next[0] === goal ? goal : pick(next.slice(0, 4));
+      cur = !e && next[0] === goal ? goal : pickTrunk(next.slice(0, 4));
       path.push(cur);
     }
     if (!e && cur !== goal) path.push(goal);
+    if (e) this.lean = pick([-LEAN, LEAN]);
     this.path = path;
     this.leg = 0;
     this.hidden = false;
@@ -227,12 +231,13 @@ export class Hollow extends Walker {
     const at = this.sightAt, eye = nearest(ctx.heads, at).pos;
     const near = this.trees.filter((t) => { const d = flat(t, at); return d > 9 && d < Math.min(17, ctx.sight) && Math.hypot(t.x, t.z) > 6; });
     for (let i = 0; i < 14 && near.length; i++) {
-      const t = near.splice(Math.floor(Math.random() * near.length), 1)[0];
+      const t = pickTrunk(near);
+      near.splice(near.indexOf(t), 1);
       for (const side of [1, -1]) {
-        this.behind(t, eye, side * 0.5, _w).setY(1.6);
-        if (!segmentBlocked(ctx.world, eye, _w, (c) => c.blocksSight)) { this.lean = side * 0.5; return t; }
+        this.behind(t, eye, side * LEAN, _w).setY(1.6);
+        if (!segmentBlocked(ctx.world, eye, _w, (c) => c.blocksSight)) { this.lean = side * LEAN; return t; }
       }
-      if (i === 13) { this.lean = 0.5; return t; }
+      if (i === 13) { this.lean = LEAN; return t; }
     }
     return null;
   }
@@ -247,25 +252,30 @@ export class Hollow extends Walker {
   _sneak(dt, ctx, seen) {
     if (!this.path) { if (!this._plan(ctx)) { this.hide(); return; } }
     if (this._startHunt(ctx)) return;
-    const p = this.root.position, eye = nearest(ctx.heads, p).pos, last = this.leg === this.path.length - 1;
-    const was = this.hidden;
-    if (!this._creep(dt, this.behind(this.path[this.leg], eye, 0, this._spot), seen, ctx, this._hurry(ctx), 7)) {
-      if (this.frozenFor >= 7) this.leave(); // stared at for long enough, it gives up
+    const p = this.root.position, eye = nearest(ctx.heads, p).pos, tree = this.path[this.leg], last = this.leg === this.path.length - 1;
+    // Behind cover it waits, and steps out to look before it goes on (not from behind a pine: you'd never see it).
+    const was = this.hidden, looking = was && tree.bare && this.timer < LOOKS;
+    if (!this._creep(dt, this.behind(tree, eye, looking ? this.lean : 0, this._spot), seen, ctx, this._hurry(ctx), STARED)) {
+      if (this.frozenFor >= STARED) this.leave();
       return;
     }
-    if (!was) this.timer = this.apart(ctx, p.x, p.z) > ctx.sight ? 0 : rand(0.9, 3);
-    // Behind cover: it waits, and leans out to look before it goes on.
+    if (last && !this.entrance) { // this is the one it came to be seen at
+      this.state = 'sighting';
+      this.timer = this.sightSeconds;
+      this.watchedFor = 0;
+      return;
+    }
+    if (!was) this.timer = this.apart(ctx, p.x, p.z) > ctx.sight ? 0 : rand(0.9, 3) + (tree.bare ? 0.6 : 0);
     this.timer -= dt;
-    this.steer.face(this.entrance?.center || eye);
-    if (this.timer < 1) this.play('Peek');
-    if (this.timer > 0 || seen) return;
+    if (this.timer > 0 || seen) {
+      this.steer.face(looking || !this.entrance ? eye : this.entrance.center);
+      this.play(looking ? 'Peek' : 'Idle');
+      if (this.timer <= 0 && (this.frozenFor += dt) >= STARED) this.leave();
+      return;
+    }
     this.hidden = false;
     this.frozenFor = 0;
-    if (!last) { this.leg++; return; }
-    if (this.entrance) { this.state = 'approach'; return; }
-    this.state = 'sighting';
-    this.timer = this.sightSeconds;
-    this.watchedFor = 0;
+    if (last) this.state = 'approach'; else this.leg++;
   }
 
   /** Looking round a trunk at you. Once you've had a good look back, it draws in and goes. */
