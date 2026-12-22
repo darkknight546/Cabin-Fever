@@ -20,8 +20,15 @@ const GRAVITY = 9.8;
 const STIFF = [1, 0.18, 0.09, 0.04, 0.025];  // pull toward the rest shape per step, by row (0 = waist)
 const DAMP = 0.968;                          // velocity kept per step (air drag: the hem trails, then settles)
 const FRICTION = 0.5;                        // horizontal velocity lost per step on the ground
-const LIFT = 0.012;                          // how far a particle's centre stays above the ground
-const SPREAD = 0.9;                          // rest shape under the ground spreads out this much per metre
+// How far a particle's centre stays above the ground: enough to clear thin layers laid on top of the
+// ground that the ground height doesn't know about, such as the trampled dirt round the campfire (2.5 cm).
+export const LIFT = 0.03;
+const SPREAD = 0.5;                          // rest shape under the ground spreads out this much per metre
+// Neighbouring strands may drift apart to 1.12x their rest gap (no tearing) while hanging. Where the
+// rest shape is deep under the ground (sitting low, the waist near the ground), the cloth pools round
+// the figure instead, so the allowed gap grows: up to 1.12 + POOL times, at POOL_DEPTH or deeper.
+export const POOL = 0.5;
+const POOL_DEPTH = 0.5;
 const ITER = 3;
 
 const _d = new THREE.Vector3(), _e = new THREE.Vector3(), _t = new THREE.Vector3();
@@ -70,6 +77,7 @@ export class RobeCloth {
     this.q = this.rest.map((r) => r.map((v) => v.clone()));   // particles a step ago
     this.t = this.rest.map((r) => r.map(() => V()));           // where the rest shape puts them now
     this.g = this.rest.map((r) => r.map(() => 0));             // ground height under each particle
+    this.pool = this.rest.map((r) => r.map(() => 0));          // how far each one's rest place is under the ground (0..1)
     this.centre = this.restCentre.map(() => V());
     this.lastWaist = V();
     this.hPrev = STEP;
@@ -127,6 +135,7 @@ export class RobeCloth {
       for (let j = 0; j < N; j++) {
         _t.copy(t[j][k]);
         const under = g[j][k] + LIFT - _t.y;
+        this.pool[j][k] = Math.min(1, Math.max(0, under) / POOL_DEPTH);
         if (under > 0) {
           _e.set(_t.x - c.x, 0, _t.z - c.z);
           const r = _e.length();
@@ -149,14 +158,16 @@ export class RobeCloth {
           else { P[k - 1].addScaledVector(_d, e * 0.5); P[k].addScaledVector(_d, -e * 0.5); }
         }
       }
-      // neighbouring strands neither drift apart (no tearing) nor cross (bunching is fine)
+      // neighbouring strands neither drift apart (no tearing) nor cross (bunching is fine); sitting
+      // low, they may part further where they lie on the ground, so the robe pools out round the figure
       for (let k = 1; k < K; k++) {
         for (let j = 0; j < N; j++) {
-          const a = p[j][k], b = p[(j + 1) % N][k];
+          const n = (j + 1) % N, a = p[j][k], b = p[n][k];
           _d.subVectors(b, a);
           const d = _d.length(), r = this.gap[k][j];
+          const far = r * (1.12 + POOL * 0.5 * (this.pool[j][k] + this.pool[n][k]));
           let e = 0;
-          if (d > r * 1.12) e = (d - r * 1.12) / d;
+          if (d > far) e = (d - far) / d;
           else if (d < r * 0.45 && d > 1e-7) e = (d - r * 0.45) / d;
           if (e) { a.addScaledVector(_d, e * 0.5); b.addScaledVector(_d, -e * 0.5); }
         }
