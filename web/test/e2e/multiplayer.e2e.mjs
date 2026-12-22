@@ -326,7 +326,7 @@ try {
     h._indoors(d._knows());
   });
   await waitFor(cedar, () => { const h = window.__ctx.level.director.attackers[0]; return h.root.visible && ['toPower', 'smash'].includes(h.state); }, null, 'A Hollow is in the cabin, going for the fuse box, and Cedar sees it');
-  await waitFor(birch, () => window.__ctx.level.director.attackers[0].state === 'smash' || !window.__ctx.level.director.powerOn, null, 'It gets there, right beside Birch');
+  await waitFor(birch, () => window.__ctx.level.director.attackers[0].state === 'smash' || !window.__ctx.level.director.powerOn, null, 'It gets there, right beside Birch', 40000); // (4.6 s in the game, and three games drawn by one small machine run several times slower)
   check(!await get(birch, lost), "With the lights on it doesn't touch Birch");
   await waitFor(cedar, () => !window.__ctx.level.director.powerOn, null, 'It beats the fuse box until the lights die');
   await waitFor(birch, lost, null, 'Then it gets hold of someone, and the night is lost');
