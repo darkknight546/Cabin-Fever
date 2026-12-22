@@ -12,6 +12,7 @@ import { BoxCollider } from '../collision.js';
 import { Entrance } from '../game/barricade.js';
 import { Board, Hammer, BOARD_SIZE } from '../game/items.js';
 import { Director } from '../game/director.js';
+import { FloorMap, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
 import { Generator, buildWire, GENERATOR, TRAIL } from './generator.js';
 import { Batch, box, xform, seeded } from './build.js';
@@ -33,12 +34,10 @@ const SLOT_DEPTH = R + 0.035 + BOARD_SIZE.d / 2 + 0.006;
 const YARD = [-4.3, 5.3, -4.0, 4.9];
 
 // Openings: which wall, position along it, kind. Doors hinge on one side (-1/+1 along the wall)
-// and swing inward. `via`: where a creature walks through on its way in (the gap in the porch
-// railing), so it doesn't walk through the rails.
-const RAIL_GAP = [PORCH.stepX, PORCH.z1 + 0.7];
+// and swing inward.
 const OPENINGS = [
-  { id: 'front-door', wall: 'front', u: 0.8, kind: 'door', name: 'front door', hinge: -1, via: [RAIL_GAP] },
-  { id: 'front-window', wall: 'front', u: -1.6, kind: 'window', name: 'front window', via: [RAIL_GAP, [0.45, PORCH.z0 + 1.1]] },
+  { id: 'front-door', wall: 'front', u: 0.8, kind: 'door', name: 'front door', hinge: -1 },
+  { id: 'front-window', wall: 'front', u: -1.6, kind: 'window', name: 'front window' },
   { id: 'back-window', wall: 'back', u: 1.4, kind: 'window', name: 'back window' },
   { id: 'back-door', wall: 'back', u: -1.2, kind: 'door', name: 'back door', hinge: 1 },
   { id: 'left-window', wall: 'left', u: 0, kind: 'window', name: 'left window' },
@@ -68,7 +67,6 @@ export class CabinLevel extends Level {
     Object.assign(mats, {
       lamp: new THREE.MeshBasicMaterial({ color: 0xffc070 }),
       lampOff: PS1.material({ color: 0x302820 }),
-      lever: PS1.material({ color: 0xaa2a1a }),
       door: PS1.material({ map: tex('cabin/DoorWood', 1, 1, 'Planks'), vertexColors: true }),
       iron: PS1.material({ vertexColors: true }),
       bolt: PS1.material({ color: 0x3c3a38 }),
@@ -107,18 +105,42 @@ export class CabinLevel extends Level {
       paths: [{ points: TRAIL, width: 2.6 }],
     });
     this.generator.block(this.forest);
+    for (const [x, z, r] of [[4.6, 1.3, 0.27], [3.55, -3.03, 0.31], [-3.5, 1.35, 0.45]]) this.forest.block(x, z, r); // chopping block, rain barrel, chimney
 
+    this._ways();
     this._items();
-    // How the crawler gets round: the cabin and porch are one solid box (plus a margin for its
-    // body), with a way onto the deck through the gap in the railing.
-    const M = 0.45, EXT = 0.24;
-    this.nav = {
+    this.director = new Director(this, ctx, lengthScale, night);
+  }
+
+  /**
+   * How the monsters get about. Outside, the cabin and porch are one solid box (plus a margin for
+   * a body), with a way onto the deck through the gap in the railing. Inside, round the furniture.
+   */
+  _ways() {
+    const M = 0.45, EXT = 0.24, inside = (p) => this.isInside(p);
+    const nav = {
       box: [-(HALF_X + R + EXT) - M, HALF_X + R + EXT + M, -(HALF_Z + R + EXT) - M, PORCH.z1 + M],
       porch: [PORCH.x0, PORCH.x1, PORCH.z0, PORCH.z1],
-      gate: { x: RAIL_GAP[0], z: RAIL_GAP[1] },
+      gate: { x: PORCH.stepX, z: PORCH.z1 + 0.7 },
       porchIn: { x: PORCH.stepX, z: PORCH.z1 - 0.5 },
     };
-    this.director = new Director(this, ctx, lengthScale, night);
+    const body = 0.24, near = [];
+    const floor = new FloorMap([-IN_X, IN_X, -IN_Z, IN_Z], (x, z) => {
+      for (const y of [0.36, 0.7, 1.05, 1.4]) {
+        _v.set(x, y, z);
+        for (const c of this.world.gather(_v, _v, body, near)) if (!c.owner?.door && c.penetration(_v, body, _k) > 0) return true;
+      }
+      return false;
+    });
+    const doors = this.entrances.filter((e) => e.kind === 'door').map((e) => ({
+      door: e, inside: floor.nearest(e.center.clone().addScaledVector(e.normal, -0.75)), middle: e.center, outside: e.outside,
+      // Going out they open it themselves (unless it's boarded). Coming in, it has to be open.
+      passable: (goingOut) => (goingOut ? e.model.boardCount === 0 : e.model.openness > 0.75),
+    }));
+    this.ways = new Ways({ nav, floor, doors, inside });
+    this.fuseSpot = new THREE.Vector3().copy({ y: 0, ...floor.nearest({ x: this.fuseBox.pos.x - 0.15, z: this.fuseBox.pos.z + 0.6 }) });
+    // Where one coming through a window ends up has to be clear floor too.
+    for (const e of this.entrances) if (!floor.isOpen(e.inside.x, e.inside.z)) { const p = floor.nearest(e.inside); e.inside.set(p.x, 0, p.z); }
   }
 
   // ---------- building ----------
@@ -169,7 +191,6 @@ export class CabinLevel extends Level {
       id: o.id, name: o.name, kind: o.kind, model, center, normal: w.normal.clone(), along,
       outside: center.clone().addScaledVector(w.normal, 1.0).setY(0),
       inside: center.clone().addScaledVector(w.normal, -1.3).setY(0),
-      via: o.via ? o.via.map(([x, z]) => new THREE.Vector3(x, 0, z)) : null,
       width: o.w, top: o.top, bottom: o.bottom,
       boards: new Array(o.slots).fill(null), slots: [], lastWatched: 0,
     };
@@ -635,7 +656,8 @@ export class CabinLevel extends Level {
     if (this.fuseBox.told > 0) return;
     this.fuseBox.told = 4;
     this.ctx.sfx.play('fuse_dead', this.fuseBox.pos);
-    this.ctx.player.banner('', 'The fuses are fine. Follow the wire out back to the generator.', '#ffd9a0');
+    const say = ['', 'Nothing here works without power. Follow the wire out back to the generator.', '#ffd9a0'];
+    if (this.ctx.net) this.ctx.net.bannerFor(null, ...say); else this.ctx.player.banner(...say); // only you touched it
   }
 
   /** A board let go of: snap it into a free slot if it's held up to an entrance. */
@@ -741,12 +763,12 @@ export class CabinLevel extends Level {
     }
   }
 
-  /** Someone hit the crawler (with the hammer). */
-  hitCrawler() {
-    this.director.crawler.hit();
+  /** Someone hit a monster with the hammer. i: which of the director's creatures. */
+  hitMonster(i) {
+    this.director.creatures[i]?.hit();
   }
 
-  /** Dusk of a new night: broken boards are gone, whole ones lie out in the clearing again, bolts are mended. */
+  /** A new day: broken boards are gone, whole ones lie out in the clearing again, bolts are mended. */
   restock() {
     for (const e of this.entrances) if (e.kind === 'door') e.model.mendBolt();
     const rnd = Math.random;
@@ -769,10 +791,10 @@ export class CabinLevel extends Level {
 
   _tryHammer(hammer) {
     if (hammer.cooldown > 0 || hammer.headVelocity.length() < 1.0) return;
-    // A swing that connects with the crawler drives it off.
-    const cr = this.director.crawler;
-    if (hammer.headVelocity.length() > 1.6 && cr.hitTest(hammer.headPos)) {
-      this.hitCrawler();
+    // A swing that connects with a monster staggers it, or drives it off.
+    const hit = hammer.headVelocity.length() > 1.6 ? this.director.creatures.findIndex((c) => c.hitTest(hammer.headPos)) : -1;
+    if (hit >= 0) {
+      this.hitMonster(hit);
       hammer.cooldown = 0.5;
       const hand = this.ctx.player.hands.find(h => h.held === hammer);
       if (hand) this.ctx.player.buzz(hand, 1, 160);
@@ -810,8 +832,8 @@ export class CabinLevel extends Level {
       return;
     }
     if (held?.kind === 'hammer') {
-      const cr = this.director.crawler;
-      if (cr.root.visible && cr.facePos().distanceTo(head) < 2.4) { this.hitCrawler(); return; }
+      const hit = this.director.creatures.findIndex((c) => c.root.visible && c.facePos().distanceTo(head) < 2.4);
+      if (hit >= 0) { this.hitMonster(hit); return; }
       let best = null, bestD = 2.2;
       for (const e of this.entrances) e.boards.forEach((b, i) => {
         if (b && e.model.slots[i].state === 'loose') {

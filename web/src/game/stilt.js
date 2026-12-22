@@ -1,0 +1,224 @@
+// The Stilt: pale, far too tall, all joints. It never comes to the cabin. Once it's dark it walks in
+// from the far end of the woods and wanders among the trees round the clearing, and when someone
+// goes out past the clearing it follows them.
+//
+// It follows on foot, the whole way. Far behind you in the dark it simply walks after you. Nearer,
+// it goes from trunk to trunk while you're not looking and stands dead still while you are. Within
+// a few metres it stops hiding and comes for you. Get back to the clearing and it lets you go. The
+// generator starting up right beside it, or a blow from the hammer, drives it off for a while.
+import * as THREE from 'three';
+import * as PS1 from '../ps1.js';
+import { Walker, flat, rand, pick, nearest } from './creature.js';
+
+function placeholder() {
+  const m = PS1.material({ color: 0x1a1a1a }), g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 2.4, 6), m); body.position.y = 1.2;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 4), m); head.position.y = 2.6;
+  g.add(body, head);
+  return g;
+}
+
+export const STILT = {
+  name: 'stilt', models: ['assets/models/stilt.json', 'assets/models/stilt.glb'], placeholder, snapScale: 0.15,
+  gaits: { Walk: 1.6 }, stride: (v) => 2.15 * (Math.max(v, 0.4) / 1.6) ** 0.45,
+  steer: { turnTime: 0.38, maxTurn: 2.6, accelTime: 0.7, brakeTime: 0.35, decel: 2.6 },
+  fades: { foot: 0.55, Peek: 0.8, Flinch: 0.15 },
+  legs: [['hipL', 'kneeL', 'ankleL', 'toeL'], ['hipR', 'kneeR', 'ankleR', 'toeR']],
+  neck: ['n1', 'n2', 'headbase'], look: { side: 1.3, up: 0.7, time: 0.55 },
+  feet: { lift: 0.24, speed: 1.6, slack: 0.22, heel: 0, tiptoe: true }, lean: 0.8,
+  height: 2.5, hips: 1.78, girth: 0.22, room: 0.45, step: { volume: 1, rate: 0.8 },
+};
+
+const ARRIVES = 45;      // metres from everyone: it never appears nearer than this
+const NEAR = 20, FAR = 42; // how far from the middle of the cabin it wanders
+const CATCH = 1.2;       // metres
+const COMES = 5;         // this near, it stops hiding
+
+const _v = new THREE.Vector3();
+
+export class Stilt extends Walker {
+  constructor(level, sfx) {
+    super(level, sfx, STILT);
+    this.tree = null;       // the trunk it's making for, or standing behind
+    this._spot = new THREE.Vector3();
+  }
+
+  gaze(heads) {
+    if (this.state === 'leave' || this.state === 'backoff') return null;
+    const h = nearest(heads, this.root.position);
+    return h && flat(h.pos, this.root.position) < 30 ? h.pos : null;
+  }
+
+  // ---------- orders ----------
+
+  /** It's dark: out of the far end of the woods, as soon as there's somewhere nobody is near. */
+  arrive() { if (!this.busy) { this.state = 'arrive'; this.timer = 0; } }
+
+  /** It's getting light: away into the trees. */
+  leave() {
+    if (!this.busy) return;
+    if (this.state === 'arrive') { this.hide(); return; }
+    this.state = 'leave';
+    this.awayTo = null;
+    this._afresh();
+  }
+
+  /** Away from a noise, or a blow, for a while. */
+  driveOff(from, seconds) {
+    if (!this.root.visible || this.state === 'leave') return;
+    this.state = 'backoff';
+    this.scare = { x: from.x, z: from.z };
+    this.timer = seconds;
+    this.awayTo = null;
+    this._afresh();
+  }
+
+  hit() {
+    if (!this.root.visible || this.state === 'flinch') return false;
+    this.state = 'flinch';
+    this.timer = 0.9;
+    this.steer.reset();
+    this.play('Flinch', true);
+    this.sfx.play('stilt_near', this.facePos(_v), { volume: 1.4, rate: 1.25 });
+    return true;
+  }
+
+  /** This game has just taken over the night: carry on from where it was last seen. */
+  resume() {
+    if (!this.root.visible) { this.hide(); return; }
+    this.steer.reset();
+    this._roam();
+  }
+
+  // ---------- every frame (the host's game) ----------
+
+  /** @param ctx  heads, sight, world, ears (see creature.js), ways, prey: the head it's following (or null), caught(head), near(head): it's close behind them */
+  update(dt, ctx) {
+    this.animate(dt, ctx.heads);
+    this._sounds(dt, ctx);
+    if (!this.busy) return;
+    if (this.state === 'arrive') { this._arrive(dt, ctx); return; }
+    const seen = this.seen(ctx);
+    switch (this.state) {
+      case 'roam': this._wander(dt, ctx, seen); break;
+      case 'lurk': this._follow(dt, ctx, seen); break;
+      case 'charge': this._charge(dt, ctx); break;
+      case 'backoff': this._backoff(dt, ctx); break;
+      case 'flinch':
+        this.timer -= dt;
+        this.steer.halt(dt);
+        if (this.timer <= 0) { this.play('Idle'); this.driveOff(nearest(ctx.heads, this.root.position).pos, 14); }
+        break;
+      case 'leave': this._leave(dt, ctx); break;
+    }
+    if (this.busy) this._settle(dt);
+  }
+
+  _arrive(dt, ctx) {
+    this.timer -= dt;
+    if (this.timer > 0) return;
+    this.timer = 2; // nowhere just now: look again shortly
+    const far = Math.max(ARRIVES, ctx.sight + 10);
+    const spots = this.trees.filter((t) => {
+      const d = Math.hypot(t.x, t.z);
+      return d > 40 && d < this.woods.edgeAt(t.x, t.z) - 8 && this.apart(ctx, t.x, t.z) > far;
+    });
+    if (!spots.length) return;
+    // From the nearer of them, so it isn't half the night getting here.
+    spots.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+    const t = pick(spots.slice(0, Math.max(6, Math.ceil(spots.length * 0.25))));
+    this._comeFrom(this.behind(t, nearest(ctx.heads, t).pos, 0, this._spot), { x: 0, z: 0 });
+    this._roam();
+  }
+
+  // ---------- wandering ----------
+
+  _roam() {
+    this.state = 'roam';
+    this.tree = null;
+    this.hidden = false;
+    this._afresh();
+  }
+
+  _wander(dt, ctx, seen) {
+    if (ctx.prey) { this.state = 'lurk'; this.tree = null; this.hidden = false; this._afresh(); return; }
+    const p = this.root.position, eye = nearest(ctx.heads, p).pos;
+    if (!this.tree) {
+      // Another trunk not far off, still round the clearing, and rather on ahead than back.
+      const yaw = this.root.rotation.y, out = Math.hypot(p.x, p.z);
+      const near = this.trees.filter((t) => {
+        const d = flat(t, p), r = Math.hypot(t.x, t.z);
+        return d > 5 && d < 15 && r > NEAR && (r < FAR || r < out - 3);
+      });
+      const ahead = (t) => (-(t.x - p.x) * Math.sin(yaw) - (t.z - p.z) * Math.cos(yaw)) / flat(t, p) + Math.random();
+      this.tree = near.sort((a, b) => ahead(b) - ahead(a))[0] || pick(this.trees);
+      this.hidden = false;
+    }
+    if (!this._creep(dt, this.behind(this.tree, eye, 0, this._spot), seen, ctx, 1.5, 5)) return;
+    if (!this.waited) { this.waited = true; this.timer = rand(2, 7); }
+    this.steer.face(eye);
+    if (this.timer < 2.5) this.play('Peek');
+    this.timer -= dt;
+    if (this.timer <= 0) { this.tree = null; this.waited = false; this.frozenFor = 0; }
+  }
+
+  // ---------- following someone ----------
+
+  _follow(dt, ctx, seen) {
+    const prey = ctx.prey, p = this.root.position;
+    if (!prey) { this._roam(); return; }
+    const d = flat(prey.pos, p);
+    if (d < 26) ctx.near(prey);
+    if (d < COMES) { this.state = 'charge'; this._afresh(); return; }
+    if (d > Math.max(24, ctx.sight + 3)) {
+      // A long way behind, in the dark: it just walks, in long strides.
+      this.tree = null;
+      this.hidden = false;
+      this._travel(dt, prey.pos, 3.2, ctx, { stop: false, reach: 1 });
+      return;
+    }
+    if (!this.tree) this.tree = this._cover(p, prey.pos);
+    if (!this._creep(dt, this.behind(this.tree, prey.pos, 0, this._spot), seen, ctx, 2.6)) return;
+    if (!this.waited) { this.waited = true; this.timer = rand(0.8, 2.3); }
+    this.steer.face(prey.pos);
+    if (this.timer < 1) this.play('Peek');
+    this.timer -= dt;
+    if (this.timer <= 0 && !seen) { this.tree = this._cover(this.tree, prey.pos); this.waited = false; }
+  }
+
+  /** The next trunk toward someone: nearer to them, and not far off. None left? Straight at them. */
+  _cover(from, to) {
+    const here = flat(from, to);
+    const next = this.trees.filter((t) => t !== from && flat(t, to) < here - 1 && flat(t, to) > 2 && flat(t, from) < 9);
+    return next.length ? pick(next) : { x: to.x, z: to.z, r: 3 };
+  }
+
+  _charge(dt, ctx) {
+    const prey = ctx.prey, p = this.root.position;
+    if (!prey) { this._roam(); return; }
+    const d = flat(prey.pos, p);
+    if (d < CATCH) { ctx.caught(prey); return; }
+    if (d > 13) { this.state = 'lurk'; this.tree = null; this.hidden = false; this._afresh(); return; }
+    this._travel(dt, _v.copy(prey.pos).setY(0), 4, ctx, { stop: false, reach: 0.3 });
+  }
+
+  // ---------- going ----------
+
+  _backoff(dt, ctx) {
+    this.timer -= dt;
+    if (this.timer <= 0) { this._roam(); return; }
+    const p = this.root.position;
+    if (!this.awayTo) {
+      const dx = p.x - this.scare.x, dz = p.z - this.scare.z, d = Math.hypot(dx, dz) || 1;
+      const out = this.trees.filter((t) => { const r = flat(t, p); return r > 10 && r < 26 && ((t.x - p.x) * dx + (t.z - p.z) * dz) / (r * d) > 0.5; });
+      this.awayTo = out.length ? pick(out) : this._treeAway(ctx);
+    }
+    if (this._travel(dt, this.awayTo, 2.8, ctx, { reach: 0.8 })) this.steer.face(this.scare);
+  }
+
+  _leave(dt, ctx) {
+    if (this._lostToSight(ctx)) { this.hide(); return; }
+    if (!this.awayTo) this.awayTo = this._treeAway(ctx);
+    if (this._travel(dt, this.awayTo, 2, ctx, { stop: false, reach: 1 })) this.awayTo = this._treeAway(ctx);
+  }
+}

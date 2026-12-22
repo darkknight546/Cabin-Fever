@@ -8,6 +8,7 @@ import { LobbyLevel } from './levels/lobby.js';
 import { CabinLevel } from './levels/cabin.js';
 import { VRMenu } from './vrmenu.js';
 import { BuildMenu } from './buildmenu.js';
+import { DefeatScreen } from './defeat.js';
 import { Multiplayer } from './net/multiplayer.js';
 import { PlayerAvatar } from './avatar.js';
 import { loadProgress } from './game/progress.js';
@@ -49,9 +50,11 @@ THREE.DefaultLoadingManager.onLoad = () => { pendingLoads = 0; };
 let switching = false;
 let levelStarted = performance.now();
 let wasLoading = false;
-function switchLevel(make) {
+let onTheWay = 'Lighting the campfire...'; // what it says while the next place loads
+function switchLevel(make, saying) {
   if (switching) return;
   switching = true;
+  onTheWay = saying;
   menu.close();
   build.close();
   ctx.player.fadeTo(1, 0.4);
@@ -73,26 +76,24 @@ function updateLoading(now) {
   if (loading && !wasLoading) ctx.player.fadeTo(1, 0.3);
   if (!loading && wasLoading) ctx.player.fadeTo(0, 0.8);
   wasLoading = loading;
-  const text = !loading || !renderer.xr.isPresenting ? null
-    : switching && !ctx.level?.isLobby ? 'Back to the campfire...'
-    : ctx.level?.isLobby ? 'Lighting the campfire...' : 'Walking to the cabin...';
-  ctx.player.setLoading(text);
+  ctx.player.setLoading(loading && renderer.xr.isPresenting ? onTheWay : null);
 }
 
 const menu = new VRMenu(ctx);
 ctx.menu = menu;
 const build = new BuildMenu(ctx);
 ctx.buildMenu = build;
-ctx.onMenuButton = () => { if (switching) return; build.close(); menu.toggle(); };
+const defeat = new DefeatScreen(ctx);
+ctx.onMenuButton = () => { if (switching || defeat.isOpen) return; build.close(); menu.toggle(); };
 /** B on the right controller (B on the keyboard): the build menu. On a screen it hands you the hammer. */
 ctx.onBuildButton = () => {
-  if (switching || menu.isOpen) return;
+  if (switching || menu.isOpen || defeat.isOpen) return;
   if (renderer.xr.isPresenting) build.toggle();
   else ctx.level?.equip?.('hammer', 'desktop');
 };
 /** Start a run of nights at the cabin (night: carry on from a later night). */
-ctx.startMatch = (lengthScale, night = 1) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night }));
-ctx.goLobby = () => switchLevel(() => new LobbyLevel(ctx));
+ctx.startMatch = (lengthScale, night = 1) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night }), 'Walking to the cabin...');
+ctx.goLobby = () => switchLevel(() => new LobbyLevel(ctx), 'Back to the campfire...');
 /** Pick up the run from the night you reached last time (saved on this device). */
 ctx.carryOn = () => { const p = loadProgress(); ctx.startMatch(p.lengthScale, p.night); };
 /** From the menu: in a match, end it; at the campfire, put you back by the fire (never stuck). */
@@ -113,12 +114,12 @@ PlayerAvatar.groundAt = (x, z) => ctx.level?.groundAt?.(x, z) ?? 0;
 ctx.level = new LobbyLevel(ctx);
 ctx.player.teleport(ctx.level.spawn);
 
-// Testing shortcut: jump to the next phase of the night.
+// Testing shortcut: jump to the next part of the day or night.
 ctx.skipPhase = () => {
   const d = ctx.level?.director;
   if (!d || d.clock.state !== 'running') return;
-  const next = ['nightfall', 'midnight', 'deepnight', 'sunrise'][['dusk', 'nightfall', 'midnight', 'deepnight'].indexOf(d.clock.phase.id)];
-  if (next) { d.clock.skipTo(next); if (next === 'sunrise') d._win(); else { ctx.player.banner(d.clock.phase.name, d.clock.phase.hint); d._ambience(); } }
+  d.clock.skipTo(d.clock.next.id);
+  if (d.clock.state === 'won') d._win(); else d.phaseBegan();
 };
 
 // Playing together: room codes, voice chat, keeping everyone's game in step (src/net/).
@@ -217,6 +218,7 @@ renderer.setAnimationLoop((t, frame) => {
   ctx.net?.afterUpdate(dt);
   menu.update(dt);
   build.update(dt);
+  defeat.update(dt);
   updateLoading(now);
   PS1.update(renderer, ctx.player.camera);
   ctx.sfx.updateListener(ctx.player.headPos, ctx.player.headDir, up.set(0, 1, 0).applyQuaternion(ctx.player.camera.getWorldQuaternion(upQ)));

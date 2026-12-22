@@ -6,14 +6,18 @@ import * as THREE from 'three';
 import { BoxCollider } from '../collision.js';
 import { MM, packV } from './codec.js';
 import { SampleBuffer, lerpAngle } from './interp.js';
-import { cleanNight } from '../game/round.js';
+import { cleanNight, PHASES } from '../game/round.js';
 
 const SLOT_STATES = ['empty', 'loose', 'nailed'];
 const CLOCK_STATES = ['running', 'won', 'lost'];
-const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'Scream', 'ClimbIn', 'Lunge', 'Flinch', 'Stare'];
-const CREATURE_STATES = ['away', 'sighting', 'sneak', 'approach', 'peek', 'attack', 'lurk', 'leave', 'inside',
+const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'ClimbIn', 'Flinch', 'Stare'];
+const CREATURE_STATES = ['away',
+  // the Hollows'
+  'sneak', 'sighting', 'approach', 'peek', 'attack', 'enter', 'climb', 'inside', 'toPower', 'smash', 'hunt', 'wait', 'flinch', 'leave',
+  // the Stilt's
+  'arrive', 'roam', 'lurk', 'charge', 'backoff',
   // the crawler's
-  'emerge', 'chase', 'toWindow', 'claw', 'climbIn', 'hunt', 'toExit', 'flinch', 'retreat', 'lunge'];
+  'come', 'emerge', 'chase', 'toWindow', 'claw', 'climbIn', 'landed', 'toExit', 'retreat'];
 const JUMP = 1; // metres: two snapshots this far apart are a jump (the end of a climb), not a glide
 const PREDICT_MS = 900; // a slot you just changed yourself is left alone this long, until the host catches up
 const r = Math.round;
@@ -85,7 +89,7 @@ export class CabinMirror {
     const [index, tip, st, reason, night] = s.c;
     const phaseChanged = index !== c.index;
     c.night = cleanNight(night ?? c.night);
-    c.index = Math.max(0, Math.min(index | 0, 4));
+    c.index = Math.max(0, Math.min(index | 0, PHASES.length - 1));
     c.timeInPhase = tip / 1000;
     c.state = CLOCK_STATES[st] || 'running';
     c.lostReason = String(reason || '').slice(0, 90);
@@ -188,14 +192,13 @@ export class CabinMirror {
       const row = br.k > 0.5 ? b : a;
       const name = ANIMS[row[5]] || 'Idle';
       const seq = row[7] | 0;
-      if (cr.seqSeen !== seq && cr._wanted === name) cr._wanted = null; // the same one-shot again
+      if (cr._wanted !== name || cr.seqSeen !== seq) cr.play(name, true); // a new clip, or the same one-shot again
       cr.seqSeen = seq;
-      if (cr._wanted !== name) cr.play(name);
       // It moves its own limbs, blending its clips by how fast it's seen to go here (so its feet
       // keep pace with the ground on your game too).
-      cr.animate(dt);
+      cr.animate(dt, heads);
       // Footsteps and murmurs are worked out for your own ears.
-      cr._sounds(dt, { headPos: player.headPos });
+      cr._sounds(dt, { ears: player.headPos });
     });
     const t = d.teammate;
     if (t) {

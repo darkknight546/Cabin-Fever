@@ -1,6 +1,6 @@
 // How the monsters move over the ground. Shared by the Hollows, the Stilt and the crawler.
 //  - Steer: turns ease in and out instead of snapping round, speed builds up and dies away, and
-//    they go the way they face, slowing for sharp corners, so nothing slides sideways.
+//    they only ever go the way they face, slowing for sharp corners: never sideways, never backwards.
 //  - ClipBlend: every change of clip is a soft blend, and being on foot is a blend of Idle and
 //    the walk (and a run, if the model has one) by how fast it's really going, each cycle played
 //    exactly as fast as it covers the ground so planted feet and hands stay planted.
@@ -42,7 +42,6 @@ export function smoothDamp(cur, target, state, time, maxRate, dt) {
 }
 
 const _d = new THREE.Vector3();
-const _m = new THREE.Vector3();
 
 /** Walks a creature's root (it faces -Z) about the ground. */
 export class Steer {
@@ -83,8 +82,9 @@ export class Steer {
 
   /**
    * One frame of walking toward `to` at up to `speed`. It turns toward it and slows while it's
-   * still turning (at a right angle or more it turns on the spot); with `stop` it eases to a halt
-   * on the spot, otherwise it goes on through. Returns true once within `reach`.
+   * still turning (at a right angle or more it turns on the spot), and only ever goes the way it
+   * faces. With `stop` it eases to a halt on the spot, otherwise it goes on through. Returns true
+   * once within `reach`.
    */
   toward(dt, to, speed, { stop = true, reach = 0.08 } = {}) {
     const p = this.root.position;
@@ -107,17 +107,7 @@ export class Steer {
       this.speed = cap;
       this._acc.v = Math.min(this._acc.v, 0);
     }
-    // Mostly the way it faces (it can't crab sideways), partly straight at the spot; close in, straight on.
-    const yaw = this.root.rotation.y;
-    const direct = dist < 0.6 ? 1 : 0.35;
-    _m.set(-Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(1 - direct).addScaledVector(_d, direct).normalize();
-    const step = this.speed * dt;
-    if (step >= dist) {
-      p.x = to.x;
-      p.z = to.z;
-      return true;
-    }
-    p.addScaledVector(_m, step);
+    this.coast(dt);
     return false;
   }
 
@@ -165,8 +155,11 @@ export class ClipBlend {
    * @param opts.once      clips that play once and hold their last frame
    * @param opts.pingPong  clips that play back and forth
    * @param opts.standIn   {clip it lacks: clip to play instead}
+   * @param opts.stride    (speed) => metres a whole cycle covers, for a creature whose feet are put
+   *                       down by Feet (feet.js): it takes longer strides to go faster, not just
+   *                       quicker ones. Without it the clips are played to match the ground exactly.
    */
-  constructor(mixer, actions, { gaits = {}, fades = {}, once = [], pingPong = [], standIn = {} } = {}) {
+  constructor(mixer, actions, { gaits = {}, fades = {}, once = [], pingPong = [], standIn = {}, stride = null } = {}) {
     this.mixer = mixer;
     this.actions = actions;
     this.gaits = Object.entries(gaits).filter(([n, v]) => actions[n] && v > 0).sort((a, b) => a[1] - b[1]).slice(0, 2);
@@ -175,6 +168,8 @@ export class ClipBlend {
     this.layers = new Map(); // 'foot' or a clip name -> how far it has faded in, 0..1
     this.active = null;
     this.fadeTime = 0;
+    this.stride = stride;
+    this.rate = 0;           // walk cycles a second, right now
     for (const [name, a] of Object.entries(actions)) {
       a.setLoop(once.includes(name) ? THREE.LoopOnce : pingPong.includes(name) ? THREE.LoopPingPong : THREE.LoopRepeat);
       a.clampWhenFinished = true;
@@ -229,6 +224,18 @@ export class ClipBlend {
     this.mixer.update(dt);
   }
 
+  /** Where in the walk it is, 0..1, and how much of what's playing is the on-foot blend. */
+  get phase() {
+    const walk = this.gaits[0] && this.actions[this.gaits[0][0]];
+    return walk ? walk.time / walk.getClip().duration : 0;
+  }
+  get onFoot() { return this.active === 'foot'; }
+
+  /** Standing still: where in the walk to set off from. */
+  cue(phase) {
+    for (const [n] of this.gaits) this.actions[n].time = phase * this.actions[n].getClip().duration;
+  }
+
   /** How far into the on-foot blend from standing to walking a speed is (0..1). */
   moving(speed) {
     const walk = this.gaits[0];
@@ -245,14 +252,14 @@ export class ClipBlend {
     const idle = this.actions.Idle;
     const [walkG, runG] = this.gaits;
     if (!walkG) { idle?.setEffectiveWeight(weight); return; }
-    const moving = idle ? this.moving(speed) : 1;
+    const moving = idle ? this.moving(Math.abs(speed)) : 1;
     idle?.setEffectiveWeight(weight * (1 - moving));
     const walk = this.actions[walkG[0]], run = runG && this.actions[runG[0]];
     const wd = walk.getClip().duration, rd = run ? run.getClip().duration : 1;
     // Into the run between the two natural paces; one cycle rate for both so they stay in step.
     const r = run ? smoothstep(clamp((speed - walkG[1]) / (runG[1] - walkG[1]), 0, 1)) : 0;
-    const perCycle = (1 - r) * walkG[1] * wd + (run ? r * runG[1] * rd : 0);
-    const cycles = speed / Math.max(perCycle, 1e-3);
+    const perCycle = this.stride ? this.stride(Math.abs(speed)) : (1 - r) * walkG[1] * wd + (run ? r * runG[1] * rd : 0);
+    const cycles = this.rate = speed / Math.max(perCycle, 1e-3); // (going backwards, it walks backwards)
     walk.timeScale = cycles * wd;
     walk.setEffectiveWeight(weight * moving * (1 - r));
     if (run) {
@@ -271,7 +278,8 @@ export class ClipBlend {
 
 /**
  * Speed over the ground, measured from where something has been drawn, frame to frame,
- * smoothed (it's what the on-foot blend goes by, on the host and on guests alike).
+ * smoothed (it's what the on-foot blend goes by, on the host and on guests alike). Given the way
+ * it faces, it's the speed that way: less than nothing if it's being pushed backwards.
  */
 export class SpeedGauge {
   constructor(smoothing = 0.08) {
@@ -283,11 +291,14 @@ export class SpeedGauge {
   /** Forget the last spot (it appeared somewhere new). */
   reset() { this.last = null; this.speed = 0; }
 
-  update(dt, p) {
+  update(dt, p, yaw = null) {
     if (this.last && dt > 0) {
-      const v = Math.hypot(p.x - this.last.x, p.z - this.last.z) / dt;
+      const dx = p.x - this.last.x, dz = p.z - this.last.z, d = Math.hypot(dx, dz);
       // Faster than anything runs: it was put somewhere (appeared, came through a window), not moving.
-      if (v < 12) this.speed += (v - this.speed) * (1 - Math.exp(-dt / this.smoothing));
+      if (d / dt < 12) {
+        const v = (yaw === null ? d : -(dx * Math.sin(yaw) + dz * Math.cos(yaw))) / dt;
+        this.speed += (v - this.speed) * (1 - Math.exp(-dt / this.smoothing));
+      }
     } else this.last = new THREE.Vector3();
     this.last.copy(p);
     return this.speed;

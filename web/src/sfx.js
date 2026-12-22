@@ -16,11 +16,10 @@ export const SOUND_FILES = {
   reach: many('murmurs', ['i_see_you']),
   door_push: many('monster', ['ghost_moan_1', 'ghost_moan_2', 'ghost_moan_3']),
   hollow_near: many('murmurs', ['whisper_1', 'whisper_2', 'whisper_3', 'whisper_4', 'chanting_chant1', 'chanting_chant10', 'chanting_chant11', 'chanting_chant14', 'chanting_chant15']),
-  hollow_scream: many('screams', ['horror_scream']),
+  hollow_hurt: many('monster', ['snarl_monster_snarl_5', 'snarl_monster_snarls_2']),
   // The Stilt
   stilt_spotted: many('ambience', ['ghost_wail_distant']),
   stilt_near: [...many('ambience', ['tree_creak']), ...many('murmurs', ['ghost_breath', 'horror_breathing'])],
-  stilt_scream: many('screams', ['creature_shriek']),
   creature_step: many('footsteps', ['footstep_1', 'footstep_2', 'footstep_3', 'footstep_4', 'footstep_5', 'footstep_6']),
   // The crawler (from night 3)
   crawler_laugh: many('crawler', ['cackle_1', 'cackle_2']),
@@ -29,15 +28,13 @@ export const SOUND_FILES = {
   crawler_claw: many('crawler', ['scrape_1', 'scrape_2', 'scrape_3', 'scrape_4']),
   crawler_near: [...many('crawler', ['cackle_2', 'rattle']), ...many('murmurs', ['horror_breathing'])],
   crawler_hurt: many('screams', ['female_scream']),
-  crawler_scream: many('screams', ['high_pitch_scream']),
-  // Scares and events
-  jumpscare: many('stingers', ['jumpscare']),
+  // Events
   knock: many('stingers', ['hit_very_bassy_1']),
   door_rattle: many('stingers', ['hit_very_bassy_2']),
   teammate: many('murmurs', ['demon_voice_1', 'demon_voice_2', 'demon_voice_3', 'demon_voice_4']),
   power_off: many('ambience', ['low_rumble']),
   phase_change: many('stingers', ['hit_high_1', 'hit_high_9']),
-  lose: many('yells', ['human_death_1', 'human_death_2']),
+  defeat: many('ambience', ['low_rumble']),
   // Loops
   wind: many('ambience', ['forest_wind_loop']),
   crickets: many('ambience', ['crickets_loop']),
@@ -70,14 +67,15 @@ export const SOUND_FILES = {
   generator_stop: many('generator', ['generator_stop']),
   generator_lever: many('generator', ['switch_on']),
   fuse_dead: many('generator', ['switch_off']),
+  fuse_smash: many('wood', ['metal_clank_1', 'wood_break_1']),
 };
 
-// Loaded first, in the background, so the first scare isn't silent.
+// Loaded first, in the background, so the first ones aren't silent.
 const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
-  'stilt_spotted', 'hollow_scream', 'stilt_scream', 'jumpscare', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
+  'stilt_spotted', 'hollow_hurt', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
-  'door_unlock', 'door_locked', 'generator_start', 'generator_stop', 'generator_lever', 'fuse_dead', 'power_off'];
+  'door_unlock', 'door_locked', 'generator_start', 'generator_stop', 'generator_lever', 'fuse_dead', 'fuse_smash', 'power_off', 'defeat'];
 
 export class Sfx {
   constructor(listenerObject) {

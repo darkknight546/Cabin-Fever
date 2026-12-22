@@ -70,10 +70,20 @@ test('it turns round before it sets off, and goes the way it faces', () => {
     assert.ok(turn < 4, `the turn eases in (${turn.toFixed(2)} rad/s on frame ${i})`);
   }
   for (const l of log) {
-    if (l.speed < 0.4) continue;
+    if (l.speed < 0.05) continue;
     const facing = new THREE.Vector3(-Math.sin(l.yaw), 0, -Math.cos(l.yaw));
     const off = facing.angleTo(l.dir.clone().normalize());
-    assert.ok(off < 0.6, `no crabbing sideways at speed (${(off * 57.3).toFixed(0)} deg off at ${l.speed.toFixed(2)} m/s)`);
+    assert.ok(off < 0.08, `never sideways or backwards (${(off * 57.3).toFixed(0)} deg off at ${l.speed.toFixed(2)} m/s)`);
+  }
+});
+
+test('it gets to a spot off to one side without circling it', () => {
+  for (const [x, z] of [[0.5, 0], [-0.4, 0.3], [1.2, -0.4], [3, 2], [-6, 1]]) {
+    const { there, log, steer } = walk(new THREE.Vector3(x, 0, z), 1.8, 72 * 12, { turnTime: 0.3, maxTurn: 3 });
+    assert.ok(there, `to ${x}, ${z}`);
+    const went = log.reduce((s, l) => s + l.dir.length(), 0);
+    assert.ok(went < Math.hypot(x, z) * 1.25 + 0.3, `no great detour (${went.toFixed(2)} m for ${Math.hypot(x, z).toFixed(2)} m)`);
+    assert.ok(steer.speed < 0.9, 'and it comes in slowly');
   }
 });
 
@@ -191,6 +201,18 @@ test('a missing clip falls back to its stand-in, or is ignored', () => {
   assert.equal(blend.active, 'Peek');
   blend.play('Scream'); // its stand-in is missing too
   assert.equal(blend.active, 'Peek');
+});
+
+test('pushed backwards, its walk runs backwards', () => {
+  const { mixer, actions } = rig();
+  const blend = new ClipBlend(mixer, actions, { gaits: { Walk: 1.2 } });
+  const g = new SpeedGauge(0.08), p = new THREE.Vector3();
+  blend.play('Walk');
+  for (let i = 0; i < 72; i++) { p.z += 0.9 * DT; blend.update(DT, g.update(DT, p, 0)); } // it faces -Z and slides toward +Z
+  assert.ok(Math.abs(g.speed + 0.9) < 0.05, `0.9 m/s the wrong way (${g.speed.toFixed(2)})`);
+  assert.ok(actions.Walk.timeScale < -0.6, 'the walk is played in reverse');
+  for (let i = 0; i < 72; i++) { p.x += 0.9 * DT; g.update(DT, p, 0); }
+  assert.ok(Math.abs(g.speed) < 0.05, 'sideways is not walking');
 });
 
 test('speed is measured from where it is drawn, and a jump is not counted as speed', () => {

@@ -23,9 +23,10 @@ const GRAB_RETRY_MS = 1200;  // the host hasn't confirmed a grab by now: ask aga
 const SIM_AFTER_RELEASE_MS = 700; // after you let go, your headset moves the item until the host catches up
 const LEFT_BEHIND_S = 2;     // the host drops what a player was holding once they've left the level this long
 
-// Sounds each headset works out for itself and never sends: your own grabs, and creature
-// footsteps and murmurs (worked out from where each listener is).
-export const LOCAL_ONLY = new Set(['grab', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near']);
+// Sounds each headset works out for itself and never sends: your own grabs, your own hand on the
+// dead fuse box, the defeat screen, and creature footsteps and murmurs (worked out from where each
+// listener is).
+export const LOCAL_ONLY = new Set(['grab', 'fuse_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near']);
 // Sounds your own headset plays straight away for what your own hands did; the host sends them
 // to everyone else.
 export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed',
@@ -250,9 +251,9 @@ export class GameSync {
       this._queueFx({ k: 'z', e: level.entrances.indexOf(e) }, null);
       return clear;
     };
-    // Hitting the crawler: you feel it at once; the host's crawler is the one that flinches.
-    const hitCrawler = level.hitCrawler.bind(level);
-    level.hitCrawler = () => { if (this.isClient) this.request({ ch: 1 }); else hitCrawler(); };
+    // Hitting a monster: you feel it at once; the host's is the one that flinches.
+    const hitMonster = level.hitMonster.bind(level);
+    level.hitMonster = (i) => { if (this.isClient) this.request({ hm: i }); else hitMonster(i); };
     const nail = level._nail.bind(level);
     level._nail = (e, i) => {
       nail(e, i);
@@ -292,8 +293,8 @@ export class GameSync {
     this.mirror = null;
     level.mirror = null;
     const d = level.director;
-    // The creatures were only being drawn here, without their plans: send them back to the woods.
-    for (const cr of d.creatures) cr.hide();
+    // The creatures were only being drawn here, without their plans: they carry on from where they stand.
+    for (const cr of d.creatures) cr.resume();
     if (d.teammate) d.teammate.group.visible = false;
     d.nextVisit = Math.max(d.nextVisit, 6);
     level.items.forEach((it, i) => {
@@ -680,7 +681,7 @@ export class GameSync {
     this.inUpdate = true; // their messages and sounds go out like the game's own
     try {
       if (d.b && level.director) level.director.restorePower();
-      if (d.ch && level.director) level.hitCrawler();
+      if (Number.isInteger(d.hm) && level.director) level.hitMonster(d.hm);
       if (d.sk) this.ctx.skipPhase?.();
       if (d.carry && this.kind === 'lobby') this.ctx.carryOn?.();
       if (Array.isArray(d.go) && (d.go[0] === 'cabin' || d.go[0] === 'lobby')) this.requestLevel(d.go[0], d.go[1] || {});

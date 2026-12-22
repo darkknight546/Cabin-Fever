@@ -44,6 +44,15 @@ body.playing:not(.in-vr) #hud,body.playing:not(.in-vr) #menu-btn{display:block}
 body.playing:not(.in-vr) #banner{display:block}
 #banner.show{opacity:1}
 @media (prefers-reduced-motion:reduce){#banner{transition:none}}
+#defeat{position:fixed;inset:0;display:none;place-content:center;justify-items:center;gap:14px;padding:24px;background:#000;text-align:center}
+body.playing.defeated:not(.in-vr) #defeat{display:grid;animation:dark 1s ease-in}
+body.defeated #hud,body.defeated #banner{visibility:hidden}
+#defeat h2{font:400 clamp(44px,12vw,84px)/1 'Special Elite',Georgia,serif;margin:0;color:var(--blood)}
+#defeat p{margin:0;font-size:19px;max-width:34ch}
+#defeat [data-night]{color:var(--dim);font-size:15px}
+#defeat .row{justify-content:center;margin-top:14px}
+@keyframes dark{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){body.playing.defeated:not(.in-vr) #defeat{animation:none}}
 #mp{display:grid;gap:10px;border-top:1px solid #2a2c2e;padding-top:16px}
 #mp[hidden]{display:none}
 #mp h2{font:400 26px/1.1 'Special Elite',Georgia,serif;margin:0}
@@ -133,8 +142,17 @@ body.playing:not(.in-vr) #banner{display:block}
   <button id="hud-mic" type="button" hidden>Turn on voice chat</button>
   <button id="skip" hidden>Skip to next phase</button>
 </div>
-<button id="menu-btn">Menu</button>
 <div id="banner"></div>
+<section id="defeat" aria-live="assertive">
+  <h2>DEFEATED</h2>
+  <p data-reason></p>
+  <p data-night></p>
+  <div class="row">
+    <button type="button" class="go" data-again>Try again</button>
+    <button type="button" data-camp>Back to the campfire</button>
+  </div>
+</section>
+<button id="menu-btn">Menu</button>
 
 <script type="module" src="src/main.js"></script>
 </body>

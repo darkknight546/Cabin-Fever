@@ -411,7 +411,7 @@ export function buildInterior(b, level) {
     for (const y of [0.68, 0.86]) piece([0.38, 0.06, 0.025], [0, y, -0.185], 0.6);
   };
   chair(TABLE.x - 0.63, TABLE.z + 0.34, Math.PI / 2 + 0.3, false);
-  chair(-0.55, -0.75, 1.1, true);
+  chair(-0.12, -0.72, 1.1, true);
 
   // Wood stove on a brick hearth against the chimney wall, its pipe through the wall.
   const sx = -IN_X + 0.42, sz = 1.35;
