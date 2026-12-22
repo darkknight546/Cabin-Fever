@@ -62,13 +62,22 @@ export const SOUND_FILES = {
   door_unlock: many('doors', ['bolt_unlock']),
   door_locked: many('doors', ['locked_jiggle']),
   power_on: many('wood', ['metal_clank_1']),
-  // The generator out in the woods, its lever, and the dead fuse box in the cabin
+  // The crawler at a lock, and somebody throwing the bolt on it again
+  lock_pick: many('doors', ['locked_jiggle']),
+  lock_rattle: many('doors', ['locked_jiggle']),
+  // The generator out in the woods, its lever, and the breaker box in the cabin with no power
   generator: many('generator', ['generator_loop']),
   generator_start: many('generator', ['generator_start']),
   generator_stop: many('generator', ['generator_stop']),
   generator_lever: many('generator', ['switch_on']),
-  fuse_dead: many('generator', ['switch_off']),
-  fuse_smash: many('wood', ['metal_clank_1', 'wood_break_1']),
+  breaker_dead: many('generator', ['switch_off']),
+  // The big flashlight: going off, onto a sill, and its trigger when it can't
+  lamp_flash: many('fire', ['flare_ignite']),
+  lamp_clamp: many('wood', ['metal_clank_1']),
+  lamp_dead: many('generator', ['switch_off']),
+  // Your hammer when you call for it, and the lid of a supply crate
+  hammer_out: many('wood', ['metal_clank_1']),
+  crate_open: many('wood', ['door_creak_2']),
 };
 
 // Loaded first, in the background, so the first ones aren't silent.
@@ -76,7 +85,8 @@ const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'crea
   'stilt_spotted', 'hollow_hurt', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
-  'door_unlock', 'door_locked', 'generator_start', 'generator_stop', 'generator_lever', 'fuse_dead', 'fuse_smash', 'power_off', 'defeat'];
+  'door_unlock', 'door_locked', 'lock_pick', 'lock_rattle', 'generator_start', 'generator_stop', 'generator_lever', 'breaker_dead',
+  'lamp_flash', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat'];
 
 export class Sfx {
   constructor(listenerObject) {

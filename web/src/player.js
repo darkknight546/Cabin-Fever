@@ -15,14 +15,8 @@ const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const _s = new THREE.Vector3(1, 1, 1);
-const ZERO = new THREE.Vector3();
-
-// How a tool sits in your fist when the build menu hands it to you (relative to the palm, in
-// WebXR grip space): you hold it near the end of its handle, which runs through the fist with the
-// head up past your thumb (-Z), striking forward (-Y).
-const TOOL_IN_HAND = new THREE.Matrix4()
-  .makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0))
-  .setPosition(0, 0.01, -0.1);
+const _u = new THREE.Vector3(), _t = new THREE.Vector3(), _r = new THREE.Quaternion();
+const GLOOM = 0.4;         // how dark it stays round you once you're out for the night
 
 // Where the hand's collision sphere sits in WebXR grip space: a little in front of the fist, at the palm.
 const VELOCITY_WINDOW = 0.08; // seconds of hand movement averaged into a throw
@@ -39,7 +33,7 @@ class HandState {
     this.triggerDown = false;      // the trigger went down this frame
     this._triggerWas = false;
     this.held = null;
-    this.fixture = null;           // something fixed you have hold of (a door handle): {door, handle, offset}
+    this.fixture = null;           // something fixed you have hold of: a door handle {door, handle, offset}, the flashlight on its sill {lamp, from}
     this.heldOffset = new THREE.Matrix4();
     this.shown = new THREE.Vector3(); // where the hand is drawn: a hammer that hits something stops it too
     this.velocity = new THREE.Vector3();
@@ -116,12 +110,19 @@ export class Player {
       new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, fog: false }));
     this.fade.renderOrder = 1000;
     this.camera.add(this.fade);
-    this.fadeTarget = 0; this.fadeSpeed = 1;
-    for (const o of [this.wrist, this.bannerPanel, this.loadingPanel, this.fade]) o.traverse((c) => c.layers.set(FIRST_PERSON_LAYER));
+    this.fadeTarget = 0; this.fadeSpeed = 1; this.gloom = 0;
+    // The glare of something very bright, over everything for a moment.
+    this.glare = new THREE.Mesh(this.fade.geometry,
+      new THREE.MeshBasicMaterial({ color: 0xf6f9ff, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, fog: false }));
+    this.glare.renderOrder = 998;
+    this.glare.visible = false;
+    this.camera.add(this.glare);
+    for (const o of [this.wrist, this.bannerPanel, this.loadingPanel, this.fade, this.glare]) o.traverse((c) => c.layers.set(FIRST_PERSON_LAYER));
 
     // Paused (headset menu up, or the in-game menu open): no walking, no grabbing.
     this.frozen = false;
     this.hidden = false;      // the headset says the game isn't in view: hide the hands
+    this.watching = false;    // out for the night: you can go about and look, but not touch anything
     this._recenter = false;
 
     // Desktop controls (for trying it without a headset).
@@ -169,13 +170,36 @@ export class Player {
     this.frozen = frozen;
   }
 
+  /**
+   * Out for the night (or back again): you let go of everything, and it stays dim round you.
+   * passes: hitboxes that don't stop you while you are (doors, and planks across them).
+   */
+  setWatching(on, passes = []) {
+    if (on === this.watching) return;
+    if (on) this._letGoOfAll();
+    this.watching = on;
+    this.gloom = on ? GLOOM : 0;
+    this.loco.passes = on ? passes : [];
+    for (const h of [this.loco.left, this.loco.right]) this.loco.release(h, true);
+  }
+
+  /** Who you are to the others in the room. */
+  get id() { return this.ctx.net?.myId ?? 'me'; }
+
+  /** Can you take this? (Somebody's own hammer is theirs. 'me' is whoever runs the game, from before there was a room.) */
+  mayTake(it) { return !it.belongs || it.belongs === this.id || it.belongs === 'me'; }
+
   buzz(hand, strength = 0.5, ms = 50) {
     try { hand.source?.gamepad?.hapticActuators?.[0]?.pulse(strength, ms); } catch { /* not supported */ }
   }
 
+  _letGoOfAll() {
+    for (const h of this.hands) { this._drop(h, new THREE.Vector3()); h.trail.length = 0; }
+    if (this.desktopHeld) this._desktopGrab();
+  }
+
   teleport(pos) {
-    for (const h of this.hands) { this._drop(h, new THREE.Vector3()); this._letGoFixture(h); h.trail.length = 0; }
-    if (this.desktopHeld) { this.desktopHeld.heldBy = null; this.desktopHeld = null; }
+    this._letGoOfAll();
     this.loco.teleport(pos);
     this.rig.position.copy(pos);
     this.avatar.bodyYaw = null;
@@ -220,13 +244,19 @@ export class Player {
       level.onRelease(it, new THREE.Vector3());
       return;
     }
+    if (this.watching) return;
     let best = null, bd = 2.2;
     for (const it of level.items) {
-      if (it.slot || it.heldBy || !it.object.visible) continue;
+      if ((it.slot && !it.clamps) || it.heldBy || !it.object.visible || !this.mayTake(it)) continue;
       const d = it.distanceTo(this.headPos);
       if (d < bd) { best = it; bd = d; }
     }
-    if (best) { best.heldBy = 'desktop'; best.resting = true; this.desktopHeld = best; this.ctx.sfx.play('grab'); }
+    if (!best) return;
+    if (best.slot) best.unclamp();
+    best.heldBy = 'desktop';
+    best.resting = true;
+    this.desktopHeld = best;
+    this.ctx.sfx.play('grab');
   }
 
   _updateDesktop(dt) {
@@ -372,62 +402,45 @@ export class Player {
   }
 
   _grab(h) {
-    if (h.held) return;
-    let best = null, bd = GRAB_REACH; // you take hold of what your hand is touching
+    if (h.held || this.watching) return;
+    let best = null, bd = GRAB_REACH, theirs = null; // you take hold of what your hand is touching
     for (const it of this.ctx.level.items) {
       if (it.slot || it.heldBy || !it.object.visible) continue; // hidden things (a burnt offering) can't be grabbed
       const d = it.distanceTo(h.position);
-      if (d < bd) { best = it; bd = d; }
+      if (d >= bd) continue;
+      if (!this.mayTake(it)) { theirs = it; continue; }
+      best = it; bd = d;
     }
-    if (!best) {
-      // Nothing to pick up: something fixed to take hold of instead (a door handle)?
-      if (this.ctx.level.grabFixture?.(h)) { this.buzz(h, 0.35, 30); }
-      return;
-    }
-    best.heldBy = h.name;
-    best.resting = true;
-    best.picked?.();
-    h.held = best;
-    best.object.updateMatrixWorld();
+    if (best) { this.take(h, best); return; }
+    // Nothing to pick up: something fixed to take hold of instead (a door handle)?
+    if (this.ctx.level.grabFixture?.(h)) this.buzz(h, 0.35, 30);
+    else if (theirs) this.ctx.level.notYours?.(theirs);
+  }
+
+  /** Close a hand round something, just as it lies. */
+  take(h, it) {
+    it.heldBy = h.name;
+    it.resting = true;
+    it.picked?.();
+    h.held = it;
+    it.object.updateMatrixWorld();
     _m.compose(h.position, h.quat, _s);
-    h.heldOffset.copy(_m).invert().multiply(best.object.matrixWorld);
+    h.heldOffset.copy(_m).invert().multiply(it.object.matrixWorld);
     this.buzz(h, 0.4, 40);
     this.ctx.sfx.play('grab', h.position);
+  }
+
+  /** A tool you've just taken hold of turns in your hand until it sits right. */
+  _settleGrip(h, dt) {
+    const k = 1 - Math.exp(-dt * 12);
+    h.heldOffset.decompose(_v, _q, _t);
+    h.held.grip.decompose(_u, _r, _t);
+    h.heldOffset.compose(_v.lerp(_u, k), _q.slerp(_r, k), _s);
   }
 
   _letGoFixture(h) {
     if (!h.fixture) return;
     if (this.ctx.level?.releaseFixture) this.ctx.level.releaseFixture(h); else h.fixture = null;
-  }
-
-  /**
-   * Put an item straight into a hand, held the way a tool is held (the build menu does this).
-   * handName 'left' or 'right' (the other hand if that one's full), or 'desktop'.
-   */
-  putInHand(handName, item) {
-    if (handName === 'desktop' || !this.ctx.renderer.xr.isPresenting) {
-      if (this.desktopHeld === item) return true;
-      if (this.desktopHeld) this._desktopGrab(); // put down what you had
-      item.heldBy = 'desktop';
-      item.resting = true;
-      this.desktopHeld = item;
-      this.ctx.sfx.play('grab');
-      return true;
-    }
-    let h = handName === 'left' ? this.left : this.right;
-    const other = h === this.left ? this.right : this.left;
-    if (h.held && !other.held) h = other;
-    this._drop(h, ZERO);
-    this._letGoFixture(h);
-    item.heldBy = h.name;
-    item.resting = true;
-    item.velocity?.set(0, 0, 0);
-    item.picked?.();
-    h.held = item;
-    h.heldOffset.copy(TOOL_IN_HAND);
-    this.buzz(h, 0.5, 50);
-    this.ctx.sfx.play('grab', h.position);
-    return true;
   }
 
   _drop(h, velocity) {
@@ -456,6 +469,7 @@ export class Player {
       if (z.t - a.t > 1e-3) h.velocity.copy(z.p).sub(a.p).divideScalar(z.t - a.t); else h.velocity.set(0, 0, 0);
       h.shown.copy(h.position);
       if (h.held) {
+        if (h.held.grip) this._settleGrip(h, dt);
         _m.compose(h.position, h.quat, _s).multiply(h.heldOffset);
         _m.decompose(h.held.object.position, h.held.object.quaternion, _v);
         if (h.held.follow) h.shown.add(h.held.follow(this.ctx.world, dt, h.loco.isTouching || this.frozen));
@@ -476,8 +490,9 @@ export class Player {
       this.bannerTime -= dt;
       this.bannerPanel.material.opacity = Math.min(1, this.bannerTime);
     }
-    const f = this.fade.material;
-    f.opacity += Math.sign(this.fadeTarget - f.opacity) * Math.min(Math.abs(this.fadeTarget - f.opacity), this.fadeSpeed * dt);
+    const f = this.fade.material, to = Math.max(this.fadeTarget, this.gloom);
+    f.opacity += Math.sign(to - f.opacity) * Math.min(Math.abs(to - f.opacity), this.fadeSpeed * dt);
     this.fade.visible = f.opacity > 0.001;
+    this.glare.visible = this.glare.material.opacity > 0.004;
   }
 }

@@ -85,14 +85,14 @@ const build = new BuildMenu(ctx);
 ctx.buildMenu = build;
 const defeat = new DefeatScreen(ctx);
 ctx.onMenuButton = () => { if (switching || defeat.isOpen) return; build.close(); menu.toggle(); };
-/** B on the right controller (B on the keyboard): the build menu. On a screen it hands you the hammer. */
+/** B on the right controller: the build menu. B on the keyboard: straight to your hammer, in the air in front of you. */
 ctx.onBuildButton = () => {
   if (switching || menu.isOpen || defeat.isOpen) return;
   if (renderer.xr.isPresenting) build.toggle();
-  else ctx.level?.equip?.('hammer', 'desktop');
+  else ctx.level?.equip?.('hammer');
 };
-/** Start a run of nights at the cabin (night: carry on from a later night). */
-ctx.startMatch = (lengthScale, night = 1) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night }), 'Walking to the cabin...');
+/** Start a run of nights at the cabin (night: carry on from a later night; seed: with the supply crates where someone else has them). */
+ctx.startMatch = (lengthScale, night = 1, seed) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night, seed }), 'Walking to the cabin...');
 ctx.goLobby = () => switchLevel(() => new LobbyLevel(ctx), 'Back to the campfire...');
 /** Pick up the run from the night you reached last time (saved on this device). */
 ctx.carryOn = () => { const p = loadProgress(); ctx.startMatch(p.lengthScale, p.night); };

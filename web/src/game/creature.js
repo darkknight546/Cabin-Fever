@@ -27,6 +27,9 @@ export const pick = (list) => list[Math.floor(Math.random() * list.length)];
 /** One of these trunks: a bare one if there is one, because a pine's branches hide a face that looks round it. */
 export const pickTrunk = (list) => { const bare = list.filter((t) => t.bare); return pick(bare.length ? bare : list); };
 
+/** The one of these entrances nearest a point. */
+export const nearestOf = (entrances, p) => [...entrances].sort((a, b) => flat(a.center, p) - flat(b.center, p))[0];
+
 /** The head nearest a point (null if there are none). */
 export function nearest(heads, p) {
   let best = null, bd = Infinity;

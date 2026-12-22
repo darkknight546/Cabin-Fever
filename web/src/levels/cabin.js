@@ -3,18 +3,21 @@
 //
 // The scenery (log walls, roof, porch, yard, furniture) comes from cabin-build.js, merged into a
 // handful of meshes. This file owns everything that plays: the wall colliders, the openings and
-// their board slots, the doors, the lamps and the fuse box. Their power comes from the generator out
-// in the woods (generator.js).
+// their board slots, the doors, the lamps, the breaker box and the big flashlight that plugs into it
+// (flashlight.js). Their power comes from the generator out in the woods (generator.js).
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { Level, tex, textPanel, paintedPanel } from './common.js';
 import { BoxCollider } from '../collision.js';
 import { Entrance } from '../game/barricade.js';
 import { Board, Hammer, BOARD_SIZE } from '../game/items.js';
+import { Flashlight } from '../game/flashlight.js';
 import { Director } from '../game/director.js';
+import { loadProp } from '../models.js';
 import { FloorMap, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
 import { Generator, buildWire, GENERATOR, TRAIL } from './generator.js';
+import { Crates } from './crates.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
   H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE,
@@ -28,6 +31,7 @@ const DOOR_SWING = THREE.MathUtils.degToRad(95); // a door wide open (it swings 
 const BOLT_TRAVEL = 0.05;  // how far the bolt slides across into its keeper
 const BOLT_REACH = 0.13;   // a hand this close to the bolt's knob works it with the trigger
 const HANDLE_REACH = 0.12; // ...and this close to a handle can take hold of it
+const LOCK = { along: 0.87, y: 1.26 }; // the keyhole in the outside of a door: this far from its hinge, and how high
 // Boards go on the inside face, just clear of the casing trim around the opening, at these heights.
 const SLOT_DEPTH = R + 0.035 + BOARD_SIZE.d / 2 + 0.006;
 const SLOT_HEIGHTS = { window: [0.93, 1.2, 1.47], door: [0.66, 1.38] }; // a door's keep clear of its handle and bolt
@@ -37,6 +41,10 @@ const BLOW = 1.1;       // the hammer drives a nail coming down on it at least t
 const SWING = 1.6;      // ...and hurts a monster
 // The yard around the cabin that the woods keep clear of: x0, x1, z0, z1.
 const YARD = [-4.3, 5.3, -4.0, 4.9];
+const PLAYERS = 8;      // as many as fit in a room: each has a hammer of their own
+const BREAKERS = new THREE.Vector3(2.5, 1.17, -IN_Z); // the middle of the breaker box's back, on the back wall
+// Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1. The table, the bed, the stove.
+const FURNITURE = [[2.1, 2.84, 0.68, 0.76, -1.92, -0.58], [1.95, 2.87, 0.43, 0.6, 0.66, 2.42], [-2.75, -2.15, 0, 0.76, 1.03, 1.67]];
 
 // Openings: which wall, position along it, kind. Doors hinge on one side (-1/+1 along the wall)
 // and swing inward.
@@ -61,9 +69,11 @@ const _v = new THREE.Vector3();
 const _k = new THREE.Vector3();
 
 export class CabinLevel extends Level {
-  constructor(ctx, { lengthScale = 1, night = 1 } = {}) {
+  /** seed: where the supply crates are this time (everyone in a room has the same one). */
+  constructor(ctx, { lengthScale = 1, night = 1, seed = Math.floor(Math.random() * 1e6) } = {}) {
     super(ctx.world, ctx.scene);
     this.ctx = ctx;
+    this.seed = seed;
     this.items = [];
     this.entrances = [];
     this.spawn = new THREE.Vector3(0, FLOOR, 0.6);
@@ -92,7 +102,7 @@ export class CabinLevel extends Level {
     this.addCollider(new BoxCollider(new THREE.Vector3(0, FLOOR / 2, 0), new THREE.Vector3(IN_X, FLOOR / 2, IN_Z)));
     for (const e of this.entrances) if (e.kind === 'window') { curtains(b, this, e); this._sash(b, e); }
     this._lamps(b);
-    this._fuseBox(b);
+    this._breakerBox(b);
     buildWire(b, this);
     this.generator = new Generator(this, b);
     b.build(this.group, mats);
@@ -143,7 +153,6 @@ export class CabinLevel extends Level {
       passable: (goingOut) => (goingOut ? e.model.boardCount === 0 : e.model.openness > 0.75),
     }));
     this.ways = new Ways({ nav, floor, doors, inside });
-    this.fuseSpot = new THREE.Vector3().copy({ y: 0, ...floor.nearest({ x: this.fuseBox.pos.x - 0.15, z: this.fuseBox.pos.z + 0.6 }) });
     // Where one coming through a window ends up has to be clear floor too.
     for (const e of this.entrances) if (!floor.isOpen(e.inside.x, e.inside.z)) { const p = floor.nearest(e.inside); e.inside.set(p.x, 0, p.z); }
   }
@@ -214,7 +223,8 @@ export class CabinLevel extends Level {
    * A plank door, hinged on one side, swinging into the cabin. Doors only sit in the front and
    * back walls. Push it open from outside (or wider from inside once it's ajar), push it shut
    * from inside, or squeeze grip on a handle and pull. A slide bolt on the inside face, above the
-   * handle: pull the trigger with your hand at its knob to throw it across or draw it back.
+   * handle: pull the trigger with your hand at its knob to throw it across or draw it back. The
+   * keyhole it's worked by from outside is where the crawler picks at it.
    */
   _makeDoor(b, e, o) {
     const hinge = o.hinge ?? -1, dir = -hinge, w = o.w;
@@ -246,6 +256,12 @@ export class CabinLevel extends Level {
     const by = 1.26, bx = dir * (w - 0.03 - 0.1);
     db.add('iron', box(0.16, 0.052, 0.008, 1), xform([bx, by, inSide * (pd / 2 + 0.004)]), 0x262626);
     for (const sx of [-0.055, 0.035]) db.add('iron', box(0.022, 0.036, 0.026, 1), xform([bx + dir * sx, by, inSide * (pd / 2 + 0.017)]), 0x1e1e1e);
+    // An iron plate with a keyhole on the outside.
+    const lx = dir * LOCK.along, out = (z) => -inSide * (pd / 2 + z);
+    db.add('iron', box(0.075, 0.13, 0.01, 1), xform([lx, LOCK.y, out(0.004)]), 0x3a3633);
+    for (const s of [-1, 1]) db.add('iron', new THREE.CylinderGeometry(0.006, 0.006, 0.006, 6), xform([lx, LOCK.y + s * 0.05, out(0.01)], [Math.PI / 2, 0, 0]), 0x57514b);
+    db.add('iron', new THREE.CylinderGeometry(0.011, 0.011, 0.003, 9), xform([lx, LOCK.y + 0.008, out(0.0095)], [Math.PI / 2, 0, 0]), 0x030303);
+    db.add('iron', box(0.01, 0.03, 0.003, 1), xform([lx, LOCK.y - 0.01, out(0.0095)]), 0x030303);
     db.build(pivot, { door: this.mats.door, iron: this.mats.iron });
 
     // The bolt itself slides: a square rod with a knob to flick it by.
@@ -287,6 +303,8 @@ export class CabinLevel extends Level {
       hinge: pivot.position.clone(), u0: e.along.clone().multiplyScalar(dir), w: e.normal.clone().negate(),
       y0, y1: y0 + ph, reach: w - 0.03,
       boltT: 0, moved: 0, creak: 0, jiggle: 0, refused: 0, near: false, heldLocal: false, labelText: '', ajar: false,
+      picked: 0, // how far the crawler has got with the bolt: 0 it's home, 1 it's drawn back
+      lock: pivot.position.clone().addScaledVector(e.along, dir * LOCK.along).addScaledVector(e.normal, pd / 2).setY(LOCK.y),
     };
     this._syncDoor(e);
 
@@ -351,6 +369,11 @@ export class CabinLevel extends Level {
     if (local) this.onDoorMoved?.(e);
   }
 
+  /** A monster throws it open (on every player's game: the others' are only shown it, and hear it from the host). */
+  forceDoor(e, open) {
+    if (this.mirror) e.model.openness = open; else this._setDoorOpen(e, open);
+  }
+
   /** The latch giving and catching, and a creak now and then while it swings. */
   _doorMoved(e, before) {
     const d = e.door, now = e.model.openness;
@@ -367,6 +390,20 @@ export class CabinLevel extends Level {
     }
   }
 
+  /**
+   * Somebody works the bolt by its knob (you, if `local`). While it's being picked it's still across,
+   * only just: that throws it home again, and whatever is out there has to start over.
+   */
+  workBolt(e, local = true) {
+    const d = e.door;
+    if (!e.model.locked || !(d.picked > 0)) return this.toggleLock(e, local);
+    d.picked = 0;
+    this.ctx.sfx.play('door_lock', d.knob.getWorldPosition(_k));
+    if (!this.mirror) this.director.crawler.shutOut(e);
+    if (local) this.onLockToggled?.(e, true);
+    return true;
+  }
+
   /** Throw the bolt across, or draw it back. `local`: your own hand did it. */
   toggleLock(e, local = true) {
     const m = e.model, d = e.door;
@@ -375,6 +412,7 @@ export class CabinLevel extends Level {
       if (local && m.boltBroken) this.ctx.player.banner('', 'The bolt has been torn out of the frame.', '#ffb070');
       return false;
     }
+    d.picked = 0;
     this.ctx.sfx.play(on ? 'door_lock' : 'door_unlock', d.knob.getWorldPosition(_k));
     if (local) this.onLockToggled?.(e, on);
     return true;
@@ -390,8 +428,11 @@ export class CabinLevel extends Level {
     return pp.rho * Math.sin(Math.min(Math.PI / 2, pp.phi - a)) < 0.12;
   }
 
-  /** Squeezing grip by a door handle (nothing else to pick up there): take hold of it. */
+  /** Squeezing grip by the flashlight on its sill, a crate's lid or a door handle (nothing else to pick up there): take hold of it. */
   grabFixture(h) {
+    if (this.flashlight.takeHold(h)) return true;
+    const crate = this.crates.lidAt(h.position);
+    if (crate >= 0) { this.openCrate(crate); return true; }
     for (const e of this.entrances) {
       if (e.kind !== 'door') continue;
       const d = e.door;
@@ -439,15 +480,15 @@ export class CabinLevel extends Level {
         const inside = this._doorPolar(e, h.position).phi > m.openness * DOOR_SWING;
         const dk = h.position.distanceTo(knob);
         if (inside && dk < 0.25) near = true;
-        if (h.triggerDown && inside && dk < BOLT_REACH) {
-          if (this.toggleLock(e)) player.buzz(h, 0.7, 60);
+        if (h.triggerDown && inside && dk < BOLT_REACH && !player.watching) {
+          if (this.workBolt(e)) player.buzz(h, 0.7, 60);
           else player.buzz(h, 0.3, 30);
         }
       }
       // Pushing on a bolted or boarded door from outside: it won't give.
       if (d.refused > 0 && d.jiggle <= 0) { this.ctx.sfx.play('door_locked', knob, { volume: 0.8 }); d.jiggle = 1.4; }
       d.near = near;
-      d.heldLocal = held;
+      d.heldLocal = held && !player.watching;
     }
   }
 
@@ -458,11 +499,15 @@ export class CabinLevel extends Level {
     d.creak = Math.max(0, d.creak - dt);
     d.refused = Math.max(0, d.refused - dt);
     d.moved = Math.max(0, d.moved - dt * 0.2);
-    d.boltT += ((m.locked ? 1 : 0) - d.boltT) * Math.min(1, dt * 18);
-    d.knobMat.emissive.setHex(d.near ? 0x5a3c12 : 0x000000);
+    // While it's being picked the bolt creeps back out of its keeper, in little jerks.
+    const picking = m.locked && d.picked > 0;
+    d.pickT = picking ? (d.pickT ?? 0) + dt : 0;
+    const across = picking ? 1 - 0.8 * d.picked - 0.05 * Math.max(0, Math.sin(d.pickT * 11)) * (d.pickT % 1.9 < 0.8 ? 1 : 0) : m.locked ? 1 : 0;
+    d.boltT += (across - d.boltT) * Math.min(1, dt * 18);
+    d.knobMat.emissive.setHex(picking ? (d.pickT % 0.6 < 0.3 ? 0x8a2a10 : 0x3a1408) : d.near ? 0x5a3c12 : 0x000000);
     d.label.visible = d.near;
     if (d.near) {
-      const text = m.boltBroken ? 'Bolt torn out' : m.locked ? 'Trigger: unlock' : m.openness > 0.02 ? 'Shut it to bolt it' : 'Trigger: lock';
+      const text = m.boltBroken ? 'Bolt torn out' : picking ? 'Trigger: LOCK IT AGAIN' : m.locked ? 'Trigger: unlock' : m.openness > 0.02 ? 'Shut it to bolt it' : 'Trigger: lock';
       if (text !== d.labelText) { d.labelText = text; d.label.set([text]); }
     }
     this._syncDoor(e);
@@ -472,8 +517,9 @@ export class CabinLevel extends Level {
   desktopLock(player) {
     const e = this._nearestDoor(player.headPos, 1.8);
     if (!e) return;
+    if (player.watching) return;
     if (!this.isInside(player.headPos)) { this.ctx.sfx.play('door_locked', e.center, { volume: 0.8 }); return; }
-    this.toggleLock(e);
+    this.workBolt(e);
   }
 
   _nearestDoor(p, max) {
@@ -486,30 +532,20 @@ export class CabinLevel extends Level {
     return best;
   }
 
-  /** What's left of a window: the sash frame in the middle of the wall and a few shards of glass. */
+  /** What's left of a window: the frame round the edge of it, open right across, and slivers of glass in its corners. */
   _sash(b, e) {
     const yaw = e.along.x ? 0 : Math.PI / 2;
     const at = (u, y) => e.center.clone().addScaledVector(e.along, u).setY(y).toArray();
-    const w = e.width - 0.05, fw = 0.045, mid = (e.top + e.bottom) / 2;
-    const lo = e.bottom + 0.012, hi = e.top - 0.012;
+    const w = e.width - 0.05, fw = 0.045, lo = e.bottom + 0.012, hi = e.top - 0.012;
     const S = solids(b, this), bar = (bw, bh, bd, u, y) => S.box('trim', [bw, bh, bd], xform(at(u, y), [0, yaw, 0]), 0.72);
-    bar(w, fw, 0.04, 0, lo + fw / 2);
-    bar(w, fw, 0.04, 0, hi - fw / 2);
-    bar(w, 0.04, 0.05, 0, mid);
-    for (const s of [-1, 1]) bar(fw, hi - lo, 0.04, s * (w / 2 - fw / 2), mid);
+    for (const y of [lo + fw / 2, hi - fw / 2]) bar(w, fw, 0.04, 0, y);
+    for (const s of [-1, 1]) bar(fw, hi - lo, 0.04, s * (w / 2 - fw / 2), (lo + hi) / 2);
 
-    // Shards still stuck in the corners of each pane.
-    const rnd = seeded(e.id.length * 13 + e.center.x * 7 + e.center.z * 3);
-    const iu = w / 2 - fw, panes = [[lo + fw, mid - 0.02], [mid + 0.02, hi - fw]];
-    const pts = [];
-    for (const [y0, y1] of panes) {
-      for (const [cu, cy, su, sy] of [[-iu, y0, 1, 1], [iu, y0, -1, 1], [-iu, y1, 1, -1], [iu, y1, -1, -1]]) {
-        if (rnd() < 0.3) continue;
-        const a = 0.06 + rnd() * 0.22, c = 0.05 + rnd() * 0.18;
-        pts.push([cu, cy], [cu + su * a, cy], [cu + su * a * 0.2 * rnd(), cy + sy * c]);
-      }
+    const rnd = seeded(e.id.length * 13 + e.center.x * 7 + e.center.z * 3), iu = w / 2 - fw, pts = [];
+    for (const su of [1, -1]) for (const sy of [1, -1]) {
+      const cu = -su * iu, cy = sy > 0 ? lo + fw : hi - fw, a = 0.03 + rnd() * 0.06, c = 0.03 + rnd() * 0.07;
+      pts.push([cu, cy], [cu + su * a, cy], [cu + su * a * 0.2 * rnd(), cy + sy * c]);
     }
-    if (!pts.length) return;
     const arr = new Float32Array(pts.length * 3);
     pts.forEach(([u, y], i) => {
       const p = e.center.clone().addScaledVector(e.along, u).setY(y).addScaledVector(e.normal, 0.004);
@@ -539,15 +575,30 @@ export class CabinLevel extends Level {
   }
 
   /**
-   * The fuse box by the back window. There's no switch here: the power is made out in the woods,
-   * and its cable goes out through the wall behind the box. A note on it says where to look.
+   * The breaker box by the back window, its door hanging open: the lamps and the big flashlight run off
+   * it. Nothing in it ever breaks. When it's dead, so is the generator out in the woods (its cable comes
+   * in through the wall behind the box), and the note inside the door says so.
    */
-  _fuseBox(b) {
-    const pos = new THREE.Vector3(2.5, 1.15, -IN_Z + 0.055), S = solids(b, this), owner = 'fusebox';
-    S.box('paint', [0.32, 0.42, 0.09], xform(pos.toArray()), 0x4a4d52, 1, { owner });
-    S.box('paint', [0.34, 0.025, 0.11], xform([pos.x, pos.y + 0.22, pos.z + 0.01]), 0x3a3c40, 1, { owner });
-    S.box('paint', [0.03, H - 0.2 - (pos.y + 0.21), 0.03], xform([pos.x + 0.11, (H - 0.2 + pos.y + 0.21) / 2, -IN_Z + 0.025]), 0x2a2a2a, 1);
-    const note = paintedPanel(0.24, 0.2, (g, W, H) => {
+  _breakerBox(b) {
+    const top = BREAKERS.y + 0.28, S = solids(b, this);
+    S.box('paint', [0.03, H - 0.2 - top, 0.03], xform([BREAKERS.x, (H - 0.2 + top) / 2, -IN_Z + 0.03]), 0x3c3f42, 1); // the pipe up to the lamps
+    this.breakers = { pos: BREAKERS, pilot: null, told: 0 };
+    loadProp('breaker_box').then(({ root, parts }) => {
+      if (this.gone) return;
+      root.position.copy(BREAKERS);
+      parts.Door.rotation.y = 1.8;
+      parts.NoteSpot.add(this._note());
+      this.group.add(root);
+      root.updateMatrixWorld(true);
+      for (const name of ['Body', 'Door', 'Main', 'Breakers']) this.solidGeometry(parts[name].geometry, { matrix: parts[name].matrixWorld, owner: 'breakers', thin: true });
+      this.breakers.pilot = parts.Pilot;
+      parts.LampSocket.getWorldPosition(this.flashlight.cable.socket);
+    });
+  }
+
+  /** What to do when the lights go out, pinned up where you'll see it. */
+  _note() {
+    return paintedPanel(0.24, 0.2, (g, W, H) => {
       g.fillStyle = '#cbbf98'; g.fillRect(0, 0, W, H);
       g.fillStyle = 'rgba(90,60,30,0.25)'; g.fillRect(0, 0, W, H * 0.12); g.fillRect(0, H * 0.9, W, H * 0.1);
       g.fillStyle = '#2a1812'; g.textAlign = 'center';
@@ -557,15 +608,10 @@ export class CabinLevel extends Level {
       g.fillText('Follow the wire', W / 2, H * 0.58);
       g.fillText('to the generator', W / 2, H * 0.79);
     }, { px: 256 });
-    note.position.copy(pos).add(new THREE.Vector3(0, -0.06, 0.047));
-    note.rotation.z = 0.03;
-    const pilot = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), this.mats.pilotOn);
-    pilot.position.copy(pos).add(new THREE.Vector3(0.1, 0.135, 0.048));
-    this.group.add(note, pilot);
-    this.fuseBox = { pos, pilot, told: 0 };
   }
 
   _items() {
+    // A hammer on the table, for anyone. (Everybody has one of their own as well: see below.)
     const hammer = new Hammer(this.group);
     hammer.object.position.set(TABLE.x - 0.1, TABLE.y + hammer.restHeight, TABLE.z - 0.05);
     hammer.layFlat();
@@ -591,6 +637,18 @@ export class CabinLevel extends Level {
       lay(x, 0.021, z, rnd() * 3);
       placed++;
     }
+    // Still more in the crates out in the woods.
+    this.crates = new Crates(this, this.seed, this.items);
+    // Each player's own hammer, put away until they call for it from the build menu.
+    this.hammers = Array.from({ length: PLAYERS }, () => new Hammer(this.group));
+    for (const hm of this.hammers) hm.object.visible = false;
+    this.items.push(...this.hammers);
+    // The big flashlight, plugged in at the breaker box and clamped to the sill beside it.
+    this.flashlight = new Flashlight(this, new THREE.Vector3(BREAKERS.x - 0.09, BREAKERS.y - 0.28, BREAKERS.z + 0.05),
+      { floor: FLOOR, walls: [IN_X - 0.02, IN_Z - 0.02], blocks: FURNITURE });
+    this.items.push(this.flashlight);
+    for (const c of [this.flashlight.hitbox, this.flashlight.rim]) this.addCollider(c);
+    this.flashlight.clampTo(this.entrances.find((e) => e.id === 'back-window'));
     // Hold a board up to a window or door and this shows where it'll go.
     this.place = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE.w, BOARD_SIZE.h, BOARD_SIZE.d),
       new THREE.MeshBasicMaterial({ color: 0xffd8a0, transparent: true, opacity: 0.22, depthWrite: false }));
@@ -606,8 +664,8 @@ export class CabinLevel extends Level {
 
   get power() { return this.director.powerOn; }
 
-  /** Inside the cabin's four walls? */
-  isInside(p) { return Math.abs(p.x) < IN_X && Math.abs(p.z) < IN_Z; }
+  /** Inside the cabin's four walls? (Or no more than `spare` metres into them.) */
+  isInside(p, spare = 0) { return Math.abs(p.x) < IN_X + spare && Math.abs(p.z) < IN_Z + spare; }
 
   /** Height of what you'd stand on at (x, z): the cabin floor, the porch, or the ground. */
   groundAt(x, z) {
@@ -616,20 +674,31 @@ export class CabinLevel extends Level {
     return 0;
   }
 
+  /** Every frame, host or not: how bright the cabin's lamps are. */
   setLamps(on, flicker = 0) {
+    const eye = this.ctx.player.headPos, lent = this.lamps[1];
+    const dim = 1 - 0.6 * this.flashlight.drain; // the big flashlight takes it out of them for a moment
     let lit = false;
     for (const l of this.lamps) {
-      const f = on ? 1 - flicker * Math.random() : 0;
+      const f = on ? (1 - flicker * Math.random()) * dim : 0;
       l.light.intensity = l.base * f;
       l.bulb.material = f > 0.3 ? this.mats.lamp : this.mats.lampOff;
       lit ||= f > 0.3;
     }
     this.porchLamp.material = lit ? this.mats.lamp : this.mats.lampOff;
+    // Another light would cost the headset a good deal, so one of these is lent out: to the flash of the
+    // big flashlight while it lasts, and to the generator's work lamp, which is never near both.
+    const { light } = lent, flash = this.flashlight.shine(eye), away = eye.distanceTo(this.generator.lampPos) < 32;
+    light.position.copy(flash ? flash.at : away ? this.generator.lampPos : lent.home);
+    light.color.setHex(flash ? 0xf2f6ff : 0xffb060);
+    light.distance = flash ? 36 : 9;
+    light.decay = flash ? 1.1 : 1.4;
+    if (flash) light.intensity = 95 * flash.k;
   }
 
   /**
    * Every frame, host or not: the generator out in the woods, whether its power gets here, and your
-   * hands on its lever (or on the fuse box, which can't help you).
+   * hands on its lever (or on the breaker box, which can't help you).
    */
   _electrics(dt) {
     const on = this.director.powerOn, gen = this.generator, sfx = this.ctx.sfx, player = this.ctx.player;
@@ -641,36 +710,44 @@ export class CabinLevel extends Level {
       sfx.loop('generator', on ? 1 : 0, on ? 2 : 0.5, gen.pos);
     }
     gen.update(dt, on);
-    this.fuseBox.pilot.material = on ? this.mats.pilotOn : this.mats.pilotOff;
-    this.fuseBox.told = Math.max(0, this.fuseBox.told - dt);
-
-    // You're never near both the cabin and the generator, so its work lamp borrows a cabin lamp's
-    // light instead of costing the headset another one.
-    const l = this.lamps[1];
-    l.light.position.copy(player.headPos.distanceTo(gen.lampPos) < 32 ? gen.lampPos : l.home);
+    this.flashlight.update(dt, on);
+    if (this.breakers.pilot) this.breakers.pilot.material = on ? this.mats.pilotOn : this.mats.pilotOff;
+    this.breakers.told = Math.max(0, this.breakers.told - dt);
 
     for (const h of player.hands) {
-      if (!h.touchedThisFrame) continue;
-      if (h.collider?.owner === 'generator' && !on) { this.director.restorePower(); player.buzz(h, 1, 180); }
-      if (h.collider?.owner === 'fusebox' && !on) this._fusesAreFine();
+      if (!h.touchedThisFrame || on || player.watching) continue;
+      if (h.collider?.owner === 'generator') { this.director.restorePower(); player.buzz(h, 1, 180); }
+      if (h.collider?.owner === 'breakers') this._breakersAreFine();
     }
   }
 
-  _fusesAreFine() {
-    if (this.fuseBox.told > 0) return;
-    this.fuseBox.told = 4;
-    this.ctx.sfx.play('fuse_dead', this.fuseBox.pos);
-    this._tellYou('Nothing here works without power. Follow the wire out back to the generator.');
+  _breakersAreFine() {
+    if (this.breakers.told > 0) return;
+    this.breakers.told = 4;
+    this.ctx.sfx.play('breaker_dead', BREAKERS);
+    this.tell('The breakers are fine. It is the generator: follow the wire out back.');
   }
 
-  /** A board let go of: up it goes if you were holding it to a free place on a window or door. */
+  /** Something let go of. A board goes up if you were holding it to a free place on a window or door, the big flashlight onto a sill. */
   onRelease(item, velocity) {
     if (item.kind === 'board' && !item.broken) {
       const at = this._placeFor(item.object.position);
       if (at && this._placeBoard(item, at.e, at.i)) return;
     }
+    if (item === this.flashlight) {
+      // (On a keyboard it goes to the window you're standing by.)
+      const e = this.ctx.renderer?.xr?.isPresenting ? item.sillFor(item.object.position) : item.sillBy(this.ctx.player.headPos);
+      if (e) { this._clampLamp(e); return; }
+      item.comeBack();
+    }
     item.velocity.copy(velocity);
     item.resting = false;
+  }
+
+  /** The big flashlight, onto a window's sill. */
+  _clampLamp(e) {
+    this.flashlight.clampTo(e);
+    this.ctx.sfx.play('lamp_clamp', this.flashlight.object.position);
   }
 
   /** The free place a board with its middle here is being held up to: {e, i}, or null. */
@@ -692,7 +769,7 @@ export class CabinLevel extends Level {
     const p = item.object.position;
     for (const it of this.items) {
       const o = it.object.position;
-      if (it !== item && it.resting && !it.slot && !it.heldBy && o.y > p.y - 0.05 && Math.hypot(o.x - p.x, o.z - p.z) < 1.2) it.resting = false;
+      if (it !== item && it.resting && it.object.visible && !it.slot && !it.heldBy && !(it.hover > 0) && o.y > p.y - 0.05 && Math.hypot(o.x - p.x, o.z - p.z) < 1.2) it.resting = false;
     }
   }
 
@@ -770,8 +847,8 @@ export class CabinLevel extends Level {
   }
 
   /**
-   * The crawler claws at a window. Only its boards take the hits (it climbs in on its own once
-   * they're gone). Returns true when there are none left in its way.
+   * The crawler claws at a door. Only the boards across it take the hits (the lock it has to pick).
+   * Returns true when there are none left in its way.
    */
   claw(e) {
     this.ctx.sfx.play('crawler_claw', e.center, { volume: 1.1 });
@@ -821,12 +898,30 @@ export class CabinLevel extends Level {
     this.director.creatures[i]?.hit();
   }
 
+  // ---------- the big flashlight, and the crates ----------
+
+  /** The trigger, with the flashlight on a sill and all charged up. */
+  fireFlash() {
+    this.showFlash();
+    this.director.flashed(this.flashlight.slot.entrance);
+  }
+
+  /** What there is to see and hear of that. */
+  showFlash() {
+    this.ctx.sfx.play('lamp_flash', this.flashlight.object.position, { volume: 1.4 });
+    this.flashlight.goOff();
+  }
+
+  /** Somebody lifts the lid of a crate. */
+  openCrate(i) { this.crates.open(i); }
+
   /** A new day: broken boards are gone, whole ones lie out in the clearing again, bolts are mended. */
   restock() {
     for (const e of this.entrances) if (e.kind === 'door') e.model.mendBolt();
     const rnd = Math.random;
+    this.crates.morning();
     for (const it of this.items) {
-      if (it.kind !== 'board' || !it.broken || it.slot || it.heldBy) continue;
+      if (it.kind !== 'board' || !it.broken || it.crate || it.slot || it.heldBy) continue;
       it.repair();
       for (let i = 0; i < 30; i++) {
         const a = rnd() * Math.PI * 2, d = 5.2 + rnd() * 3.8;
@@ -842,10 +937,14 @@ export class CabinLevel extends Level {
     }
   }
 
-  /** The hammer in your hand, every frame: what its head came down on, if anything. */
+  /** A hammer in your hand, every frame: what its head came down on, if anything. */
   _hammering(dt) {
-    const hammer = this.hammer, player = this.ctx.player, hand = player.hands.find((h) => h.held === hammer);
-    if (!hand) return;
+    this.hinted = Math.max(0, (this.hinted ?? 0) - dt);
+    for (const h of this.ctx.player.hands) if (h.held?.kind === 'hammer') this._swing(h, h.held);
+  }
+
+  _swing(hand, hammer) {
+    const { player } = this.ctx;
     // A swing that connects with a monster staggers it, or drives it off.
     if (hammer.cooldown <= 0 && hammer.headVelocity.length() > SWING) {
       const hit = this.director.creatures.findIndex((c) => c.hitTest(hammer.lastHeadPos, hammer.headPos));
@@ -856,10 +955,11 @@ export class CabinLevel extends Level {
         return;
       }
     }
-    this.hinted = Math.max(0, (this.hinted ?? 0) - dt);
     const { blow } = hammer;
     if (!blow) return;
     if (blow.speed < BLOW) { player.buzz(hand, 0.15, 15); return; } // only resting it there
+    const crate = this.crates.list.indexOf(blow.collider.owner);
+    if (crate >= 0) this.openCrate(crate);
     const board = blow.collider.owner?.kind === 'board' ? blow.collider.owner : null;
     if (board?.slot) {
       const { entrance: e, index: i } = board.slot, nail = board.nailAt(blow.point, blow.normal);
@@ -870,7 +970,7 @@ export class CabinLevel extends Level {
       }
       if (e.model.slots[i].state === 'loose' && this.hinted <= 0) {
         this.hinted = 20;
-        this._tellYou('Hit the ends of the board, where a nail is still sticking out.');
+        this.tell('Hit the ends of the board, where a nail is still sticking out.');
       }
     }
     this.ctx.sfx.play('hammer_knock', blow.point, { volume: Math.min(1, 0.25 + blow.speed / 8) });
@@ -884,14 +984,18 @@ export class CabinLevel extends Level {
     this.ctx.sfx.play(done ? 'board_nailed' : 'nail_hit', b.nailPos(nail));
   }
 
-  /** A word for you alone. */
-  _tellYou(text) {
+  /** A word for you alone (the others don't see it). */
+  tell(text) {
     const say = ['', text, '#ffd9a0'];
     if (this.ctx.net) this.ctx.net.bannerFor(null, ...say); else this.ctx.player.banner(...say);
   }
 
+  /** Something that's for this headset alone: nobody else sees or hears it. */
+  forYou(fn) { if (this.ctx.net) this.ctx.net.privately(fn); else fn(); }
+
   /** Desktop stand-in for physical actions: place/nail what's in front of you. */
   desktopUse(player) {
+    if (player.watching) return;
     const held = player.desktopHeld;
     const head = player.headPos;
     if (held?.kind === 'board') {
@@ -909,11 +1013,15 @@ export class CabinLevel extends Level {
           if (d < bestD) { best = [e, i]; bestD = d; }
         }
       });
-      if (best) this._nail(...best, best[0].model.nailOut(best[1]));
-      return;
+      if (best) { this._nail(...best, best[0].model.nailOut(best[1])); return; }
     }
+    if (held === this.flashlight && held.sillBy(head)) { player._desktopGrab(); return; } // onto the sill
+    if (head.distanceTo(this.flashlight.object.position) < 1.7) { this.flashlight.pull(); return; }
+    const crate = this.crates.lidAt(head, 2);
+    if (crate >= 0) { this.openCrate(crate); return; }
+    if (held) return;
     if (head.distanceTo(this.generator.leverPos) < 2.2) { this.director.restorePower(); return; }
-    if (!this.power && head.distanceTo(this.fuseBox.pos) < 1.8) { this._fusesAreFine(); return; }
+    if (!this.power && head.distanceTo(BREAKERS) < 1.8) { this._breakersAreFine(); return; }
     // By a door with your hands free: open it, or shut it.
     const e = this._nearestDoor(head, 1.8);
     if (!e) return;
@@ -931,15 +1039,47 @@ export class CabinLevel extends Level {
   // ---------- the build menu ----------
 
   /** What the build menu offers here. */
-  buildOptions() { return [{ id: 'hammer', label: 'Hammer', note: 'into your hand' }]; }
+  buildOptions() { return [{ id: 'hammer', label: 'Your hammer', note: 'in front of you' }]; }
 
-  /** From the build menu: put a tool in your hand. Returns true if it's there. */
-  equip(id, handName = 'right') {
-    if (id !== 'hammer') return false;
-    const p = this.ctx.player, hm = this.hammer;
-    if (hm.heldBy === 'left' || hm.heldBy === 'right') return true; // you have it already
-    if (hm.heldBy) { p.banner('', 'Someone else has the hammer.', '#ffd9a0'); return false; }
-    return p.putInHand(handName, hm);
+  /**
+   * From the build menu: your own hammer, hanging in the air for you to take. at: where (in front of you
+   * if it doesn't say). Returns whether it's on its way.
+   */
+  equip(id, at = null) {
+    const p = this.ctx.player;
+    if (id !== 'hammer' || p.watching) return false;
+    if ([...p.hands.map((h) => h.held), p.desktopHeld].some((it) => this.hammers.includes(it))) {
+      this.tell('You have your hammer in your hand.');
+      return true;
+    }
+    const yaw = Math.atan2(-p.headDir.x, -p.headDir.z);
+    const to = at ? _k.copy(at) : _k.set(-Math.sin(yaw), -0.3, -Math.cos(yaw)).multiplyScalar(0.55).add(p.headPos);
+    // Never in a wall, or behind one.
+    const way = _v.copy(to).sub(p.headPos), far = way.length(), hit = this.world.sphereCast(p.headPos, 0.06, way.divideScalar(far), far + 0.1, true);
+    if (hit) to.copy(p.headPos).addScaledVector(way, Math.max(0.15, hit.distance - 0.1));
+    this.summonHammer(p.id, to.clone(), yaw);
+    return true;
+  }
+
+  /** A player's own hammer: out of the air in front of them, from wherever it was left. */
+  summonHammer(id, pos, yaw) {
+    const own = (h) => h.belongs === id || (h.belongs === 'me' && id === this.ctx.player.id);
+    const hm = this.hammers.find(own) ?? this.hammers.find((h) => !h.belongs);
+    if (!hm || hm.heldBy) return;
+    hm.belongs = id;
+    hm.hang(pos, yaw);
+    this.ctx.sfx.play('hammer_out', pos, { volume: 0.5 });
+  }
+
+  /** They've left the room, and their hammer with them. */
+  putAwayHammer(id) {
+    for (const hm of this.hammers) if (hm.belongs === id) { hm.belongs = hm.heldBy = null; hm.object.visible = false; hm.resting = true; hm.hover = 0; }
+  }
+
+  /** You reached for a hammer that's someone else's own. */
+  notYours(it) {
+    const name = this.ctx.net?.nameOf(it.belongs);
+    this.tell(`That is ${name ? `${name}'s` : "someone else's"} hammer. ${this.ctx.renderer?.xr?.isPresenting ? 'Press B' : 'Press B on the keyboard'} for your own.`);
   }
 
   update(dt) {
@@ -988,16 +1128,25 @@ export class CabinLevel extends Level {
     this.director.update(dt);
   }
 
-  /** Boards and the hammer in your own hands, every frame, host or not. */
+  /** What's in your own hands, every frame, host or not: boards, hammers, the big flashlight, a crate's lid. */
   _handiwork(dt) {
     this._fitBoards();
     this._showPlace();
     this._hammering(dt);
+    this.flashlight.hands();
+    this.crates.update(dt);
+  }
+
+  draw(eye, dir, fogFar) {
+    super.draw(eye, dir, fogFar);
+    this.crates.draw(eye, fogFar);
   }
 
   statusLines() { return this.director.statusLines(); }
 
   dispose(scene) {
+    this.gone = true;
+    this.ctx.player.setWatching(false);
     this.director.dispose();
     super.dispose(scene);
   }
