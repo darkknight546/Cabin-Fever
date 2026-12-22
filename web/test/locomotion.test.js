@@ -32,11 +32,49 @@ test('falls under gravity with nothing to touch', () => {
   assert.ok(loco.root.y < 6 && loco.root.y > 4.5);
 });
 
-test('landing on your head does not fall through the floor', () => {
+test('with no hands down you land on the bottom of your torso, your eyes a body length up', () => {
   const loco = new ArmLocomotion(floorWorld(), defaultSettings(), V(0, 3, 0));
   const up = V(0, 2.1, 0);
   for (let i = 0; i < 300; i++) loco.step(DT, HEAD, up, up);
-  near(loco.head.y, 0.15, 0.03);
+  near(loco.head.y, defaultSettings().bodyLength, 0.02);
+  assert.ok(loco.grounded, 'lying on the ground');
+});
+
+test('crouching for real lowers your eyes no further than your torso allows', () => {
+  const loco = new ArmLocomotion(floorWorld(), defaultSettings(), V(0, 0, 0));
+  const up = V(0, 2.1, 0);
+  for (let i = 0; i < 200; i++) loco.step(DT, HEAD, up, up);
+  for (let i = 1; i <= 72; i++) { loco.step(DT, V(0, 1.6 - 0.7 * i / 72, 0), up, up); assert.ok(loco.head.y > 0.58, `eyes at ${loco.head.y}`); }
+});
+
+test('from lying on the ground, a quick push with both arms still throws you well up', () => {
+  const loco = new ArmLocomotion(floorWorld(), defaultSettings(), V(0, 0, 0));
+  for (let i = 0; i < 200; i++) loco.step(DT, HEAD, UP, UP);
+  near(loco.head.y, 0.605, 0.01);
+  // Both hands from chest height down to arms' length (0.8 m below the eyes) in a fifth of a second.
+  for (let i = 1; i <= 14; i++) { const y = 1.35 - 0.55 * i / 14; loco.step(DT, HEAD, L(y, 0.25), R(y, 0.25)); }
+  let peak = 0;
+  for (let i = 0; i < 200; i++) { loco.step(DT, HEAD, UP, UP); peak = Math.max(peak, loco.head.y); }
+  assert.ok(peak > 1.2, `up to ${peak.toFixed(2)} m`);
+  near(loco.head.y, 0.605, 0.02);
+});
+
+test('your body has no gaps: a rail at any height stops it, and a low log has to be hopped over', () => {
+  for (let y = 0.08; y < 0.75; y += 0.07) {
+    const w = floorWorld();
+    w.add(new BoxCollider(V(0, y, 1), V(5, 0.02, 0.02))); // a thin rail across the way
+    const loco = new ArmLocomotion(w, defaultSettings(), V(0, 0, 0));
+    for (let i = 0; i < 100; i++) loco.step(DT, HEAD, UP, UP);
+    for (let i = 0; i < 40; i++) { loco.velocity.z = 2; loco.step(DT, HEAD, UP, UP); }
+    if (y > 0.1) assert.ok(loco.head.z < 0.95, `the rail at ${y.toFixed(2)} m stopped it (${loco.head.z.toFixed(2)})`);
+  }
+  const w = floorWorld();
+  w.add(new BoxCollider(V(0, 0.25, 1.4), V(5, 0.25, 0.25))); // half a metre high
+  const loco = new ArmLocomotion(w, defaultSettings(), V(0, 0, 0));
+  for (let i = 0; i < 100; i++) loco.step(DT, HEAD, UP, UP);
+  loco.velocity.set(0, 4.4, 2.6);
+  for (let i = 0; i < 200; i++) loco.step(DT, HEAD, UP, UP);
+  assert.ok(loco.head.z > 1.6, `over it (${loco.head.z.toFixed(2)})`);
 });
 
 test('hands catch the floor and hold you up', () => {
@@ -74,7 +112,7 @@ test('a fast push then release launches you up and you land again', () => {
   let peak = loco.root.y;
   for (let i = 0; i < 300; i++) { loco.step(DT, HEAD, UP, UP); peak = Math.max(peak, loco.root.y); }
   assert.ok(peak > ground + 0.8);
-  assert.ok(loco.head.y < 0.25);
+  near(loco.head.y, defaultSettings().bodyLength, 0.02);
 });
 
 test('walking your real head into a wall is blocked', () => {
@@ -211,4 +249,76 @@ test('launches are capped', () => {
   loco.step(DT, HEAD, UP, UP);
   assert.ok(loco.velocity.length() <= defaultSettings().maxJumpSpeed + 1e-6);
   assert.ok(loco.velocity.y > 6, `launch ${loco.velocity.y}`);
+});
+
+// ---------- friction ----------
+
+/** Lying on the floor (or whatever is under you) with both hands up in the air. */
+function lying(world = floorWorld(), start = V(0, -0.9, 0)) {
+  const loco = new ArmLocomotion(world, defaultSettings(), start);
+  const up = V(0, 2.1, 0);
+  for (let i = 0; i < 72; i++) loco.step(DT, HEAD, up, up);
+  return { loco, up };
+}
+
+test('sliding along the ground with no hand down, friction brings you to a stop', () => {
+  const { loco, up } = lying();
+  assert.ok(loco.grounded, 'you should be lying on the floor');
+  const x0 = loco.root.x;
+  loco.velocity.set(5, 0, 0);
+  let stopped = null;
+  for (let i = 0; i < 144; i++) {
+    loco.step(DT, HEAD, up, up);
+    if (stopped === null && loco.velocity.length() < 0.02) stopped = i * DT;
+  }
+  assert.ok(stopped !== null && stopped < 0.8, `took ${stopped} s to stop from 5 m/s`);
+  const slid = loco.root.x - x0;
+  assert.ok(slid > 0.4 && slid < 1.5, `slid ${slid.toFixed(2)} m`);
+  const rest = loco.root.x;
+  for (let i = 0; i < 720; i++) loco.step(DT, HEAD, up, up);
+  near(loco.root.x, rest, 1e-6); // and stays put
+});
+
+test('a jump keeps its speed in the air and only scrapes to a stop once you land', () => {
+  const { loco, up } = lying();
+  loco.velocity.set(4, 3, 0);
+  let flying = 0;
+  for (let i = 0; i < 40; i++) {
+    loco.step(DT, HEAD, up, up);
+    if (!loco.grounded) { flying++; near(loco.velocity.x, 4, 0.001); }
+  }
+  assert.ok(flying > 30, `in the air for ${flying} steps`);
+  for (let i = 0; i < 144; i++) loco.step(DT, HEAD, up, up);
+  assert.ok(loco.grounded && Math.abs(loco.velocity.x) < 0.01, `still doing ${loco.velocity.x.toFixed(2)} m/s`);
+});
+
+test('pushing along with your hands is not slowed by friction', () => {
+  const run = (friction) => {
+    const s = defaultSettings();
+    if (!friction) { s.groundFriction = 0; s.groundDrag = 0; }
+    const loco = new ArmLocomotion(floorWorld(), s, V(0, 0.5, 0));
+    for (let i = 0; i < 200; i++) loco.step(DT, HEAD, L(REST, 0.3), R(REST, 0.3));
+    for (let k = 0; k < 4; k++) { // four strokes: reach forward through the air, drag back along the ground
+      for (let i = 0; i < 8; i++) loco.step(DT, HEAD, L(REST + 0.12, -0.2 + 0.075 * i), R(REST + 0.12, -0.2 + 0.075 * i));
+      for (let i = 0; i < 12; i++) loco.step(DT, HEAD, L(REST - 0.04, 0.3 - 0.05 * i), R(REST - 0.04, 0.3 - 0.05 * i));
+    }
+    return loco.root.z;
+  };
+  const z = run(true);
+  assert.ok(z > 1.5, `only got ${z.toFixed(2)} m`);
+  near(z, run(false), 0.001);
+});
+
+test('you lie still on a gentle slope and slide off a steep one', () => {
+  const slope = (deg) => {
+    const w = new CollisionWorld();
+    const q = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -THREE.MathUtils.degToRad(deg)); // falls away toward +X
+    w.add(new BoxCollider(V(0, -0.5, 0).applyQuaternion(q), V(30, 0.5, 30), q));
+    const { loco, up } = lying(w, V(0, -1.3, 0));
+    const x0 = loco.root.x;
+    for (let i = 0; i < 144; i++) loco.step(DT, HEAD, up, up);
+    return loco.root.x - x0;
+  };
+  assert.ok(Math.abs(slope(25)) < 0.02, `crept ${slope(25).toFixed(3)} m down a 25 degree slope`);
+  assert.ok(slope(58) > 2, `only slid ${slope(58).toFixed(2)} m down a 58 degree slope`);
 });

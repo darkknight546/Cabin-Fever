@@ -5,22 +5,27 @@
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { Level, tex, paintedPanel, wrapText } from './common.js';
-import { BoxCollider } from '../collision.js';
-import { Batch, box, slab, log, rock, projectUV, between, xform, seeded, noiseColors } from './build.js';
+import { Batch, box, log, rock, projectUV, between, xform, seeded } from './build.js';
 import { buildForest } from './forest.js';
+import { buildTent } from './tent.js';
 import { Campfire } from '../game/fire.js';
 import { Offering } from '../game/offering.js';
 import { Mirror } from '../mirror.js';
-import { NIGHTS } from '../game/round.js';
+import { NIGHTS, nightMinutes } from '../game/round.js';
 import { loadProgress } from '../game/progress.js';
 
 export const OPTIONS = {
-  full: { lengthScale: 1.0, title: 'FULL NIGHTS', sub: `${NIGHTS} nights, about 8 minutes each`, shape: 'log', how: 'throw the log into the fire' },
-  short: { lengthScale: 0.5, title: 'SHORT NIGHTS', sub: `${NIGHTS} nights, about 4 minutes each`, shape: 'sticks', how: 'throw the sticks into the fire' },
+  full: { lengthScale: 1.0, title: 'FULL NIGHTS', sub: `${NIGHTS} nights, about ${nightMinutes(1)} minutes each`, shape: 'log', how: 'throw the log into the fire' },
+  short: { lengthScale: 0.5, title: 'SHORT NIGHTS', sub: `${NIGHTS} nights, about ${nightMinutes(0.5)} minutes each`, shape: 'sticks', how: 'throw the sticks into the fire' },
   carry: { carry: true, title: 'CARRY ON', sub: 'from the night you reached', shape: 'doll', how: 'throw the doll into the fire' },
 };
 
 const FIRE = new THREE.Vector3(0, 0, 0);
+// The tents, their doors turned to the fire.
+const TENTS = [
+  { x: 2.95, z: -2.9, yaw: Math.atan2(-2.95, 2.9), color: 0x7d7a52, bag: 0x5a2f2a, seed: 4 },
+  { x: -1.35, z: -4.35, yaw: Math.atan2(1.35, 4.35) + 0.12, width: 1.9, height: 1.32, depth: 2.2, color: 0x8a5c3a, bag: 0x35465c, seed: 9 },
+];
 const _v = new THREE.Vector3();
 const _c = new THREE.Color();
 
@@ -39,8 +44,7 @@ export class LobbyLevel extends Level {
 
     const charred = tex('camp/CharredWood', 1, 1, '#2a2420');
     const mats = this.mats = {
-      ground: PS1.material({ map: tex('ForestFloor', 1, 1, null, { anisotropy: 4 }), vertexColors: true }),
-      dirt: PS1.material({ map: tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+      dirt: PS1.material({ map: tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), vertexColors: true, lift: 0.0025, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
       ash: PS1.material({ map: tex('camp/Ash', 1, 1, '#5a5652'), vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
       stone: PS1.material({ map: tex('camp/FireStone', 1, 1, '#77736c'), vertexColors: true }),
       // The fire's logs: their cracks glow (the texture is its own glow map).
@@ -65,10 +69,10 @@ export class LobbyLevel extends Level {
     this._mirror();
     this.batch.build(this.group, mats);
 
-    buildForest(this, {
-      clearing: 8.5, seed: 21,
+    this.forest = buildForest(this, {
+      radius: 72, clearing: 8.5, seed: 21, allRound: true, drawTo: 44,
       exclude: (x, z, pad = 0) => Math.hypot(x, z) < 4.6 + pad,
-      reserve: [[-5.2, -3.4, 1.8], [4.9, 3.1, 2.6], [2.8, 2.3, 1.0]],
+      reserve: [[-5.2, -3.4, 1.8], [4.9, 3.1, 2.6], [2.8, 2.3, 1.0], ...TENTS.map((t) => [t.x, t.z, 2.1])],
     });
 
     // Sound: the fire crackles from the fire itself; crickets and a breath of wind all around.
@@ -118,8 +122,6 @@ export class LobbyLevel extends Level {
 
   _ground() {
     const b = this.batch, rnd = this.rnd;
-    b.add('ground', noiseColors(slab(120, 120, 1.5, 2), { scale: 0.18, amount: 0.35, base: [0.95, 0.95, 0.95] }), null, null);
-    this.addCollider(new BoxCollider(new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(60, 0.5, 60)));
     // Trampled dirt around the fire, with a ragged edge.
     const dirt = new THREE.CircleGeometry(3.6, 28).rotateX(-Math.PI / 2);
     const p = dirt.attributes.position;
@@ -127,12 +129,12 @@ export class LobbyLevel extends Level {
       const k = 0.78 + rnd() * 0.3;
       p.setXYZ(i, p.getX(i) * k, 0, p.getZ(i) * k);
     }
-    dirt.translate(FIRE.x, 0.025, FIRE.z);
+    dirt.translate(FIRE.x, 0.003, FIRE.z);
     b.add('dirt', projectUV(dirt, 2.2), null, 0.95);
     // A worn path out toward the trees behind spawn.
     for (let i = 0; i < 6; i++) {
       const g = new THREE.CircleGeometry(0.9 + rnd() * 0.4, 9).rotateX(-Math.PI / 2).scale(1, 1, 1.6);
-      g.rotateY((rnd() - 0.5) * 0.6).translate((rnd() - 0.5) * 0.6, 0.022, 4.2 + i * 1.6);
+      g.rotateY((rnd() - 0.5) * 0.6).translate((rnd() - 0.5) * 0.6, 0.002, 4.2 + i * 1.6);
       b.add('dirt', projectUV(g, 2.2), null, 0.85 + rnd() * 0.1);
     }
   }
@@ -145,6 +147,7 @@ export class LobbyLevel extends Level {
       const a = i / n * Math.PI * 2 + rnd() * 0.15, r = 0.66 + rnd() * 0.05;
       const g = rock(0.15 + rnd() * 0.05, { detail: 0, rough: 0.3, seed: i + 3, squash: 0.62 + rnd() * 0.2 });
       g.applyMatrix4(xform([FIRE.x + Math.cos(a) * r, 0, FIRE.z + Math.sin(a) * r], [0, rnd() * 6.28, 0], [1.25, 1, 1]));
+      this.solidGeometry(g, { owner: 'fire-ring' }); // an offering may roll in over them
       b.add('stone', projectUV(g, 0.45), null, 1.2 + rnd() * 0.3);
     }
     // Ash bed.
@@ -154,19 +157,25 @@ export class LobbyLevel extends Level {
     for (let i = 0; i < 5; i++) {
       const a = i / 5 * Math.PI * 2 + 0.4;
       const { matrix, length } = between([FIRE.x + Math.cos(a) * 0.36, 0.05, FIRE.z + Math.sin(a) * 0.36], [FIRE.x + Math.cos(a) * 0.05, 0.5, FIRE.z + Math.sin(a) * 0.05]);
-      const l = log(0.045 + rnd() * 0.015, length, { tile: 0.6, radial: 6 });
+      const r = 0.045 + rnd() * 0.015, l = log(r, length, { tile: 0.6, radial: 6 });
       b.addLog('charred', 'charred', l, matrix, 0.9 + rnd() * 0.2);
+      this.solidPost([0, -length / 2, 0], [0, length / 2, 0], r, r, { matrix, owner: 'fire-ring', thin: true });
     }
     for (const yaw of [0.3, 1.9]) {
       const l = log(0.06, 0.8, { tile: 0.6, radial: 6 });
-      b.addLog('charred', 'charred', l, xform([FIRE.x, 0.07, FIRE.z], [0, yaw, Math.PI / 2]), 0.8);
+      const m = xform([FIRE.x, 0.07, FIRE.z], [0, yaw, Math.PI / 2]);
+      b.addLog('charred', 'charred', l, m, 0.8);
+      this.solidPost([0, -0.4, 0], [0, 0.4, 0], 0.06, 0.06, { matrix: m, owner: 'fire-ring', thin: true });
     }
     this.fire = new Campfire(this.group, FIRE);
 
     // A dented kettle warming on a flat stone.
     const flat = rock(0.22, { detail: 0, rough: 0.15, seed: 40, squash: 0.35 });
     flat.applyMatrix4(xform([0.72, 0, -0.78]));
+    this.solidGeometry(flat);
     b.add('stone', projectUV(flat, 0.45), null, 1.3);
+    this.solidPost([0.72, 0.07, -0.78], [0.72, 0.2, -0.78], 0.105, 0.07);
+    this.solidPost([0.75, 0.13, -0.78], [0.85, 0.18, -0.78], 0.02, 0.012, { thin: true });
     const kettle = new THREE.LatheGeometry([[0.001, 0], [0.09, 0.005], [0.105, 0.05], [0.095, 0.11], [0.05, 0.15], [0.03, 0.16], [0.001, 0.165]].map(([x, y]) => new THREE.Vector2(x, y)), 10);
     b.add('metal', kettle, xform([0.72, 0.07, -0.78]), 0x2c2e30);
     b.add('metal', new THREE.TorusGeometry(0.07, 0.008, 4, 10, Math.PI), xform([0.72, 0.23, -0.78], [0, 0.4, 0]), 0x232426);
@@ -180,77 +189,54 @@ export class LobbyLevel extends Level {
     for (const [x, z, yaw] of seats) {
       const r = 0.19 + rnd() * 0.03, len = 1.6 + rnd() * 0.3;
       const l = log(r, len, { tile: 0.9, radial: 10, rTop: r * 0.92 });
-      b.addLog('bark', 'end', l, xform([x, r * 0.9, z], [0, yaw + (rnd() - 0.5) * 0.2, Math.PI / 2]), 0.85 + rnd() * 0.15);
-      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
-      this.addCollider(new BoxCollider(new THREE.Vector3(x, r * 0.9, z), new THREE.Vector3(len / 2, r * 0.9, r), q));
+      const m = xform([x, r * 0.9, z], [0, yaw + (rnd() - 0.5) * 0.2, Math.PI / 2]);
+      b.addLog('bark', 'end', l, m, 0.85 + rnd() * 0.15);
+      this.solidPost([0, -len / 2, 0], [0, len / 2, 0], r, r * 0.92, { matrix: m });
     }
     // A huge fallen trunk and a boulder for climbing practice.
     const big = log(0.34, 4.4, { tile: 1.2, radial: 11, rTop: 0.27 });
     const yaw = 0.5;
-    b.addLog('bark', 'end', big, xform([4.9, 0.31, 3.1], [0, yaw, Math.PI / 2]), 0.75);
-    this.addCollider(new BoxCollider(new THREE.Vector3(4.9, 0.31, 3.1), new THREE.Vector3(2.2, 0.31, 0.32), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0))));
+    const lying = xform([4.9, 0.31, 3.1], [0, yaw, Math.PI / 2]);
+    b.addLog('bark', 'end', big, lying, 0.75);
+    this.solidPost([0, -2.2, 0], [0, 2.2, 0], 0.34, 0.27, { matrix: lying });
     const boulder = rock(1.35, { detail: 1, rough: 0.2, seed: 9, squash: 0.72 });
     boulder.applyMatrix4(xform([-5.2, 0, -3.4], [0, 0.7, 0], [1.1, 1, 0.95]));
-    boulder.computeBoundingBox();
-    const bb = boulder.boundingBox;
+    this.solidGeometry(boulder);
     b.add('stone', projectUV(boulder, 1.4), null, 1.25);
-    const c = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
-    this.addCollider(new BoxCollider(c, size.multiplyScalar(0.42)));
   }
 
   _campsite() {
     const b = this.batch, rnd = this.rnd;
-    // A-frame tent facing the fire.
-    const tent = new THREE.Group();
-    tent.position.set(2.75, 0, -2.6);
-    tent.rotation.y = Math.atan2(-2.75, 2.6);
-    tent.updateMatrixWorld();
-    const T = (m) => new THREE.Matrix4().multiplyMatrices(tent.matrixWorld, m);
-    const halfW = 0.85, hgt = 1.15, depth = 2.0, slope = Math.atan2(halfW, hgt), panel = Math.hypot(halfW, hgt);
-    for (const s of [-1, 1]) {
-      b.add('canvas', box(0.02, panel, depth, 1.2), T(xform([s * halfW / 2, hgt / 2, 0], [0, 0, -s * slope])), 0x6c6f4a);
-      const q = new THREE.Quaternion().setFromRotationMatrix(T(xform([0, 0, 0], [0, 0, -s * slope])));
-      const center = new THREE.Vector3(s * halfW / 2, hgt / 2, 0).applyMatrix4(tent.matrixWorld);
-      this.addCollider(new BoxCollider(center, new THREE.Vector3(0.03, panel / 2, depth / 2), q));
-    }
-    const tri = (w, h) => new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-w, 0), new THREE.Vector2(w, 0), new THREE.Vector2(0, h)]));
-    b.add('canvas', projectUV(tri(halfW, hgt).applyMatrix4(T(xform([0, 0, -depth / 2]))), 1.2), null, 0x5f6242);
-    b.add('dark', tri(halfW * 0.55, hgt * 0.8).applyMatrix4(T(xform([0, 0, depth / 2 - 0.05]))), null, 0);
-    for (const s of [-1, 1]) { // front flaps, tied back
-      const flap = new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(s * halfW, 0), new THREE.Vector2(0, hgt)]));
-      b.add('canvas', projectUV(flap.applyMatrix4(T(xform([s * 0.2, 0, depth / 2 + 0.05], [0, s * 0.9, 0]))), 1.2), null, 0x676a45);
-    }
-    b.add('wood', box(0.035, 0.035, depth + 0.2, 0.5), T(xform([0, hgt, 0])), 0.7);
-    for (const z of [-depth / 2 - 0.05, depth / 2 + 0.05]) b.add('wood', box(0.03, hgt, 0.03, 0.5), T(xform([0, hgt / 2, z])), 0.65);
-    for (const [x, z] of [[-1.25, -0.8], [1.25, -0.8], [-1.25, 0.8], [1.25, 0.8]]) { // guy lines and stakes
-      const top = new THREE.Vector3(Math.sign(x) * halfW * 0.5, hgt * 0.5, z * 0.9).applyMatrix4(tent.matrixWorld);
-      const peg = new THREE.Vector3(x, 0.02, z * 1.05).applyMatrix4(tent.matrixWorld);
-      const rope = between(top.toArray(), peg.toArray());
-      b.add('metal', new THREE.CylinderGeometry(0.004, 0.004, rope.length, 3), rope.matrix, 0x8a8170);
-      b.add('wood', box(0.025, 0.14, 0.025, 0.3), xform([peg.x, 0.05, peg.z], [0.3, 0, 0.2]), 0.6);
-    }
-    // A backpack slumped by the tent.
-    b.add('canvas', box(0.34, 0.5, 0.2, 0.5), xform([1.55, 0.24, -2.55], [0.25, 0.9, 0.05]), 0x5a2a24);
-    b.add('canvas', box(0.3, 0.16, 0.14, 0.5), xform([1.5, 0.1, -2.45], [0.2, 0.9, 0]), 0x4a231e);
+    // Two tents facing the fire. Nobody has come back to them.
+    for (const t of TENTS) buildTent(b, this, t);
+    // A backpack slumped by the nearer one.
+    b.add('canvas', box(0.34, 0.5, 0.2, 0.5), xform([1.3, 0.24, -2.75], [0.25, 0.9, 0.05]), new THREE.Color(0x5a2a24).multiplyScalar(5));
+    b.add('canvas', box(0.3, 0.16, 0.14, 0.5), xform([1.25, 0.1, -2.65], [0.2, 0.9, 0]), new THREE.Color(0x4a231e).multiplyScalar(5));
+    this.solidBox([0.34, 0.5, 0.2], xform([1.3, 0.24, -2.75], [0.25, 0.9, 0.05]));
+    this.solidBox([0.3, 0.16, 0.14], xform([1.25, 0.1, -2.65], [0.2, 0.9, 0]));
 
     // Firewood stacked between two stakes.
     const wx = 3.75, wz = -0.4;
-    let k = 0;
     for (let row = 0; row < 4; row++) {
       for (let i = 0; i < 6 - row; i++) {
         const r = 0.07 + rnd() * 0.02;
-        const l = log(r, 0.5 + rnd() * 0.08, { tile: 0.5, radial: 7 });
-        b.addLog('bark', 'end', l, xform([wx + (rnd() - 0.5) * 0.06, 0.075 + row * 0.13, wz - 0.4 + (i + row * 0.5) * 0.16], [0, Math.PI / 2 + (rnd() - 0.5) * 0.2, Math.PI / 2]), 0.8 + rnd() * 0.25, 0.85 + rnd() * 0.2);
-        k++;
+        const len = 0.5 + rnd() * 0.08, l = log(r, len, { tile: 0.5, radial: 7 });
+        const m = xform([wx + (rnd() - 0.5) * 0.06, 0.075 + row * 0.13, wz - 0.4 + (i + row * 0.5) * 0.16], [0, Math.PI / 2 + (rnd() - 0.5) * 0.2, Math.PI / 2]);
+        b.addLog('bark', 'end', l, m, 0.8 + rnd() * 0.25, 0.85 + rnd() * 0.2);
+        this.solidPost([0, -len / 2, 0], [0, len / 2, 0], r, r, { matrix: m });
       }
     }
-    for (const z of [wz - 0.55, wz + 0.55]) b.add('wood', box(0.05, 0.7, 0.05, 0.5), xform([wx, 0.35, z]), 0.6);
-    this.addCollider(new BoxCollider(new THREE.Vector3(wx, 0.27, wz), new THREE.Vector3(0.27, 0.27, 0.5)));
+    for (const z of [wz - 0.55, wz + 0.55]) {
+      b.add('wood', box(0.05, 0.7, 0.05, 0.5), xform([wx, 0.35, z]), 0.6);
+      this.solidBox([0.05, 0.7, 0.05], xform([wx, 0.35, z]), { thin: true });
+    }
 
     // Chopping block with an axe left in it.
     const block = log(0.26, 0.5, { tile: 0.6, radial: 10, rTop: 0.24 });
     b.addLog('bark', 'end', block, xform([3.95, 0.25, 0.75]), 0.8);
-    this.addCollider(new BoxCollider(new THREE.Vector3(3.95, 0.25, 0.75), new THREE.Vector3(0.25, 0.25, 0.25)));
+    this.solidPost([3.95, 0, 0.75], [3.95, 0.5, 0.75], 0.26, 0.24);
+    this.solidPost([3.92, 0.52, 0.78], [4.12, 1.02, 0.95], 0.022, 0.018, { thin: true });
+    this.solidBox([0.03, 0.12, 0.17], xform([3.92, 0.52, 0.76], [0.6, 0.2, 0.3]), { thin: true });
     const handle = between([3.92, 0.52, 0.78], [4.12, 1.02, 0.95]);
     b.add('wood', new THREE.CylinderGeometry(0.018, 0.022, handle.length, 6), handle.matrix, 0.75);
     b.add('metal', box(0.03, 0.12, 0.17, 0.2), xform([3.92, 0.52, 0.76], [0.6, 0.2, 0.3]), 0x3a3c3e);
@@ -258,6 +244,9 @@ export class LobbyLevel extends Level {
     // Lantern on a crooked pole: a warm glow that throws no light (the fire does that).
     b.add('wood', new THREE.CylinderGeometry(0.025, 0.035, 1.75, 6), xform([-2.65, 0.87, -2.2], [0.04, 0, 0.03]), 0.6);
     b.add('wood', new THREE.CylinderGeometry(0.018, 0.018, 0.45, 5), xform([-2.48, 1.7, -2.2], [0, 0, -1.2]), 0.6);
+    this.solidPost([0, -0.875, 0], [0, 0.875, 0], 0.035, 0.025, { matrix: xform([-2.65, 0.87, -2.2], [0.04, 0, 0.03]), thin: true });
+    this.solidPost([0, -0.225, 0], [0, 0.225, 0], 0.018, 0.018, { matrix: xform([-2.48, 1.7, -2.2], [0, 0, -1.2]), thin: true });
+    this.solidBox([0.15, 0.24, 0.15], xform([-2.3, 1.39, -2.2]), { thin: true });
     b.add('metal', new THREE.CylinderGeometry(0.003, 0.003, 0.16, 3), xform([-2.3, 1.58, -2.2]), 0x202020);
     b.add('metal', box(0.13, 0.03, 0.13, 0.2), xform([-2.3, 1.49, -2.2]), 0x2b2b2b);
     b.add('metal', box(0.15, 0.03, 0.15, 0.2), xform([-2.3, 1.29, -2.2]), 0x2b2b2b);
@@ -278,15 +267,19 @@ export class LobbyLevel extends Level {
         const root = between([x + Math.cos(a) * 0.2, 0.07, z + Math.sin(a) * 0.2], [x + Math.cos(a) * 0.4, -0.04, z + Math.sin(a) * 0.4]);
         b.add('bark', new THREE.CylinderGeometry(0.025, 0.06, root.length, 5), root.matrix, 0.65);
       }
-      this.addCollider(new BoxCollider(new THREE.Vector3(x, h / 2, z), new THREE.Vector3(0.24, h / 2, 0.24)));
+      this.solidPost([x, 0, z], [x, h, z], 0.27, 0.23);
       const opt = OPTIONS[id];
       const it = new Offering(this.group, id, opt.shape);
       it.setHome(new THREE.Vector3(x, h + it.radius + 0.005, z), 0.25 * Math.sign(x));
       this.items.push(it);
 
-      // A stake sign behind each stump, burnt lettering on a plank.
-      const sx = x * 1.02, sz = z - 0.42;
-      b.add('wood', box(0.05, 0.9, 0.04, 0.5), xform([sx, 0.45, sz], [0, 0, (Math.random() - 0.5) * 0.06]), 0.7);
+      // A sign behind each stump: a plank nailed to a stake, turned to face you, with burnt lettering.
+      const sx = x * 1.02, sz = z - 0.42, face = Math.atan2(-sx, this.spawn.z - sz);
+      const S = (m) => xform([sx, 0, sz], [0, face, 0]).multiply(m);
+      b.add('wood', box(0.05, 1.0, 0.04, 0.5), S(xform([0, 0.5, 0], [0, 0, 0.02 * Math.sign(x)])), 0.7);
+      this.solidBox([0.05, 1.0, 0.04], S(xform([0, 0.5, 0])), { thin: true });
+      b.add('wood', box(0.64, 0.38, 0.022, 0.5), S(xform([0, 0.86, 0.031])), 0.55);
+      this.solidBox([0.64, 0.38, 0.03], S(xform([0, 0.86, 0.031])));
       const sign = paintedPanel(0.62, 0.36, (g, W, H) => {
         g.fillStyle = '#4a3624'; g.fillRect(0, 0, W, H);
         for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(20,12,6,${0.05 + Math.random() * 0.1})`; g.fillRect(0, Math.random() * H, W, 1 + Math.random() * 2); }
@@ -300,9 +293,8 @@ export class LobbyLevel extends Level {
         fit(opt.title, Math.round(H * 0.3), H * 0.36, '#f3e6c8', 'bold ');
         fit(opt.sub, Math.round(H * 0.17), H * 0.6, '#e0d0ae');
         fit(opt.how, Math.round(H * 0.15), H * 0.84, '#e0d0ae');
-      }, { px: 480 });
-      sign.position.set(sx, 0.86, sz + 0.03);
-      sign.rotation.y = Math.atan2(-sx, this.spawn.z - sz);
+      }, { px: 480, glow: 0.22 });
+      sign.applyMatrix4(S(xform([0, 0.86, 0.046])));
       this.group.add(sign);
     }
     this._carryOn();
@@ -323,7 +315,7 @@ export class LobbyLevel extends Level {
       const root = between([x + Math.cos(a) * 0.18, 0.06, z + Math.sin(a) * 0.18], [x + Math.cos(a) * 0.36, -0.04, z + Math.sin(a) * 0.36]);
       b.add('bark', new THREE.CylinderGeometry(0.022, 0.05, root.length, 5), root.matrix, 0.6);
     }
-    this.addCollider(new BoxCollider(new THREE.Vector3(x, h / 2, z), new THREE.Vector3(0.21, h / 2, 0.21)));
+    this.solidPost([x, 0, z], [x, h, z], 0.24, 0.21);
     const opt = OPTIONS.carry;
     const doll = this.doll = new Offering(this.group, 'carry', opt.shape);
     doll.setHome(new THREE.Vector3(x, h + doll.radius + 0.005, z), Math.PI / 2 + 0.3); // head away from you
@@ -358,10 +350,10 @@ export class LobbyLevel extends Level {
     grp.position.set(x, 0, z); grp.rotation.y = yaw;
     grp.updateMatrixWorld();
     const T = (m) => new THREE.Matrix4().multiplyMatrices(grp.matrixWorld, m);
-    for (const s of [-1, 1]) b.add('wood', box(0.09, 2.0, 0.09, 0.6), T(xform([s * 0.68, 1.0, -0.03])), 0.65);
-    b.add('wood', box(1.5, 1.05, 0.04, 0.8), T(xform([0, 1.38, -0.05])), 0.7);
-    b.add('wood', box(1.62, 0.07, 0.16, 0.8), T(xform([0, 1.95, -0.03])), 0.6); // little roof
-    this.addCollider(new BoxCollider(new THREE.Vector3(0, 1.38, -0.05).applyMatrix4(grp.matrixWorld), new THREE.Vector3(0.78, 0.55, 0.05), grp.quaternion));
+    const plank = (size, m, tint) => { b.add('wood', box(...size, tint), m, tint === 0.6 ? 0.65 : tint - 0.1); this.solidBox(size, m); };
+    for (const s of [-1, 1]) plank([0.09, 2.0, 0.09], T(xform([s * 0.68, 1.0, -0.03])), 0.6);
+    plank([1.5, 1.05, 0.04], T(xform([0, 1.38, -0.05])), 0.8);
+    plank([1.62, 0.07, 0.16], T(xform([0, 1.95, -0.03])), 0.8); // little roof
     const paper = paintedPanel(1.3, 0.9, (g, W, H) => {
       g.fillStyle = '#d9d0b8'; g.fillRect(0, 0, W, H);
       for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(90,70,40,${Math.random() * 0.06})`; g.fillRect(Math.random() * W, Math.random() * H, 3 + Math.random() * 20, 1 + Math.random() * 3); }
@@ -374,8 +366,8 @@ export class LobbyLevel extends Level {
       const lines = [
         'Move with your arms: push the ground and drag your hands back to go forward. Let go mid-swing to jump.',
         'Push off trees, logs and walls to climb.',
-        'Squeeze grip to pick things up. Let go mid-swing to throw.',
-        'Hold a board over a window or door and let go, then hit it twice with the hammer.',
+        'Touch something and squeeze grip to pick it up. Let go mid-swing to throw.',
+        'Hold a board against a window or door and let go, then hit the nail at each end with the hammer.',
         'Push a door open, or squeeze grip on its handle and pull. To bolt it, put your hand on the bolt inside and pull the trigger. A hand on a door holds it shut.',
         'Press B for the build menu (the hammer), Y for the menu.',
         `A run is ${NIGHTS} nights in the same cabin, and what you nail up stays up. From night 3 something crawls out of the woods: hit it with the hammer.`,
@@ -435,8 +427,12 @@ export class LobbyLevel extends Level {
       b.add('wood', box(0.055, 0.05, 0.46, 0.5), place(xform([px, 0.025, -fd / 2])), 0.4); // foot
       b.add('metal', new THREE.CylinderGeometry(0.017, 0.017, 0.05, 6), place(xform([px - s * 0.03, pivotY, -fd / 2], [0, 0, Math.PI / 2])), 0x2a2622);
     }
-    const half = new THREE.Vector3(W / 2 + fw + 0.06, (y0 + GH + 0.2) / 2, 0.09);
-    this.addCollider(new BoxCollider(new THREE.Vector3(0, half.y, -fd / 2).applyMatrix4(grp.matrixWorld), half, grp.quaternion));
+    this.solidBox([W + fw * 2, GH + fw * 2.4, fd], onPanel(xform([0, y0 + GH / 2 + fw * 0.2, -fd / 2])));
+    for (const s of [-1, 1]) {
+      const px = s * (W / 2 + fw + 0.03);
+      this.solidBox([0.045, pivotY + 0.14, 0.045], place(xform([px, (pivotY + 0.14) / 2, -fd / 2])), { thin: true });
+      this.solidBox([0.055, 0.05, 0.46], place(xform([px, 0.025, -fd / 2])), { thin: true });
+    }
     this.glass = new Mirror(this.ctx, this.group, { matrix: onPanel(xform([0, y0 + GH / 2, 0.001])), width: W, height: GH });
   }
 
@@ -494,7 +490,7 @@ export class LobbyLevel extends Level {
     this.glass.update(dt);
     const fire = { position: FIRE, radius: 0.6, height: 0.95 };
     for (const it of this.items) {
-      if (it.kind !== 'offering') { it.updateLoose?.(dt, 0); continue; }
+      if (it.kind !== 'offering') { it.updateLoose(dt, this); continue; }
       const res = it.step(dt, this.world, fire, this.ctx.sfx);
       if (res === 'burn') {
         this.ctx.sfx.play('fire_catch', FIRE.clone().setY(0.4), { volume: 0.8 });

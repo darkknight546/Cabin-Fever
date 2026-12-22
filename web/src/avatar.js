@@ -1,5 +1,7 @@
-// The player character: a gaunt young man in a grey hoodie with the hood up, dark trousers and
-// worn sneakers, with realistic hands (the art thread's assets/models/avatar.json).
+// The player character: a floating, tattered cloak with a dark hollow for a face, two glowing eyes
+// in it, a torn robe for a body and gaunt ash-grey hands with two fingers and a thumb (the art
+// thread's assets/models/avatar.json). No legs, like a Gorilla Tag body: the lower robe is cloth
+// (robe.js) that swings and trails as the figure moves and drags and folds on the ground.
 //
 // One class draws both you and the other players:
 //   new PlayerAvatar(parent, { local: true })   your own arms and hands only (the camera is inside
@@ -17,11 +19,12 @@
 // Shoulder/UpperArm/LowerArm/Hand .L/.R, Thumb1-3/Index1-3/Middle1-3/Ring1-3/Pinky1-3 .L/.R,
 // and, when the model has legs, UpperLeg/LowerLeg/Foot .L/.R under Hips (feet planted by _legs).
 // The arm solver works from each bone's rest pose, so it doesn't care how the bones are rolled.
-// Until the model has loaded, a stand-in of rigid pieces hangs on a skeleton of the same names.
+// There is only this one character: until its model has loaded (models.js), nothing is drawn.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { loadModel } from './models.js';
 import * as PS1 from './ps1.js';
+import { RobeCloth } from './robe.js';
+import { sleeves } from './sleeves.js';
 
 const SIDES = ['L', 'R'];
 const SIGN = { L: -1, R: 1 };          // the character's left is -X (it faces -Z)
@@ -29,20 +32,20 @@ const SIGN = { L: -1, R: 1 };          // the character's left is -X (it faces -
 export const PALM_IN_GRIP = new THREE.Vector3(0, -0.01, -0.03);
 // Where the wrist sits in WebXR grip space (origin = middle of the fist; +Y runs up the forearm).
 const WRIST_IN_GRIP = { L: new THREE.Vector3(-0.01, 0.075, 0.015), R: new THREE.Vector3(0.01, 0.075, 0.015) };
-const ARM_BONES = /^(Shoulder|UpperArm|LowerArm|Hand|Thumb|Index|Middle|Ring|Pinky)/;
-// Stand-in skeleton (same proportions as the model).
-const STANDIN = { shoulderY: 1.415, shoulderW: 0.165, upper: 0.28, lower: 0.26, palm: 0.09 };
-const FINGERS = {
-  Index: [-0.027, [0.046, 0.028, 0.022], 0.0175],
-  Middle: [-0.008, [0.05, 0.031, 0.023], 0.018],
-  Ring: [0.011, [0.047, 0.029, 0.022], 0.0172],
-  Pinky: [0.028, [0.037, 0.023, 0.02], 0.0155],
-};
-const THUMB_LENS = [0.036, 0.031, 0.026];
-const THUMB_DIR = new THREE.Vector3(0.55, -0.12, -0.83).normalize(); // right hand
+// Hands can get further from your shoulders than the figure's arms are long: your own arms may be longer, and
+// a push or a climb takes a hand further still. The arms stretch up to this many times their length, so they
+// still come from the shoulders.
+const STRETCH = 1.6;
+// Your own arms keep this far from your eyes (the middle of an arm; a sleeve is about 7 cm thick round it).
+const CLEAR = 0.2;
+/**
+ * How many times its length an arm gets for a hand this far off (in arm's lengths). From 0.9 on that's a
+ * little more than it needs, so the elbow eases straight instead of snapping.
+ */
+const stretchFor = (far) => (far < 0.9 ? 1 : Math.min(STRETCH, far / (1 - 0.1 * Math.exp((0.9 - far) / 0.1))));
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
-const _q = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -56,19 +59,6 @@ function basis(y, z, out) {
 }
 
 const approach = (v, target, rate, dt) => v + (target - v) * Math.min(1, rate * dt);
-
-let modelPromise = null;
-function loadModel() {
-  modelPromise ||= new Promise((resolve) => {
-    const loader = new GLTFLoader();
-    const next = (urls) => {
-      if (!urls.length) { resolve(null); return; }
-      loader.load(urls[0], resolve, undefined, () => next(urls.slice(1)));
-    };
-    next(['assets/models/avatar.json', 'assets/models/avatar.glb']);
-  });
-  return modelPromise;
-}
 
 export class PlayerAvatar {
   /** Height of the ground under a world point. main.js points it at the current level. */
@@ -91,8 +81,8 @@ export class PlayerAvatar {
     };
     this.curl = { L: { grip: 0.1, trigger: 0.1, thumb: 0 }, R: { grip: 0.1, trigger: 0.1, thumb: 0 } };
     this.eyes = null;
-    this._buildStandin();
-    this.ready = loadModel().then((gltf) => { if (gltf && !this.disposed) this._useModel(gltf); return this; });
+    this.bones = null; // until its model is here
+    this.ready = loadModel('avatar').then(({ scene }) => { if (!this.disposed) this._dress(scene); return this; });
   }
 
   set visible(v) { this.root.visible = v; }
@@ -114,6 +104,12 @@ export class PlayerAvatar {
       b.userData.restPos = _v.clone();
       b.userData.restLocal = b.quaternion.clone();
     });
+    // Which of its own axes an arm bone lies along (1 or 0 each), to stretch it that way only.
+    for (const s of SIDES) for (const n of ['UpperArm', 'LowerArm']) {
+      const { restWorldQuat } = this.bone(`${n}.${s}`).userData;
+      const a = new THREE.Vector3(1, 0, 0).applyQuaternion(_q.copy(restWorldQuat).invert());
+      this.bone(`${n}.${s}`).userData.along = a.multiply(a);
+    }
     const P = (n) => this.bone(n).userData.restPos;
     const shoulder = P('UpperArm.R');
     this.dims = {
@@ -126,104 +122,10 @@ export class PlayerAvatar {
     };
   }
 
-  // ---------- stand-in ----------
+  // ---------- the model ----------
 
-  _bone(name, parent, pos, dir) {
-    const b = new THREE.Bone();
-    b.name = name;
-    const q = new THREE.Quaternion().setFromUnitVectors(UP, dir.clone().normalize());
-    const world = new THREE.Matrix4().compose(pos, q, new THREE.Vector3(1, 1, 1));
-    b.userData.buildWorld = world;
-    if (parent) {
-      new THREE.Matrix4().copy(parent.userData.buildWorld).invert().multiply(world).decompose(b.position, b.quaternion, b.scale);
-      parent.add(b);
-    } else {
-      world.decompose(b.position, b.quaternion, b.scale);
-    }
-    this.bones[name] = b;
-    return b;
-  }
-
-  _buildStandin() {
-    this.bones = {};
-    const D = STANDIN, Y = D.shoulderY;
-    const V = (x, y, z) => new THREE.Vector3(x, y, z);
-    const hips = this._bone('Hips', null, V(0, 0.95, 0), V(0, 1, 0));
-    const spine = this._bone('Spine', hips, V(0, 1.08, 0), V(0, 1, 0));
-    const chest = this._bone('Chest', spine, V(0, 1.25, 0), V(0, 1, 0));
-    const neck = this._bone('Neck', chest, V(0, 1.45, 0), V(0, 1, 0));
-    this._bone('Head', neck, V(0, 1.55, 0), V(0, 1, 0));
-    const wx = D.shoulderW + D.upper + D.lower;
-    for (const s of SIDES) {
-      const x = SIGN[s];
-      const sh = this._bone(`Shoulder.${s}`, chest, V(x * 0.03, Y, 0), V(x, 0, 0));
-      const ua = this._bone(`UpperArm.${s}`, sh, V(x * D.shoulderW, Y, 0), V(x, 0, 0));
-      const la = this._bone(`LowerArm.${s}`, ua, V(x * (D.shoulderW + D.upper), Y, 0), V(x, 0, 0));
-      const hand = this._bone(`Hand.${s}`, la, V(x * wx, Y, 0), V(x, 0, 0));
-      for (const [f, [z, lens]] of Object.entries(FINGERS)) {
-        let parent = hand, px = wx + D.palm;
-        lens.forEach((len, i) => { parent = this._bone(`${f}${i + 1}.${s}`, parent, V(x * px, Y, z), V(x, 0, 0)); px += len; });
-      }
-      const tdir = THUMB_DIR.clone().multiply(V(x, 1, 1));
-      let parent = hand;
-      const p = V(x * (wx + 0.022), Y - 0.005, -0.026);
-      for (let i = 0; i < 3; i++) { parent = this._bone(`Thumb${i + 1}.${s}`, parent, p.clone(), tdir); p.addScaledVector(tdir, THUMB_LENS[i]); }
-    }
-    this.root.add(hips);
-    this.standin = hips;
-
-    // Rigid pieces: dark sackcloth sleeves and pale hands, built in rest-pose world space and
-    // then moved onto their bones.
-    const cloth = PS1.material({ color: 0x4a3c2e, snapScale: this.local ? 0 : 1, side: THREE.DoubleSide });
-    const skin = PS1.material({ color: 0xc8b8a6, snapScale: this.local ? 0 : 1 });
-    const put = (name, geo, mat) => {
-      geo.applyMatrix4(_m2.copy(this.bones[name].userData.buildWorld).invert());
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.frustumCulled = false;
-      this.bones[name].add(mesh);
-    };
-    const along = (x0, len, r0, r1, side) => new THREE.CylinderGeometry(r1, r0, len, 8, 1, true)
-      .rotateZ(-Math.PI / 2).translate(x0 + len / 2, Y, 0).scale(side, 1, 1);
-    for (const s of SIDES) {
-      const x = SIGN[s];
-      put(`UpperArm.${s}`, along(D.shoulderW - 0.02, D.upper + 0.03, 0.068, 0.06, x), cloth);
-      put(`LowerArm.${s}`, along(D.shoulderW + D.upper - 0.01, D.lower + 0.015, 0.06, 0.07, x), cloth);
-      put(`Hand.${s}`, new THREE.BoxGeometry(D.palm, 0.028, 0.072).translate(x * (wx + D.palm / 2), Y, 0), skin);
-      for (const [f, [z, lens, w]] of Object.entries(FINGERS)) {
-        let px = wx + D.palm;
-        lens.forEach((len, i) => { put(`${f}${i + 1}.${s}`, new THREE.BoxGeometry(len, w * 0.85, w).translate(x * (px + len / 2), Y, z), skin); px += len; });
-      }
-      const tdir = THUMB_DIR.clone().multiply(new THREE.Vector3(x, 1, 1));
-      const p = new THREE.Vector3(x * (wx + 0.022), Y - 0.005, -0.026);
-      for (let i = 0; i < 3; i++) {
-        const g = new THREE.BoxGeometry(THUMB_LENS[i], 0.017, 0.019).translate(THUMB_LENS[i] / 2, 0, 0)
-          .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), tdir)).translate(p.x, p.y, p.z);
-        put(`Thumb${i + 1}.${s}`, g, skin);
-        p.addScaledVector(tdir, THUMB_LENS[i]);
-      }
-    }
-    if (!this.local) {
-      // A plain robe and hood until the real figure loads.
-      const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, 1, 10, 1, true).translate(0, -0.5, 0), cloth);
-      robe.frustumCulled = false;
-      this.standinRobe = robe;
-      this.root.add(robe);
-      put('Head', new THREE.SphereGeometry(0.14, 10, 8).translate(0, 1.6, 0.02), cloth);
-    }
-    this._measure(hips, new THREE.Vector3(0, 1.636, -0.09));
-    this._applyLayer();
-  }
-
-  /** Put every part on this avatar's layer, if it has one. */
-  _applyLayer() {
-    if (this.layer === null) return;
-    this.root.traverse((o) => o.layers.set(this.layer));
-  }
-
-  // ---------- the real model ----------
-
-  _useModel(gltf) {
-    const model = SkeletonUtils.clone(gltf.scene);
+  /** Its body has arrived. */
+  _dress(model) {
     PS1.convert(model, this.local ? { snapScale: 0 } : {});
     const bones = {};
     let eyesMesh = null;
@@ -236,17 +138,11 @@ export class PlayerAvatar {
         else skinned.push(o);
       }
     });
-    if (!bones.Hips || !(bones['UpperArm.R'] || bones.UpperArmR)) { console.warn('avatar: bones not found'); return; }
-
-    // Swap: drop the stand-in, measure the model in its rest pose.
-    this.standin.removeFromParent();
-    this.standinRobe?.removeFromParent();
-    this.standin.traverse((o) => o.geometry?.dispose?.());
-    this.standinRobe?.geometry.dispose();
-    this.standinRobe = null;
     this.bones = bones;
     this.root.add(model);
-    model.updateWorldMatrix(true, true);
+    model.updateWorldMatrix(true, true); // it's in its rest pose: measure it
+    // Every part of an arm hangs from the shoulder itself, so that a stretched one doesn't skew the next.
+    for (const s of SIDES) for (const n of ['LowerArm', 'Hand']) this.bone(`Shoulder.${s}`).attach(this.bone(`${n}.${s}`));
     const eyes = new THREE.Vector3(0, 1.636, -0.09);
     if (eyesMesh) {
       eyesMesh.geometry.computeBoundingBox();
@@ -255,39 +151,31 @@ export class PlayerAvatar {
     }
     this._measure(this.bone('Hips'), eyes);
     this.hasLegs = SIDES.every((s) => this.bone(`UpperLeg.${s}`) && this.bone(`LowerLeg.${s}`) && this.bone(`Foot.${s}`));
+    // A model whose robe hangs on strands of bones (Robe00_0 ...) gets cloth: other players only.
+    this.robe = this.local ? null : RobeCloth.fromModel((n) => this.bone(n));
+    if (this.robe) {
+      const at = new THREE.Vector3(), q = new THREE.Quaternion(), from = this.dims.chestTop;
+      this.robeBody = {
+        at, q,   // where the body is now: chest top and facing, as _torso uses them
+        target: (rest, out) => out.copy(rest).sub(from).applyQuaternion(q).add(at),
+        groundY: (p) => this._groundY(p),
+        frame: (b, pos, dir, side, restDir, restSide) => this._frame(b, pos, dir, side, restDir, restSide),
+      };
+    }
 
     if (this.local) {
-      // First person: keep only what's skinned to the arms (sleeves and hands).
+      // First person: only the sleeves and hands.
       if (eyesMesh) eyesMesh.visible = false;
-      for (const mesh of skinned) this._keepArms(mesh);
+      for (const mesh of skinned) {
+        const arms = sleeves(mesh);
+        if (arms) mesh.geometry = arms; else mesh.visible = false;
+      }
     } else if (eyesMesh) {
       const dict = eyesMesh.morphTargetDictionary || {};
       this.eyes = { mesh: eyesMesh, wide: dict.Wide, narrow: dict.Narrow, mat: eyesMesh.material };
       eyesMesh.material.emissiveIntensity = 0.6;
     }
-    this._applyLayer();
-    this.modelLoaded = true;
-  }
-
-  /** Cut a skinned mesh down to the triangles that move only with the arm bones. */
-  _keepArms(mesh) {
-    const geo = mesh.geometry.clone();
-    const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
-    if (!si || !sw || !mesh.skeleton) { mesh.visible = false; return; }
-    const armBone = mesh.skeleton.bones.map(b => ARM_BONES.test(b.userData.name || b.name));
-    const keep = new Uint8Array(si.count);
-    for (let i = 0; i < si.count; i++) {
-      let w = 0;
-      for (let k = 0; k < 4; k++) if (armBone[si.getComponent(i, k)]) w += sw.getComponent(i, k);
-      keep[i] = w > 0.99 ? 1 : 0;
-    }
-    const src = geo.index ? geo.index.array : Array.from({ length: si.count }, (_, i) => i);
-    const out = [];
-    for (let i = 0; i < src.length; i += 3) {
-      if (keep[src[i]] && keep[src[i + 1]] && keep[src[i + 2]]) out.push(src[i], src[i + 1], src[i + 2]);
-    }
-    geo.setIndex(out);
-    mesh.geometry = geo;
+    if (this.layer !== null) this.root.traverse((o) => o.layers.set(this.layer));
   }
 
   // ---------- input ----------
@@ -310,7 +198,7 @@ export class PlayerAvatar {
   // ---------- per frame ----------
 
   update(dt) {
-    if (!this.root.visible) return;
+    if (!this.bones || !this.root.visible) return;
     const head = this.pose.head;
 
     // The body turns with your head, lazily: looking around doesn't swing the shoulders.
@@ -328,7 +216,13 @@ export class PlayerAvatar {
     // The neck pivots behind and below the eyes; the shoulders hang from it.
     const neck = new THREE.Vector3(0, -0.1, 0.09).applyQuaternion(head.quat).add(head.pos);
     const chestTop = neck.clone().add(new THREE.Vector3(0, -Math.max(0.05, this.dims.dropToShoulders - 0.1), 0));
-    if (!this.local) this._torso(chestTop, bodyQ);
+    if (!this.local) {
+      this._torso(chestTop, bodyQ);
+      if (this.robe) {
+        this.robeBody.at.copy(chestTop); this.robeBody.q.copy(bodyQ);
+        this.robe.update(dt, this.robeBody);
+      }
+    }
     for (const s of SIDES) this._arm(s, chestTop, bodyQ, dt);
     if (!this.local) this._face(dt);
   }
@@ -355,11 +249,6 @@ export class PlayerAvatar {
     const hb = this.bone('Head');
     const hp = _v.copy(hb.userData.restPos).sub(D.eyes).applyQuaternion(head.quat).add(head.pos);
     this._setWorld(hb, hp, _q.copy(head.quat).multiply(hb.userData.restWorldQuat));
-    if (this.standinRobe) {
-      this.standinRobe.position.copy(chestTop);
-      this.standinRobe.quaternion.copy(bodyQ);
-      this.standinRobe.scale.set(1, Math.max(0.3, chestTop.y - this._groundY(chestTop) - 0.02), 1);
-    }
   }
 
   /**
@@ -427,26 +316,27 @@ export class PlayerAvatar {
   /** Two-bone arm: shoulder to the wrist under your controller, elbow bent the natural way. */
   _arm(s, chestTop, bodyQ, dt) {
     const D = this.dims, P = this.pose[s], x = SIGN[s];
-    const UPPER = D.upper, LOWER = D.lower;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(bodyQ);
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(bodyQ);
-    // The stand-in's shoulder sits 2 cm back; a model's sits where its rest pose has it (moving it
-    // would pull the sleeve away from the hoodie and fold the cloth at the seam).
-    const S = chestTop.clone().addScaledVector(right, x * D.shoulderW).addScaledVector(back, this.modelLoaded ? 0 : 0.02);
+    const S = chestTop.clone().addScaledVector(right, x * D.shoulderW);
     const W = WRIST_IN_GRIP[s].clone().applyQuaternion(P.quat).add(P.pos);
-    // Out of reach: the shoulder comes forward to meet the hand (out of sight on your own body).
-    const reach = UPPER + LOWER - 0.002;
-    const toW = W.clone().sub(S);
-    let c = toW.length();
-    if (c > reach) { S.addScaledVector(toW, (c - reach) / c); c = reach; }
-    c = Math.max(c, Math.abs(UPPER - LOWER) + 0.02);
-    const d = toW.copy(W).sub(S).normalize();
-
-    // Elbow hint: back along the forearm from the hand, pulled a little down and out.
+    // Which way the elbow bends: back along the forearm from the hand, pulled a little down and out.
     const forearm = new THREE.Vector3(0, 1, 0).applyQuaternion(P.quat);
-    const pole = W.clone().addScaledVector(forearm, LOWER).multiplyScalar(0.6)
-      .add(S.clone().lerp(W, 0.5).addScaledVector(UP, -0.3).addScaledVector(right, x * 0.22).addScaledVector(back, 0.12).multiplyScalar(0.4));
-    const perp = pole.sub(S);
+    const perp = W.clone().addScaledVector(forearm, D.lower).multiplyScalar(0.6)
+      .add(S.clone().lerp(W, 0.5).addScaledVector(UP, -0.3).addScaledVector(right, x * 0.22).addScaledVector(back, 0.12).multiplyScalar(0.4))
+      .sub(S);
+    const d = W.clone().sub(S).normalize();
+    perp.addScaledVector(d, -perp.dot(d));
+
+    if (this.local) this._clear(S, W, right, x);
+    // Out of reach the arm stretches, and past that the shoulder comes forward to meet the hand.
+    d.copy(W).sub(S);
+    let c = d.length();
+    const stretch = stretchFor(c / (D.upper + D.lower));
+    const UPPER = D.upper * stretch, LOWER = D.lower * stretch, reach = (UPPER + LOWER) * 0.9999;
+    if (c > reach) { S.addScaledVector(d, (c - reach) / c); c = reach; }
+    c = Math.max(c, Math.abs(UPPER - LOWER) + 0.02);
+    d.normalize();
     perp.addScaledVector(d, -perp.dot(d));
     if (perp.lengthSq() < 1e-6) perp.set(0, -1, 0).addScaledVector(d, d.y);
     perp.normalize();
@@ -474,6 +364,10 @@ export class PlayerAvatar {
       nFore.applyAxisAngle(lowerDir, ang * 0.5);
     }
 
+    for (const n of ['UpperArm', 'LowerArm']) {
+      const b = this.bone(`${n}.${s}`);
+      b.scale.copy(b.userData.along).multiplyScalar(stretch - 1).addScalar(1);
+    }
     const clav = chestTop.clone().addScaledVector(right, x * 0.03);
     this._frame(this.bone(`Shoulder.${s}`), clav, S.clone().sub(clav).normalize(), new THREE.Vector3(0, x, 0), restDir, restN);
     this._frame(this.bone(`UpperArm.${s}`), S, upperDir, n, restDir, restN);
@@ -488,14 +382,62 @@ export class PlayerAvatar {
     C.trigger = approach(C.trigger, flat ? 0 : 0.12 + P.trigger * 0.88, 18, dt);
     C.thumb = approach(C.thumb, flat ? 0 : P.thumb ? 1 : Math.max(P.grip, P.trigger) * 0.35, 14, dt);
     const fingerAxis = new THREE.Vector3(0, 0, -x); // rest-space axis that curls a finger toward the palm
-    const thumbAxis = new THREE.Vector3(-1, 0, 0);
     const amounts = { Index: C.trigger, Middle: C.grip, Ring: C.grip, Pinky: C.grip };
     const bend = [1.25, 1.5, 1.1];
     for (const [f, k] of Object.entries(amounts)) {
       for (let i = 0; i < 3; i++) this._curl(this.bone(`${f}${i + 1}.${s}`), fingerAxis, k * bend[i]);
     }
-    const thumbBend = [0.45, 0.7, 0.6];
-    for (let i = 0; i < 3; i++) this._curl(this.bone(`Thumb${i + 1}.${s}`), thumbAxis, C.thumb * thumbBend[i]);
+    // Resting on the buttons the thumb swings in along the side of the fingers and bends a little,
+    // more over a closed fist. It turns about its own axes (from the rest pose), so it folds cleanly.
+    const TA = this.thumbAxes?.[s] ?? this._thumbAxes(s);
+    if (TA) {
+      const k = C.thumb, g = Math.max(C.grip, C.trigger);
+      this._turn(this.bone(`Thumb1.${s}`), TA.swing, 0.5 * k, TA.bend, 0.1 * k);
+      this._curl(this.bone(`Thumb2.${s}`), TA.bend, (0.3 + 0.2 * g) * k);
+      this._curl(this.bone(`Thumb3.${s}`), TA.bend, (0.25 + 0.2 * g) * k);
+    }
+  }
+
+  /**
+   * Reaching up and across, an arm would run right past your own eyes. You don't see your shoulder, so it
+   * gives way: down, out, or wherever the arm already passes.
+   */
+  _clear(S, W, right, x) {
+    const eye = this.pose.head.pos;
+    for (let i = 0; i < 2; i++) { // moving one end turns the arm, so a second time gets it right
+      const arm = _v.copy(W).sub(S);
+      const t = THREE.MathUtils.clamp(_u.copy(eye).sub(S).dot(arm) / arm.lengthSq(), 0, 1);
+      const off = arm.multiplyScalar(t).add(S).sub(eye), d = off.length();
+      if (d >= CLEAR) return;
+      off.addScaledVector(UP, -0.03).addScaledVector(right, x * 0.02).normalize();
+      // Where the arm passes close to the hand, moving the shoulder is no help.
+      S.addScaledVector(off, (CLEAR - d) * (t < 0.5 ? 1 / (1 - t) : 2 - 2 * THREE.MathUtils.smoothstep(t, 0.5, 1)));
+    }
+  }
+
+  /** Rest-space axes of a thumb: `bend` folds it toward the palm, `swing` brings it in beside the fingers. */
+  _thumbAxes(s) {
+    this.thumbAxes ||= {};
+    const P = (n) => this.bone(n)?.userData.restPos;
+    const t0 = P(`Thumb1.${s}`), t2 = P(`Thumb3.${s}`), h = P(`Hand.${s}`), m = P(`Middle1.${s}`);
+    if (!t0 || !t2 || !h || !m) return (this.thumbAxes[s] = null);
+    const along = t2.clone().sub(t0).normalize();
+    const fingers = m.clone().sub(h).normalize();
+    const palm = new THREE.Vector3(0, -1, 0);                       // rest pose: palms down
+    return (this.thumbAxes[s] = {
+      bend: new THREE.Vector3().crossVectors(along, palm).normalize(),
+      swing: new THREE.Vector3().crossVectors(along, fingers).normalize(),
+    });
+  }
+
+  /** Turn a bone from its rest pose by two rotations about rest-space axes (first a, then b). */
+  _turn(bone, axisA, a, axisB, b) {
+    if (!bone) return;
+    const W = bone.userData.restWorldQuat;
+    _q.setFromAxisAngle(axisA, a).multiply(_q2.setFromAxisAngle(axisB, b));
+    _q.premultiply(_q2.copy(W).invert()).multiply(W);
+    bone.quaternion.copy(bone.userData.restLocal).multiply(_q);
+    bone.updateMatrixWorld(true);
   }
 
   /** Place a bone at pos, pointing along dir with n as its bend axis, measured against its rest pose. */

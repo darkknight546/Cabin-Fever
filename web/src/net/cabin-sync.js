@@ -1,25 +1,27 @@
 // The night in the cabin, shared. The host's game runs it (clock, creatures, boards, doors,
 // power) and sends a snapshot ten times a second; everyone else's cabin mirrors it.
 // The mirror still handles what your own hands do (holding, swinging and bolting a door,
-// hammering, slapping the breaker) and asks the host to make it real.
+// hammering, starting the generator) and asks the host to make it real.
 import * as THREE from 'three';
-import { BoxCollider } from '../collision.js';
 import { MM, packV } from './codec.js';
 import { SampleBuffer, lerpAngle } from './interp.js';
-import { cleanNight } from '../game/round.js';
+import { cleanNight, PHASES } from '../game/round.js';
 
 const SLOT_STATES = ['empty', 'loose', 'nailed'];
 const CLOCK_STATES = ['running', 'won', 'lost'];
-const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'Scream', 'ClimbIn', 'Lunge', 'Flinch', 'Stare'];
-const CREATURE_STATES = ['away', 'sighting', 'sneak', 'approach', 'peek', 'attack', 'lurk', 'leave', 'inside',
+export const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'ClimbIn', 'Flinch', 'Stare'];
+export const CREATURE_STATES = ['away',
+  // the Hollows'
+  'sneak', 'sighting', 'approach', 'peek', 'attack', 'enter', 'climb', 'inside', 'toPower', 'smash', 'hunt', 'wait', 'flinch', 'leave',
+  // the Stilt's
+  'arrive', 'roam', 'lurk', 'rise', 'charge', 'backoff',
   // the crawler's
-  'emerge', 'chase', 'toWindow', 'claw', 'climbIn', 'hunt', 'toExit', 'flinch', 'retreat', 'lunge'];
+  'come', 'emerge', 'chase', 'toWindow', 'claw', 'climbIn', 'landed', 'toExit', 'retreat'];
 const JUMP = 1; // metres: two snapshots this far apart are a jump (the end of a climb), not a glide
 const PREDICT_MS = 900; // a slot you just changed yourself is left alone this long, until the host catches up
 const r = Math.round;
 
 const idx = (list, v) => Math.max(0, list.indexOf(v));
-const _v = new THREE.Vector3();
 
 // ---------- host: what to send ----------
 
@@ -33,7 +35,7 @@ export function cabinSnapshot(level) {
     p: [d.powerOn ? 1 : 0, r((d.flicker || 0) * 100), r(d.endTimer * 1000), r((d.sunriseT || 0) * 1000), r(d.time * 1000)],
     en: level.entrances.map(e => [
       r(e.model.openness * 1000), e.model.breached ? 1 : 0, e.model.climb | 0, r((e.door?.rattle || 0) * 1000),
-      e.model.slots.map((s, i) => [idx(SLOT_STATES, s.state), s.nails | 0, s.hp | 0, e.boards[i] ? level.items.indexOf(e.boards[i]) : -1]),
+      e.model.slots.map((s, i) => [idx(SLOT_STATES, s.state), s.home | 0, s.hp | 0, e.boards[i] ? level.items.indexOf(e.boards[i]) : -1]),
       (e.model.locked ? 1 : 0) | (e.model.boltBroken ? 2 : 0),
     ]),
     cr: d.creatures.map(cr => [
@@ -86,7 +88,7 @@ export class CabinMirror {
     const [index, tip, st, reason, night] = s.c;
     const phaseChanged = index !== c.index;
     c.night = cleanNight(night ?? c.night);
-    c.index = Math.max(0, Math.min(index | 0, 4));
+    c.index = Math.max(0, Math.min(index | 0, PHASES.length - 1));
     c.timeInPhase = tip / 1000;
     c.state = CLOCK_STATES[st] || 'running';
     c.lostReason = String(reason || '').slice(0, 90);
@@ -115,21 +117,23 @@ export class CabinMirror {
       e.model.climb = climb | 0;
       if (e.door && rattle > 0) e.door.rattle = Math.max(e.door.rattle, rattle / 1000);
       if (!Array.isArray(slots)) return;
-      slots.forEach(([state, nails, hp, bi], si) => {
+      slots.forEach(([state, home, hp, bi], si) => {
         const slot = e.model.slots[si];
         if (!slot || (this.predicted.get(`${e.id}:${si}`) || 0) > now) return;
         slot.state = SLOT_STATES[state] || 'empty';
-        slot.nails = nails | 0;
+        slot.home = home & 3;
+        slot.nails = (slot.home & 1) + (slot.home >> 1);
         slot.hp = hp | 0;
         const want = bi >= 0 ? level.items[bi] || null : null;
         if (e.boards[si] !== want) {
-          if (e.boards[si]) unslot(level, e, si);
+          // (No sounds: the host's arrive separately.)
+          if (e.boards[si]) level._takeDown(e, si);
           if (want) {
-            if (want.slot) unslot(level, want.slot.entrance, want.slot.index);
-            slotBoard(level, want, e, si);
+            if (want.slot) level._takeDown(want.slot.entrance, want.slot.index);
+            want.heldBy = null;
+            level._putUp(want, e, si);
           }
-        }
-        if (want) syncNails(want, slot.nails);
+        } else if (want && want.home !== slot.home) want.setNails(slot.home);
       });
     });
 
@@ -158,7 +162,6 @@ export class CabinMirror {
     // Look and lights.
     d._applyLook();
     level.setLamps(d.powerOn && c.state !== 'won', d.flicker);
-    level.breaker.lever.rotation.z = d.powerOn ? 0 : 0.9;
 
     // Doors glide to where the host has them (except one you're swinging yourself).
     level.entrances.forEach((e, ei) => {
@@ -177,7 +180,6 @@ export class CabinMirror {
       // where it last vanished), and not across a jump.
       const glide = a[0] && b[0] && Math.hypot(b[1] - a[1], b[3] - a[3]) < JUMP * MM;
       const cur = glide || br.k < 0.5 ? a : b;
-      _v.copy(cr.root.position);
       cr.root.visible = !!cur[0];
       cr.state = CREATURE_STATES[cur[6]] || 'away';
       if (glide) {
@@ -191,26 +193,13 @@ export class CabinMirror {
       const row = br.k > 0.5 ? b : a;
       const name = ANIMS[row[5]] || 'Idle';
       const seq = row[7] | 0;
-      if (cr.seqSeen !== seq && cr._wanted === name) cr._wanted = null; // the same one-shot again
+      if (cr._wanted !== name || cr.seqSeen !== seq) cr.play(name, true); // a new clip, or the same one-shot again
       cr.seqSeen = seq;
-      if (cr._wanted !== name) cr.play(name);
-      // How fast it's going here, so legs keep pace with the ground.
-      if (glide) {
-        const sp = Math.hypot(cr.root.position.x - _v.x, cr.root.position.z - _v.z) / Math.max(dt, 1e-3);
-        cr.moving = (cr.moving || 0) + (Math.min(sp, 8) - (cr.moving || 0)) * Math.min(1, dt * 10);
-      }
-      if (cr.animate) cr.animate(dt); // the crawler moves its own limbs
-      else if (cr.mixer && cr.root.visible) {
-        const walk = name === 'Walk' && cr.kind?.stride && cr.actions?.Walk;
-        if (walk) walk.timeScale = Math.max(0.5, (cr.moving || 0) / cr.kind.stride);
-        cr.mixer.update(dt);
-      }
-      else if (cr.root.visible && cr.placeholder) {
-        const moving = name === 'Walk';
-        cr.placeholder.rotation.z = Math.sin(now * (moving ? 0.012 : 0.002)) * (moving ? 0.08 : 0.03);
-      }
+      // It moves its own limbs, blending its clips by how fast it's seen to go here (so its feet
+      // keep pace with the ground on your game too).
+      cr.animate(dt, heads);
       // Footsteps and murmurs are worked out for your own ears.
-      cr._sounds(dt, { headPos: player.headPos });
+      cr._sounds(dt, { ears: player.headPos });
     });
     const t = d.teammate;
     if (t) {
@@ -242,47 +231,9 @@ export class CabinMirror {
       if (e.door.heldLocal) this.localDoors.push(e.id);
       level._doorFrame(e, dt);
     }
-    // Breaker.
-    for (const h of player.hands) {
-      if (h.collider?.owner === 'breaker' && h.touchedThisFrame) d.restorePower(); // asks the host
-    }
-    // Hammer: you feel and hear your own hits at once; the host makes them count.
-    const hammer = level.hammer;
-    if (hammer && (hammer.heldBy === 'left' || hammer.heldBy === 'right')) {
-      hammer.track(dt);
-      level._tryHammer(hammer);
-    }
+    // The generator out in the woods (pulling its lever asks the host).
+    level._electrics(dt);
+    // Boards and the hammer: you feel and hear your own hits at once; the host makes them count.
+    level._handiwork(dt);
   }
-}
-
-// ---------- boards in slots, without sounds (the host's sounds arrive separately) ----------
-
-export function slotBoard(level, board, e, si) {
-  e.boards[si] = board;
-  board.slot = { entrance: e, index: si };
-  board.heldBy = null;
-  board.object.position.copy(e.slots[si].pos);
-  board.object.quaternion.copy(e.slots[si].quat);
-  board.object.scale.x = e.kind === 'door' ? 1.0 : 0.95;
-  board.resting = true;
-  board.velocity.set(0, 0, 0);
-  if (board.collider) level.removeCollider(board.collider);
-  board.collider = level.addCollider(new BoxCollider(new THREE.Vector3(), new THREE.Vector3(), null, board).syncFromMesh(board.object));
-}
-
-export function unslot(level, e, si) {
-  const b = e.boards[si];
-  if (!b) return;
-  e.boards[si] = null;
-  b.slot = null;
-  b.clearNails();
-  if (b.collider) { level.removeCollider(b.collider); b.collider = null; }
-  b.object.scale.x = b.broken ? 0.55 : 1;
-}
-
-function syncNails(board, n) {
-  const want = Math.min(n, 2);
-  if (board.nails.length === want) return;
-  board.clearNails();
-  for (let i = 0; i < want; i++) board.addNail(i);
 }

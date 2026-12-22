@@ -1,428 +1,436 @@
-// The creatures. Two kinds share this code:
-//  - Hollows (pale mask, moss body) attack the cabin. They move tree to tree, hiding behind
-//    trunks on the side away from you, and only move while you're not looking. Caught in the
-//    open, they freeze. Then they test an entrance (or just peek in and leave).
-//  - The Stilt lurks in the woods. It leaves the cabin alone, but if you stray too far out it
-//    stalks you from tree to tree, and if it reaches you, you're done.
-// The director decides when and where; this file decides how they move.
+// What the monsters that walk upright have in common (the Hollows in hollow.js, the Stilt in
+// stilt.js): the model and how its body moves, its hitbox, seeing and being seen, and getting from
+// one place to another.
+//
+// They only ever get about on foot. They come in out of the dark from far away, and they leave the
+// same way: nothing appears near you, and nothing vanishes while you could be looking at it.
+//
+// The director decides when and where; hollow.js and stilt.js decide what they do about it. All of
+// that runs on the host's game. animate() runs on everyone's.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadModel } from '../models.js';
 import * as PS1 from '../ps1.js';
-import { segmentBlocked } from '../collision.js';
+import { PostCollider, segmentBlocked } from '../collision.js';
+import { Steer, ClipBlend, SpeedGauge, smoothstep } from './gait.js';
+import { Feet, HeadTurn, BonePose, measureWalk } from './feet.js';
+import { dodge } from './nav.js';
 
-// ---------- the two kinds ----------
+const { clamp } = THREE.MathUtils;
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+const _to = { x: 0, z: 0 };
+const canHide = (c) => c.blocksSight; // a railing or a window bar hides nothing
 
-/** Pale mask on a hunched, shaggy moss body (stand-in until the real model arrives). */
-function hollowPlaceholder() {
-  const g = new THREE.Group();
-  const moss = PS1.material({ color: 0x2c3a22 });
-  const moss2 = PS1.material({ color: 0x3b4a2a });
-  const mask = PS1.material({ color: 0xd8d4c8 });
-  const hole = new THREE.MeshBasicMaterial({ color: 0x050505 });
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.7, 7, 3), moss); body.position.y = 0.85;
-  g.add(body);
-  // Hanging strands of moss and roots.
-  for (let i = 0; i < 14; i++) {
-    const a = i / 14 * Math.PI * 2;
-    const s = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.9, 3), i % 2 ? moss : moss2);
-    s.position.set(Math.cos(a) * 0.38, 0.75 + (i % 3) * 0.2, Math.sin(a) * 0.38);
-    s.rotation.set(Math.PI + Math.sin(a) * 0.3, 0, Math.cos(a) * 0.3);
-    g.add(s);
+export const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+export const rand = (a, b) => a + Math.random() * (b - a);
+export const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+/** The head nearest a point (null if there are none). */
+export function nearest(heads, p) {
+  let best = null, bd = Infinity;
+  for (const h of heads) { const d = flat(h.pos, p); if (d < bd) { bd = d; best = h; } }
+  return best;
+}
+
+/** Boxes round some triangles (their corners in a row), halved along the longest side until each is small. */
+function boxesRound(corners, out = []) {
+  const box = new THREE.Box3().setFromPoints(corners), size = box.getSize(_v);
+  const along = size.x > size.y && size.x > size.z ? 'x' : size.y > size.z ? 'y' : 'z';
+  if (size[along] > 0.18) {
+    const middle = (box.min[along] + box.max[along]) / 2, halves = [[], []];
+    for (let i = 0; i < corners.length; i += 3) {
+      const three = corners.slice(i, i + 3);
+      halves[three[0][along] + three[1][along] + three[2][along] < middle * 3 ? 0 : 1].push(...three);
+    }
+    if (halves[0].length && halves[1].length) { for (const h of halves) boxesRound(h, out); return out; }
   }
-  const face = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), mask);
-  face.scale.set(0.85, 1.15, 0.75); face.position.set(0, 1.62, -0.12);
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.035, 5, 4), hole); eyeL.position.set(-0.07, 1.68, -0.26);
-  const eyeR = eyeL.clone(); eyeR.position.x = 0.07;
-  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.015, 0.02), hole); mouth.position.set(0, 1.5, -0.26);
-  g.add(face, eyeL, eyeR, mouth);
-  return g;
+  out.push(box);
+  return out;
 }
 
-function stiltPlaceholder() {
-  const m = PS1.material({ color: 0x1a1a1a });
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 2.4, 6), m); body.position.y = 1.2;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 4), m); head.position.y = 2.6;
-  g.add(body, head);
-  return g;
+const skins = new WeakMap(); // geometry -> what fleshOf made of it, for everyone who wears it
+
+/**
+ * What there is of a model to hit: small boxes all over its skin, in the space of the bone that
+ * carries each bit, so they go where it goes. [{bone, boxes}, ...]
+ */
+function fleshOf(model) {
+  const flesh = [];
+  model.traverse((m) => {
+    if (!m.isSkinnedMesh) return;
+    const { bones, boneInverses } = m.skeleton;
+    if (!skins.has(m.geometry)) {
+      const { index, attributes: { position, skinIndex, skinWeight } } = m.geometry, held = new Map();
+      for (let t = 0; t < index.count; t += 3) {
+        const first = index.getX(t); // the triangle goes with the bone that has the most hold on its first corner
+        let k = 0;
+        for (let j = 1; j < 4; j++) if (skinWeight.getComponent(first, j) > skinWeight.getComponent(first, k)) k = j;
+        const b = skinIndex.getComponent(first, k);
+        if (!held.has(b)) held.set(b, []);
+        for (let j = 0; j < 3; j++) held.get(b).push(new THREE.Vector3().fromBufferAttribute(position, index.getX(t + j)).applyMatrix4(m.bindMatrix).applyMatrix4(boneInverses[b]));
+      }
+      skins.set(m.geometry, [...held].map(([b, corners]) => [b, boxesRound(corners)]));
+    }
+    for (const [b, boxes] of skins.get(m.geometry)) flesh.push({ bone: bones[b], boxes });
+  });
+  return flesh;
 }
 
-// Each model is tried as embedded glTF JSON first (a text file the artifact host serves),
-// then as the original .glb.
-// stride: metres its Walk clip covers per second at normal speed (the walk is sped up to match, so the feet don't slide).
-export const HOLLOW = { name: 'hollow', models: ['assets/models/hollow.json', 'assets/models/hollow.glb'], snapScale: 0.6, placeholder: hollowPlaceholder, stride: 1.3 };
-export const STILT = { name: 'stilt', models: ['assets/models/stilt.json', 'assets/models/stilt.glb'], snapScale: 0.6, placeholder: stiltPlaceholder };
-
-const _v = new THREE.Vector3();
-const _w = new THREE.Vector3();
-
-export class Creature {
+export class Walker {
   /**
-   * @param {object} kind  {name, model: url, snapScale, placeholder: () => THREE.Object3D}
+   * @param {object} level  {group, world, forest, addCollider, groundAt(x, z)}
+   * @param {object} kind   what sort of monster (HOLLOW, STILT):
+   *   name: which model it is (models.js), and which sounds it makes
+   *   gaits: {Walk: metres a second its walk clip was made for, Run: ...}
+   *   band: the speeds it changes from one to the other at, if they don't mix (gait.js)
+   *   stride: (speed) => metres its two steps cover at that speed
+   *   steer: how it turns and gets going (gait.js)      legs, neck: bone names (feet.js)
+   *   feet: how it lifts its feet (feet.js)
+   *   lean, recoil, lunge: how much it leans into its walk, back from a blow and into its own (radians, metres)
+   *   fades, once, pingPong, standIn: how its clips are played (gait.js)
+   *   height, hips, girth: its size, metres             room: what it needs either side to walk
+   *   snapScale: its share of the PS1 vertex wobble (low, so its movement reads smooth)
    */
-  constructor(parent, sfx, trees, kind) {
-    this.kind = kind;
+  constructor(level, sfx, kind) {
+    this.level = level;
     this.sfx = sfx;
-    this.trees = trees; // [{x, z, r}]
-    this.root = new THREE.Group();
+    this.kind = kind;
+    this.woods = level.forest;
+    this.trees = level.forest.trees; // [{x, z, r}]
+    this.root = new THREE.Group();   // where it stands, facing -Z
     this.root.visible = false;
-    parent.add(this.root);
+    this.body = new THREE.Group();   // held, leaned and lowered over its feet
+    this.root.add(this.body);
+    level.group.add(this.root);
     this.state = 'away';
     this.timer = 0;
-    this.speed = 1.4;
-    this.target = new THREE.Vector3();
-    this.entrance = null;
-    this.onStrike = null;
+    this.seq = 0;                    // counts clip starts, so other players' games restart one-shots too
+    this.steer = new Steer(this.root, kind.steer);
+    this.gauge = new SpeedGauge();
     this.actions = {};
-    this.current = null;
-    this.mixer = null;
-    this.path = [];
-    this.watchedFor = 0;
-    this.frozenFor = 0;
-    this.placeholder = kind.placeholder();
-    this.root.add(this.placeholder);
+    this.blend = this.feet = this.head = null;
+    this._near = [];
+    this._memo = { thing: null, side: 1 };
+    this._shown = null;
+    this._speed = 0; this._lean = 0; this._bank = 0; this._yaw = 0;
+    this._since = { Flinch: 9, Strike: 9 }; // seconds since each began
+    // Solid to your head (you can't walk through it), but your hands don't stick to it.
+    this.hitbox = [0, 1].map(() => {
+      const c = level.addCollider(new PostCollider(_v.set(0, 0, 0), _w.set(0, 1, 0), kind.girth, kind.girth, this));
+      c.enabled = c.blocksHands = c.blocksSight = false;
+      return c;
+    });
     this._load();
   }
 
-  _load(i = 0) {
-    const url = this.kind.models[i];
-    if (!url) return; // none loaded: keep the placeholder
-    new GLTFLoader().load(url, (gltf) => {
-      const m = gltf.scene;
-      PS1.convert(m, { snapScale: this.kind.snapScale ?? 0.6 });
-      m.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
-      this.root.remove(this.placeholder);
-      this.root.add(m);
-      this.mixer = new THREE.AnimationMixer(m);
-      for (const clip of gltf.animations) this.actions[clip.name] = this.mixer.clipAction(clip);
-      this.play(this._wanted || 'Idle');
-    }, undefined, () => this._load(i + 1));
+  _load() { loadModel(this.kind.name).then((model) => this.dress(model)); }
+
+  /** Its body has arrived. (Until then there's nothing of it to see.) */
+  dress({ scene: m, animations }) {
+    const kind = this.kind;
+    PS1.convert(m, { snapScale: kind.snapScale });
+    m.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+    const bone = (n) => m.getObjectByName(n);
+    const legs = kind.legs.map(([hip, knee, foot, toe]) => ({ hip: bone(hip), knee: bone(knee), foot: bone(foot), toe: [toe ?? []].flat().map(bone).filter(Boolean) }));
+    const neck = kind.neck.map(bone).filter(Boolean);
+    const clip = (n) => animations.find((a) => a.name === n);
+    if (legs.length && clip('Walk') && legs.every((l) => l.hip && l.knee && l.foot)) {
+      this.feet = new Feet(this.root, this.body, legs, measureWalk(m, legs, clip('Walk'), clip('Idle'), kind.feet.tiptoe), kind.feet);
+      this.feet.onStep = (at) => this._footfall(at);
+    }
+    if (neck.length) this.head = new HeadTurn(this.root, neck, kind.look);
+    this.face = neck[neck.length - 1] || null;
+    this.pose = new BonePose([...(this.feet ? legs.flatMap((l) => [l.hip, l.knee, l.foot, ...l.toe]).filter(Boolean) : []), ...neck]);
+    this.flesh = fleshOf(m);
+    this.body.add(m);
+    const mixer = new THREE.AnimationMixer(m);
+    for (const a of animations) this.actions[a.name] = mixer.clipAction(a);
+    this.blend = new ClipBlend(mixer, this.actions, {
+      gaits: kind.gaits, stride: this.feet ? kind.stride : null, band: kind.band, fades: kind.fades,
+      once: kind.once || ['Scream', 'Strike', 'Flinch', 'ClimbIn'], pingPong: kind.pingPong || ['Peek'],
+      standIn: { Flinch: 'Idle', ClimbIn: 'Idle', Strike: 'Idle', ...kind.standIn },
+    });
+    this.blend.play(this._wanted || 'Idle');
   }
 
-  play(name) {
+  // ---------- how it moves its body (everyone's game) ----------
+
+  /** Blend over to a clip. Idle and Walk are one on-foot blend, by how fast it's going. `again`: from the top. */
+  play(name, again = false) {
+    if (name === this._wanted && !again) return;
     this._wanted = name;
-    const next = this.actions[name];
-    if (!next || (next === this.current && name !== 'Strike')) return;
-    next.reset();
-    next.setLoop(name === 'Scream' || name === 'Strike' ? THREE.LoopOnce : name === 'Peek' ? THREE.LoopPingPong : THREE.LoopRepeat);
-    next.clampWhenFinished = true;
-    if (this.current) next.crossFadeFrom(this.current, 0.25, false);
-    next.play();
-    this.current = next;
+    this.seq = (this.seq + 1) % 1000;
+    if (name in this._since) this._since[name] = 0;
+    this.blend?.play(name, true);
   }
+
+  /** @param heads  every player's head: {pos}. It looks at the nearest. */
+  animate(dt, heads = []) {
+    const shown = this.root.visible;
+    if (shown !== this._shown) {
+      this._shown = shown;
+      for (const c of this.hitbox) c.enabled = shown;
+      this.gauge.reset();
+      this.feet?.reset();
+      this._speed = this._lean = this._bank = 0;
+      this._yaw = this.root.rotation.y;
+    }
+    if (!shown) return;
+    const speed = this.gauge.update(dt, this.root.position, this.root.rotation.y);
+    this.pose?.undo();
+    if (this.feet && this.blend.moving(Math.abs(speed)) < 0.02) this.blend.cue(this.feet.first);
+    this.blend?.update(dt, speed);
+    this.pose?.keep();
+    for (const k in this._since) this._since[k] += dt;
+    this._hold(dt, speed);
+    if (this.feet) {
+      this.feet.height = this.body.position.y;
+      this.feet.update(dt, {
+        walk: this.blend.phase, rate: this.blend.rate, speed, moving: this.blend.moving(speed),
+        on: this.afoot, groundAt: (x, z) => this.level.groundAt(x, z),
+      });
+    }
+    this.head?.update(dt, this.gaze(heads));
+    this._fitHitbox();
+  }
+
+  /** Is it standing or walking (its feet on the ground)? */
+  get afoot() { return true; }
+
+  /** How it holds its body: into its walk, into its turns, back from a blow, forward into its own. */
+  _hold(dt, speed) {
+    const k = 1 - Math.exp(-dt * 6), { lean = 1, recoil = 0.38, lunge = 0.2 } = this.kind;
+    const push = dt > 0 ? clamp((speed - this._speed) / dt, -4, 4) : 0;
+    this._speed = speed;
+    let turn = this.root.rotation.y - this._yaw;
+    if (turn > Math.PI) turn -= Math.PI * 2; else if (turn < -Math.PI) turn += Math.PI * 2;
+    this._yaw = this.root.rotation.y;
+    this._lean += ((speed * 0.028 + push * 0.018) * lean - this._lean) * k;
+    this._bank += (clamp((dt > 0 ? turn / dt : 0) * speed * 0.03, -0.12, 0.12) * lean - this._bank) * k;
+    const { Flinch, Strike } = this._since;
+    const back = recoil * (Flinch < 0.14 ? smoothstep(Flinch / 0.14) : Math.exp(-(Flinch - 0.14) * 3.5));
+    const out = lunge * (Strike < 0.7 ? Math.sin(Math.PI * smoothstep((Strike / 0.7) ** 0.7)) : 0);
+    this.body.rotation.set(back - this._lean - out * 0.65, 0, this._bank);
+    this.body.position.set(0, 0, back * 0.3 - out);
+  }
+
+  /** Who it's looking at (a point), or null to look straight ahead. */
+  gaze() { return null; }
+
+  _fitHitbox() {
+    const p = this.root.position, { hips, height } = this.kind;
+    const mid = _v.set(p.x, p.y + hips, p.z);
+    if (this.face) this.face.getWorldPosition(_w);
+    else _w.set(p.x, p.y + height, p.z);
+    _w.y += 0.08;
+    this.hitbox[0].setEnds(_u.set(p.x, p.y + 0.1, p.z), mid);
+    this.hitbox[1].setEnds(mid, _w);
+  }
+
+  /** Where its face is, in the world. */
+  facePos(out = new THREE.Vector3()) {
+    if (this.face && this._shown) return this.face.getWorldPosition(out);
+    return out.copy(this.root.position).setY(this.root.position.y + this.kind.height);
+  }
+
+  /** Did something this big (a hammer's head) touch its body on the way from one point to another? */
+  hitTest(from, to, size = 0.08) {
+    if (!this.root.visible) return false;
+    if (!this.flesh) return this.hitbox.some((c) => c.penetration(to, size, _v) > 0); // its body hasn't loaded yet
+    if (flat(to, this.root.position) > 4) return false;
+    const steps = Math.max(1, Math.ceil(from.distanceTo(to) / 0.04));
+    return this.flesh.some(({ bone, boxes }) => {
+      const s = _u.setFromMatrixColumn(bone.matrixWorld, 0).length();
+      _m.copy(bone.matrixWorld).invert();
+      _v.copy(from).applyMatrix4(_m);
+      _w.copy(to).applyMatrix4(_m);
+      for (let i = 0; i <= steps; i++) {
+        _u.lerpVectors(_v, _w, i / steps);
+        if (boxes.some((box) => box.distanceToPoint(_u) * s < size)) return true;
+      }
+      return false;
+    });
+  }
+
+  // ---------- sounds (worked out for your own ears, on everyone's game) ----------
+
+  _footfall(at) {
+    if (!this._ear || flat(this._ear, at) > 18) return;
+    const { volume, rate } = this.kind.step;
+    this.sfx.play('creature_step', at, { volume: volume * rand(0.85, 1.1), rate: rate * rand(0.93, 1.07) });
+  }
+
+  _sounds(dt, ctx) {
+    this._ear = ctx.ears;
+    if (!this.root.visible) return;
+    const d = flat(ctx.ears, this.root.position);
+    if (!this.feet) { // none that say when they come down: a step every so often
+      this.stepTimer = (this.stepTimer ?? 0) - dt;
+      if (this.gauge.speed > 0.3 && this.stepTimer <= 0) { this.stepTimer = 0.55; this._footfall(this.root.position); }
+    }
+    this.nearTimer = (this.nearTimer ?? 4) - dt;
+    if (d < 13 && this.nearTimer <= 0) {
+      this.nearTimer = rand(5, 10);
+      this.sfx.play(`${this.kind.name}_near`, this.root.position, { volume: 0.8 });
+    }
+  }
+
+  // ---------- seeing and being seen (the host's game) ----------
+  // ctx.heads: every player's {id, pos, dir}; ctx.sight: how far you can see through the fog.
+
+  /** Is anyone looking straight at it? */
+  seen(ctx) {
+    const top = this.facePos(_u);
+    return ctx.heads.some(({ pos, dir }) => {
+      _v.copy(top).sub(pos);
+      const d = _v.length();
+      if (d > ctx.sight || _v.dot(dir) < 0.82 * d) return false; // within about 35 degrees
+      return !segmentBlocked(ctx.world, pos, top, canHide) || !segmentBlocked(ctx.world, pos, _w.copy(this.root.position).setY(this.kind.hips), canHide);
+    });
+  }
+
+  /** Could anyone see it if it stood here, even out of the corner of an eye? */
+  inView(ctx, x, z) {
+    const { height, hips } = this.kind;
+    return ctx.heads.some(({ pos, dir }) => {
+      const d = Math.hypot(x - pos.x, z - pos.z);
+      if (d > ctx.sight + 3) return false;
+      if ((x - pos.x) * dir.x + (z - pos.z) * dir.z < 0.15 * d) return false; // behind you
+      return !segmentBlocked(ctx.world, pos, _w.set(x, height, z), canHide) || !segmentBlocked(ctx.world, pos, _w.set(x, hips, z), canHide);
+    });
+  }
+
+  /** How far the nearest player is from a spot. */
+  apart(ctx, x, z) {
+    let d = Infinity;
+    for (const h of ctx.heads) d = Math.min(d, Math.hypot(h.pos.x - x, h.pos.z - z));
+    return d;
+  }
+
+  // ---------- coming and going ----------
 
   get busy() { return this.state !== 'away'; }
   get position() { return this.root.position; }
 
+  /** Out of the game for now. Only for somewhere nobody can see it (or when the night itself ends). */
   hide() {
-    if (this.entrance?.model.kind === 'door') this.entrance.model.pushing = false;
     this.state = 'away';
     this.root.visible = false;
-    this.entrance = null;
+    for (const c of this.hitbox) c.enabled = false;
   }
 
-  faceTowards(p) {
-    _v.copy(p).sub(this.root.position);
-    if (_v.lengthSq() > 1e-4) this.root.rotation.y = Math.atan2(-_v.x, -_v.z); // model faces -Z
+  /** It starts out here, a long way from anyone. */
+  _comeFrom(p, facing) {
+    this.root.position.set(p.x, this.level.groundAt(p.x, p.z), p.z);
+    this.steer.reset();
+    this.steer.face(facing, true);
+    this.root.visible = true;
+    this._afresh();
   }
 
-  // ---------- trees and being seen ----------
+  _afresh() { this._way = null; this._memo.thing = null; this.noWay = this.hidden = false; this.frozenFor = 0; }
 
-  /** Spot behind a tree, on the far side from the player. `lean` shifts it sideways to peek. */
-  hideSpot(tree, head, lean = 0, out = new THREE.Vector3()) {
-    _w.set(tree.x - head.x, 0, tree.z - head.z).normalize();
-    out.set(tree.x, 0, tree.z).addScaledVector(_w, tree.r + 0.3);
-    if (lean) out.add(_v.set(-_w.z, 0, _w.x).multiplyScalar(lean));
-    return out;
+  /** Far enough out in the dark that it can stop being there. */
+  _lostToSight(ctx) {
+    const p = this.root.position, d = this.apart(ctx, p.x, p.z);
+    return d > ctx.sight + 8 || (d > 24 && !this.inView(ctx, p.x, p.z));
   }
 
-  /** Is the player looking roughly at the creature? With several players: is anyone? */
-  seen(ctx) {
-    if (ctx.heads) return ctx.heads.some(h => this._seenFrom(h.pos, h.dir, ctx.world, true));
-    return this._seenFrom(ctx.headPos, ctx.headDir, ctx.world, false);
-  }
-
-  _seenFrom(head, dir, world, quick) {
-    _v.copy(this.root.position).setY(1.8).sub(head);
-    const d = _v.length();
-    if (d > 28) return false;
-    if (_v.divideScalar(d).dot(dir) < 0.82) return false; // outside a ~35 degree cone
-    // Walls and tree trunks block the view. (With several players, a cheaper straight-line test.)
-    if (quick) return !segmentBlocked(world, head, _w.copy(head).addScaledVector(_v, d - 0.6));
-    return !world?.sphereCast(head, 0.02, _v.clone(), d - 0.6, false);
-  }
-
-  /** Trees leading from far away to the entrance, each one closer than the last. */
-  _planPath(entrance) {
-    const goal = entrance.outside;
-    const dir = Math.atan2(entrance.normal.z, entrance.normal.x);
-    const angDiff = (t) => Math.abs(Math.atan2(Math.sin(Math.atan2(t.z, t.x) - dir), Math.cos(Math.atan2(t.z, t.x) - dir)));
-    const dist = (t, p) => Math.hypot(t.x - p.x, t.z - p.z);
-    const starts = this.trees.filter(t => { const d = Math.hypot(t.x, t.z); return d > 16 && d < 26 && angDiff(t) < 1.2; });
-    const pool = starts.length ? starts : this.trees;
-    let cur = pool[Math.floor(Math.random() * pool.length)];
-    const path = [cur];
-    for (let i = 0; i < 5; i++) {
-      const here = dist(cur, goal);
-      const next = this.trees.filter(t => t !== cur && dist(t, goal) < here - 1.5 && dist(t, cur) < 9);
-      if (!next.length) break;
-      next.sort((a, b) => dist(a, goal) - dist(b, goal));
-      cur = next[Math.floor(Math.random() * Math.min(3, next.length))];
-      path.push(cur);
+  /** A trunk well out in the woods to walk away to: ahead of it rather than back past anyone. */
+  _treeAway(ctx) {
+    const p = this.root.position, h = nearest(ctx.heads, p)?.pos ?? p;
+    const ax = p.x - h.x + p.x * 0.5, az = p.z - h.z + p.z * 0.5, al = Math.hypot(ax, az) || 1;
+    let best = null, bs = -Infinity;
+    for (const t of this.trees) {
+      const dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz);
+      if (d < 18 || d > 50) continue;
+      const s = (dx * ax + dz * az) / (d * al) + Math.min(1, this.apart(ctx, t.x, t.z) / 60) + Math.random() * 0.3;
+      if (s > bs) { bs = s; best = t; }
     }
-    return path;
+    return best || this.trees[0];
   }
 
-  _nearestTree(p) {
-    let best = this.trees[0], bd = Infinity;
-    for (const t of this.trees) { const d = Math.hypot(t.x - p.x, t.z - p.z); if (d < bd) { bd = d; best = t; } }
-    return best;
+  /** The spot behind a trunk, on the far side from someone. `lean` metres out to one side of it. */
+  behind(tree, from, lean = 0, out = new THREE.Vector3()) {
+    const dx = tree.x - from.x, dz = tree.z - from.z, d = Math.hypot(dx, dz) || 1, r = tree.r + this.kind.girth + 0.08;
+    return out.set(tree.x + dx / d * r - dz / d * lean, 0, tree.z + dz / d * r + dx / d * lean);
   }
 
-  // ---------- orders from the director ----------
+  // ---------- getting about ----------
 
-  /** Peek out from behind a tree for a while. Vanishes once you've looked at it too long. */
-  sighting(head, seconds) {
-    const near = this.trees.filter(t => { const d = Math.hypot(t.x - head.x, t.z - head.z); return d > 9 && d < 22; });
-    const tree = (near.length ? near : this.trees)[Math.floor(Math.random() * (near.length || this.trees.length))];
-    this.sightTree = tree;
-    this.lean = (Math.random() < 0.5 ? -1 : 1) * 0.45;
-    this.hideSpot(tree, head, this.lean, this.root.position);
-    this.faceTowards(head);
-    this.root.visible = true;
-    this.state = 'sighting';
-    this.timer = seconds;
-    this.watchedFor = 0;
-    this.play('Peek');
-  }
-
-  /** Sneak tree to tree to an entrance, then attack it or just peek in and leave. */
-  visit(entrance, kind, { attackSeconds = 12, strikeEvery = 2.5, speed = 1.6 }) {
-    this.entrance = entrance;
-    this.visitKind = kind;
-    this.attackSeconds = attackSeconds;
-    this.strikeEvery = strikeEvery;
-    this.speed = speed;
-    this.path = this._planPath(entrance);
-    this.pathIndex = 0;
-    this.viaIndex = 0;
-    this.leaveVia = null;
-    this.root.position.set(this.path[0].x, 0, this.path[0].z);
-    this.root.visible = true;
-    this.state = 'sneak';
-    this.timer = 0;
-    this.frozenFor = 0;
+  /** One frame of walking straight for a spot, but round any trunks and rocks. True once there. */
+  _step(dt, to, speed, { stop = true, reach } = {}) {
+    const p = this.root.position;
+    dodge(p, to, this.woods.around(p.x, p.z, 5, this._near), this.kind.room, this._memo, _to);
     this.play('Walk');
-  }
-
-  /** Go inside: the round is lost. */
-  enter(position, lookAt) {
-    this.state = 'inside';
-    this.root.position.copy(position);
-    this.faceTowards(lookAt);
-    this.root.visible = true;
-    this.play(this.actions.Scream ? 'Scream' : 'Strike');
-    this.sfx.play(`${this.kind.name}_scream`, position);
-    this.sfx.play('jumpscare');
-  }
-
-  /** Stilt only: start stalking a player who has strayed into the woods. */
-  lurk(head) {
-    // Appear behind a tree somewhere behind them.
-    const far = this.trees.filter(t => { const d = Math.hypot(t.x - head.x, t.z - head.z); return d > 10 && d < 18; });
-    const pool = far.length ? far : this.trees;
-    this.lurkTree = pool[Math.floor(Math.random() * pool.length)];
-    this.hideSpot(this.lurkTree, head, 0, this.root.position);
-    this.root.visible = true;
-    this.state = 'lurk';
-    this.timer = 1.5;
-    this.speed = 2.6;
-    this.play('Idle');
-    this.sfx.play('stilt_spotted', this.root.position, { volume: 1.4 });
-  }
-
-  /** Stilt only: give up the hunt and fade back into the trees. */
-  callOff() {
-    if (this.state !== 'lurk') return;
-    this.leaveVia = null;
-    this.leaveTree = this._nearestTree(this.root.position);
-    this.state = 'leave';
-    this.play('Walk');
-  }
-
-  // ---------- per frame ----------
-
-  /** Footsteps while walking, and murmurs or creaks while it's near and hiding. */
-  _sounds(dt, ctx) {
-    if (!this.root.visible || this.state === 'inside') return;
-    const d = (ctx.listenerPos || ctx.headPos).distanceTo(this.root.position); // your ears, in multiplayer
-    const stilt = this.kind.name === 'stilt';
-    this.stepTimer = (this.stepTimer ?? 0) - dt;
-    if (this._wanted === 'Walk' && d < 16 && this.stepTimer <= 0) {
-      this.stepTimer = stilt ? 0.8 : 0.55;
-      this.sfx.play('creature_step', this.root.position, { volume: stilt ? 1 : 0.6, rate: stilt ? 0.8 : 1.1 });
-    }
-    this.nearTimer = (this.nearTimer ?? 4) - dt;
-    if (d < 13 && this.nearTimer <= 0) {
-      this.nearTimer = 5 + Math.random() * 5;
-      this.sfx.play(stilt ? 'stilt_near' : 'hollow_near', this.root.position, { volume: 0.8 });
-    }
-  }
-
-  update(dt, ctx) {
-    if (this.mixer && this.root.visible) this.mixer.update(dt);
-    this._sounds(dt, ctx);
-    if (!this.mixer && this.root.visible) {
-      // Placeholder: a little sway so it doesn't look like a statue.
-      const moving = this._wanted === 'Walk';
-      this.placeholder.rotation.z = Math.sin(performance.now() * (moving ? 0.012 : 0.002)) * (moving ? 0.08 : 0.03);
-    }
-    const seen = this.root.visible && this.seen(ctx);
-
-    switch (this.state) {
-      case 'sighting': {
-        this.timer -= dt;
-        if (seen) this.watchedFor += dt;
-        // Keep the trunk between you as you move around.
-        this.hideSpot(this.sightTree, ctx.headPos, this.lean, this.root.position);
-        this.faceTowards(ctx.headPos);
-        const close = ctx.headPos.distanceTo(this.root.position) < 7;
-        if (this.timer <= 0 || this.watchedFor > 1.5 || close) this.hide();
-        break;
-      }
-
-      case 'sneak': {
-        const tree = this.path[this.pathIndex];
-        const spot = this.hideSpot(tree, ctx.headPos, 0, this.target);
-        if (this._atOrMove(dt, spot, seen, 'Walk')) {
-          // Behind cover: wait, sometimes leaning out to look.
-          if (this.timer <= 0) this.timer = 1 + Math.random() * 2.5;
-          this.timer -= dt;
-          this.faceTowards(this.entrance.center);
-          this.play(this.timer < 1 ? 'Peek' : 'Idle'); // leans out before moving on
-          if (this.timer <= 0 && !seen) {
-            this.timer = 0;
-            this.pathIndex++;
-            if (this.pathIndex >= this.path.length) { this.state = 'approach'; this.frozenFor = 0; }
-          }
-        }
-        break;
-      }
-
-      case 'approach': {
-        // Round obstacles first (the gap in the porch railing), then up to the entrance.
-        const via = this.entrance.via;
-        if (via && this.viaIndex < via.length) {
-          if (this._atOrMove(dt, via[this.viaIndex], seen, 'Walk', 2.5)) this.viaIndex++;
-          break;
-        }
-        if (this._atOrMove(dt, this.entrance.outside, seen, 'Walk', 2.5)) {
-          this.faceTowards(this.entrance.center);
-          ctx.noteVisit(this.entrance);
-          this.state = this.visitKind === 'attack' ? 'attack' : 'peek';
-          this.timer = this.visitKind === 'attack' ? this.attackSeconds : 2.5 + Math.random() * 2;
-          this.strikeTimer = 0.8;
-          this.play('Peek');
-        }
-        break;
-      }
-
-      case 'peek':
-        this.timer -= dt;
-        if (this.timer <= 0) this._leave(ctx);
-        break;
-
-      case 'attack':
-        this.timer -= dt;
-        this.strikeTimer -= dt;
-        if (this.entrance.model.kind === 'door') this.entrance.model.pushing = true;
-        if (this.strikeTimer <= 0) {
-          this.strikeTimer = this.strikeEvery * (0.7 + Math.random() * 0.6);
-          this.onStrike?.(this.entrance);
-          if (this.state !== 'attack') break; // it got in
-          this.lunge = 0.25;
-          if (this.actions.Strike) this.play('Strike');
-        }
-        if (this.lunge > 0) {
-          this.lunge -= dt;
-          if (this.lunge <= 0 && this.actions.Strike) this.play('Peek');
-          const k = Math.sin(Math.max(0, this.lunge) / 0.25 * Math.PI) * 0.25;
-          this.root.position.copy(this.entrance.outside).addScaledVector(this.entrance.normal, -k);
-        }
-        if (this.timer <= 0 && this.state === 'attack') this._leave(ctx);
-        break;
-
-      case 'lurk': {
-        const toPlayer = Math.hypot(ctx.headPos.x - this.root.position.x, ctx.headPos.z - this.root.position.z);
-        // Close enough: it stops hiding and comes for you.
-        if (toPlayer < 5) {
-          this.speed = 4.0;
-          this._atOrMove(dt, ctx.headPos.clone().setY(0), false, 'Walk');
-          if (toPlayer < 1.2) ctx.caught?.(this);
-          break;
-        }
-        const spot = this.hideSpot(this.lurkTree, ctx.headPos, 0, this.target);
-        if (this._atOrMove(dt, spot, seen, 'Walk')) {
-          this.faceTowards(ctx.headPos);
-          this.timer -= dt;
-          this.play(this.timer < 0.8 ? 'Peek' : 'Idle');
-          if (this.timer <= 0 && !seen) {
-            // Next tree: one closer to the player.
-            const here = Math.hypot(this.lurkTree.x - ctx.headPos.x, this.lurkTree.z - ctx.headPos.z);
-            const next = this.trees.filter(t => {
-              const d = Math.hypot(t.x - ctx.headPos.x, t.z - ctx.headPos.z);
-              return t !== this.lurkTree && d < here - 1 && Math.hypot(t.x - this.lurkTree.x, t.z - this.lurkTree.z) < 8;
-            });
-            if (next.length) this.lurkTree = next[Math.floor(Math.random() * next.length)];
-            else this.lurkTree = { x: ctx.headPos.x, z: ctx.headPos.z, r: 3 }; // no cover left: straight at you
-            this.timer = 0.8 + Math.random() * 1.5;
-          }
-        }
-        break;
-      }
-
-      case 'leave': {
-        // Back out the way it came, then to the nearest cover, then gone.
-        if (this.leaveVia && this.leaveIndex < this.leaveVia.length) {
-          if (this._atOrMove(dt, this.leaveVia[this.leaveIndex], false, 'Walk', 0, 1.6)) this.leaveIndex++;
-          break;
-        }
-        const spot = this.hideSpot(this.leaveTree, ctx.headPos, 0, this.target);
-        if (this._atOrMove(dt, spot, false, 'Walk', 0, 1.6)) this.hide();
-        break;
-      }
-    }
-    // Stand on whatever is underfoot (the porch deck, the cabin floor).
-    if (this.root.visible && ctx.groundAt) this.root.position.y = ctx.groundAt(this.root.position.x, this.root.position.z);
-  }
-
-  _leave(ctx) {
-    if (this.entrance?.model.kind === 'door') this.entrance.model.pushing = false;
-    this.leaveVia = this.entrance?.via ? [...this.entrance.via].reverse() : null;
-    this.leaveIndex = 0;
-    this.leaveTree = this._nearestTree(this.root.position);
-    this.state = 'leave';
-    this.play('Walk');
+    if (_to.x === to.x && _to.z === to.z) return this.steer.toward(dt, to, speed, { stop, reach: reach ?? (stop ? 0.1 : 0.3) });
+    this.steer.toward(dt, _to, speed, { stop: false, reach: 0.05 });
+    return false;
   }
 
   /**
-   * Move toward `to` unless being watched (then freeze, for at most `maxFreeze` seconds).
-   * Returns true once there.
+   * One frame of walking to a spot, round the cabin and through its doors if need be. True once
+   * there; noWay says there's no way through just now (a door in between is shut).
    */
-  _atOrMove(dt, to, seen, anim, maxFreeze = Infinity, speedScale = 1) {
-    _v.copy(to).sub(this.root.position); _v.y = 0;
-    const d = _v.length();
-    if (d < 0.08) return true;
-    if (seen && this.frozenFor < maxFreeze) {
+  _travel(dt, goal, speed, ctx, opts = {}) {
+    const p = this.root.position;
+    let next = this._way?.[0];
+    const inDoorway = next?.door || next?.through;
+    this._wayAge = (this._wayAge ?? 0) + dt;
+    if (!this._way || (!inDoorway && (this._wayAge > 0.35 || flat(goal, this._wayTo) > 0.6))) {
+      this._way = ctx.ways.route(p, goal);
+      this._wayTo = { x: goal.x, z: goal.z };
+      this._wayAge = 0;
+    }
+    this.noWay = !this._way;
+    if (this.noWay) { this._stand(dt); return false; }
+    while (this._way.length > 1 && !this._way[0].door && flat(p, this._way[0]) < 0.3) this._way.shift();
+    next = this._way[0];
+    if (next.door) {
+      // Through a doorway: from inside it opens the door in front of it, from outside it has to be open.
+      if (next.door.model.openness < 0.75) {
+        if (!next.outward || !ctx.openDoor(next.door, dt)) { this._way = null; this.noWay = !next.outward; }
+        this.steer.face(next);
+        this._stand(dt);
+        return false;
+      }
+      if (flat(p, next) < 0.25) { this._way.shift(); next = this._way[0]; }
+    }
+    if (this._way.length > 1) { this._step(dt, next, speed, { stop: false }); return false; }
+    return this._step(dt, goal, speed, opts);
+  }
+
+  /**
+   * On toward a spot, but dead still while anyone's looking (for up to `patience` seconds in all:
+   * frozenFor). Once behind its trunk it edges round as you move. True once there.
+   */
+  _creep(dt, to, seen, ctx, speed, patience = Infinity) {
+    const p = this.root.position, d = flat(p, to);
+    if (this.hidden && d < 0.6) {
+      if (d > 0.02) { const s = Math.min(d, 0.4 * dt) / d; p.x += (to.x - p.x) * s; p.z += (to.z - p.z) * s; }
+      this._stand(dt);
+      return true;
+    }
+    this.hidden = false;
+    if (seen && this.frozenFor < patience) {
       this.frozenFor += dt;
-      this.play('Idle');
+      this._stand(dt, true);
       return false;
     }
-    this.play(anim);
-    const walk = anim === 'Walk' && this.kind.stride && this.actions.Walk;
-    if (walk) walk.timeScale = Math.max(0.5, this.speed * speedScale / this.kind.stride);
-    this.root.position.addScaledVector(_v.normalize(), Math.min(d, this.speed * speedScale * dt));
-    this.faceTowards(to);
-    return false;
+    this.hidden = this._travel(dt, to, speed, ctx);
+    return this.hidden;
+  }
+
+  /** Slow to a stand where it is. */
+  _stand(dt, quick = false) {
+    this.steer.halt(dt, quick);
+    this.play('Idle');
+  }
+
+  /** The end of every update: turn the way it means to face, and stand on whatever is underfoot. */
+  _settle(dt) {
+    this.steer.update(dt);
+    const p = this.root.position;
+    p.y += (this.level.groundAt(p.x, p.z) - p.y) * (1 - Math.exp(-dt * 12));
   }
 }

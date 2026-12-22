@@ -2,7 +2,11 @@
 // canvas textures (grid, text).
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
-import { BoxCollider } from '../collision.js';
+import { BoxCollider, PostCollider, Skin, SkinCollider } from '../collision.js';
+
+const _pos = new THREE.Vector3();
+const _rot = new THREE.Quaternion();
+const _size = new THREE.Vector3();
 
 const loader = new THREE.TextureLoader();
 const texCache = new Map();
@@ -36,8 +40,9 @@ function solid(color) {
 /**
  * A lit panel painted on a canvas (signs, notes, posters): draw(g, width, height) paints it.
  * Unlike textPanel it's lit by the scene, so a sign by the fire glows warm and fades into the dark.
+ * glow: how much of its own light it gives off (0 to 1), so writing can still be made out when it's dim.
  */
-export function paintedPanel(width, height, draw, { px = 512, side = THREE.FrontSide } = {}) {
+export function paintedPanel(width, height, draw, { px = 512, side = THREE.FrontSide, glow = 0 } = {}) {
   const c = document.createElement('canvas');
   c.width = px; c.height = Math.round(px * height / width);
   draw(c.getContext('2d'), c.width, c.height);
@@ -46,7 +51,7 @@ export function paintedPanel(width, height, draw, { px = 512, side = THREE.Front
   t.anisotropy = 4;
   // Subdivided so the PS1 texture warp can't bend the writing much.
   const geo = new THREE.PlaneGeometry(width, height, Math.max(1, Math.ceil(width / 0.2)), Math.max(1, Math.ceil(height / 0.2)));
-  return new THREE.Mesh(geo, PS1.material({ map: t, side }));
+  return new THREE.Mesh(geo, PS1.material({ map: t, side, ...(glow && { emissive: 0xffffff, emissiveMap: t, emissiveIntensity: glow }) }));
 }
 
 /** Wrap text to a width on a canvas; returns the lines. */
@@ -77,15 +82,42 @@ export class Level {
   constructor(world, scene) {
     this.world = world;
     this.group = new THREE.Group();
-    this.colliders = [];
+    this.colliders = new Set();
+    this.bounds = 70; // metres from the middle you could ever get to; further out you've fallen off the world
     scene.add(this.group);
   }
 
-  addCollider(c) { this.world.add(c); this.colliders.push(c); return c; }
+  addCollider(c) { this.world.add(c); this.colliders.add(c); return c; }
   removeCollider(c) {
     this.world.remove(c);
-    const i = this.colliders.indexOf(c);
-    if (i >= 0) this.colliders.splice(i, 1);
+    this.colliders.delete(c);
+  }
+
+  // Hitboxes for scenery that's merged into one mesh (see build.js): the same numbers that place a
+  // part make it solid. `thin` things (a railing, a chair leg) don't block anyone's view.
+
+  /** A solid box, size [w, h, d], placed by a matrix (from xform, without scale). */
+  solidBox([w, h, d], matrix, { owner = null, thin = false } = {}) {
+    matrix.decompose(_pos, _rot, _size);
+    const c = new BoxCollider(_pos, _size.set(w / 2, h / 2, d / 2), _rot, owner);
+    c.blocksSight = !thin;
+    return this.addCollider(c);
+  }
+
+  /** A solid round post between two points [x, y, z], radius ra at a and rb at b. */
+  solidPost(a, b, ra, rb = ra, { matrix = null, owner = null, thin = false } = {}) {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+    if (matrix) { A.applyMatrix4(matrix); B.applyMatrix4(matrix); }
+    const c = new PostCollider(A, B, ra, rb, owner);
+    c.blocksSight = !thin;
+    return this.addCollider(c);
+  }
+
+  /** Solid in the exact shape of some geometry: a boulder, a sheet of canvas. (Each piece of it has to be closed.) */
+  solidGeometry(geo, { matrix = new THREE.Matrix4(), owner = null, thin = false } = {}) {
+    const c = new SkinCollider(new Skin().setGeometry(geo), matrix, owner);
+    c.blocksSight = !thin;
+    return this.addCollider(c);
   }
 
   /**
@@ -107,9 +139,16 @@ export class Level {
     return mesh;
   }
 
+  /** How high the ground is here. */
+  groundAt() { return 0; }
+
+  /** Just before each frame is drawn, from where your head is: draw the woods you can see. */
+  draw(eye, dir, fogFar) { this.forest?.update(eye, dir, fogFar); }
+
   dispose(scene) {
+    this.forest?.dispose();
     for (const c of this.colliders) this.world.remove(c);
-    this.colliders.length = 0;
+    this.colliders.clear();
     scene.remove(this.group);
     this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   }

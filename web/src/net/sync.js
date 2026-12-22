@@ -3,7 +3,7 @@
 //
 // One player's game, the host's, is the real one. Everyone sends where their head and hands
 // are 20 times a second, and asks the host when they want to change something (grab a board,
-// nail it, hit the breaker). The host sends back a snapshot of the world 10 times a second,
+// nail it, start the generator). The host sends back a snapshot of the world 10 times a second,
 // plus the sounds and messages its game makes.
 //
 // What you do with your own hands happens at once on your own headset (you hear your nail go
@@ -23,13 +23,14 @@ const GRAB_RETRY_MS = 1200;  // the host hasn't confirmed a grab by now: ask aga
 const SIM_AFTER_RELEASE_MS = 700; // after you let go, your headset moves the item until the host catches up
 const LEFT_BEHIND_S = 2;     // the host drops what a player was holding once they've left the level this long
 
-// Sounds each headset works out for itself and never sends: your own grabs, and creature
-// footsteps and murmurs (worked out from where each listener is).
-export const LOCAL_ONLY = new Set(['grab', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near']);
+// Sounds each headset works out for itself and never sends: your own grabs, your own hand on the
+// dead fuse box, the defeat screen, and creature footsteps and murmurs (worked out from where each
+// listener is).
+export const LOCAL_ONLY = new Set(['grab', 'fuse_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near']);
 // Sounds your own headset plays straight away for what your own hands did; the host sends them
 // to everyone else.
 export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed',
-  'door_open', 'door_shut', 'door_swing', 'door_lock', 'door_unlock', 'door_locked']);
+  'hammer_knock', 'door_open', 'door_shut', 'door_swing', 'door_lock', 'door_unlock', 'door_locked']);
 const DOOR_SEND_MS = 70; // a door you're swinging is sent to the host this often
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -250,14 +251,14 @@ export class GameSync {
       this._queueFx({ k: 'z', e: level.entrances.indexOf(e) }, null);
       return clear;
     };
-    // Hitting the crawler: you feel it at once; the host's crawler is the one that flinches.
-    const hitCrawler = level.hitCrawler.bind(level);
-    level.hitCrawler = () => { if (this.isClient) this.request({ ch: 1 }); else hitCrawler(); };
+    // Hitting a monster: you feel it at once; the host's is the one that flinches.
+    const hitMonster = level.hitMonster.bind(level);
+    level.hitMonster = (i) => { if (this.isClient) this.request({ hm: i }); else hitMonster(i); };
     const nail = level._nail.bind(level);
-    level._nail = (e, i) => {
-      nail(e, i);
+    level._nail = (e, i, n) => {
+      nail(e, i, n);
       if (this.isClient) {
-        this.request({ n: [level.entrances.indexOf(e), i] });
+        this.request({ n: [level.entrances.indexOf(e), i, n] });
         this.mirror?.predict(e, i);
       }
     };
@@ -292,8 +293,8 @@ export class GameSync {
     this.mirror = null;
     level.mirror = null;
     const d = level.director;
-    // The creatures were only being drawn here, without their plans: send them back to the woods.
-    for (const cr of d.creatures) cr.hide();
+    // The creatures were only being drawn here, without their plans: they carry on from where they stand.
+    for (const cr of d.creatures) cr.resume();
     if (d.teammate) d.teammate.group.visible = false;
     d.nextVisit = Math.max(d.nextVisit, 6);
     level.items.forEach((it, i) => {
@@ -419,7 +420,7 @@ export class GameSync {
       held.push({ i, a, pos: { x: _p.x, y: _p.y, z: _p.z }, quat: { x: _q2.x, y: _q2.y, z: _q2.z, w: _q2.w } });
     }
     const hand = (h) => ({
-      pos: h.position, quat: h.quat, grip: h.gripping || h.held ? 1 : 0,
+      pos: h.shown, quat: h.quat, grip: h.gripping || h.held ? 1 : 0,
       trigger: h.source?.gamepad?.buttons?.[0]?.value || 0,
     });
     this.session.send('po', packPose({
@@ -431,8 +432,8 @@ export class GameSync {
 
   _localAnchor(a, out) {
     const p = this.ctx.player;
-    if (a === 0) return out.compose(p.left.position, p.left.quat, ONE);
-    if (a === 1) return out.compose(p.right.position, p.right.quat, ONE);
+    if (a === 0) return out.compose(p.left.shown, p.left.quat, ONE);
+    if (a === 1) return out.compose(p.right.shown, p.right.quat, ONE);
     return out.compose(p.headPos, p.camera.getWorldQuaternion(_q), ONE);
   }
 
@@ -536,7 +537,7 @@ export class GameSync {
       const st = this.items[i];
       if (!st || st.owner || it.slot || this._isLocallyHeld(it)) return;
       if (now < st.simUntil) {
-        if (this.mirror) it.updateLoose(dt, 0); // the camp's own update does this outside the cabin
+        if (this.mirror) it.updateLoose(dt, this.level); // the camp's own update does this outside the cabin
         return;
       }
       it.resting = true;
@@ -672,6 +673,7 @@ export class GameSync {
       if (Number.isInteger(d.g)) this._hostGrab(d.g, from);
       if (Array.isArray(d.r)) this._hostRelease(d.r, from);
       if (Array.isArray(d.n)) this._hostNail(d.n);
+      if (Array.isArray(d.kn)) this.ctx.sfx.play('hammer_knock', unpackV(d.kn), { volume: Math.min(1, num(d.kn[3], 50) / 100) });
       if (Array.isArray(d.dm)) this._hostDoors(d.dm);
       if (Array.isArray(d.lk)) this._hostLock(d.lk);
     } finally { this.origin = null; }
@@ -680,7 +682,7 @@ export class GameSync {
     this.inUpdate = true; // their messages and sounds go out like the game's own
     try {
       if (d.b && level.director) level.director.restorePower();
-      if (d.ch && level.director) level.hitCrawler();
+      if (Number.isInteger(d.hm) && level.director) level.hitMonster(d.hm);
       if (d.sk) this.ctx.skipPhase?.();
       if (d.carry && this.kind === 'lobby') this.ctx.carryOn?.();
       if (Array.isArray(d.go) && (d.go[0] === 'cabin' || d.go[0] === 'lobby')) this.requestLevel(d.go[0], d.go[1] || {});
@@ -713,7 +715,7 @@ export class GameSync {
     const slot = r[11];
     if (it.kind === 'board' && Array.isArray(slot) && this.level.entrances) {
       const e = this.level.entrances[slot[0]];
-      if (e && !it.broken && e.model.freeSlot() === slot[1] && this.level._placeBoard(it, e)) return;
+      if (e && !it.broken && e.model.slots[slot[1]]?.state === 'empty' && this.level._placeBoard(it, e, slot[1])) return;
     }
     this.level.onRelease(it, vel);
   }
@@ -737,10 +739,11 @@ export class GameSync {
     this.level.toggleLock(e, false);
   }
 
-  _hostNail([ei, si]) {
-    const e = this.level.entrances?.[ei];
-    if (!e || !e.boards[si] || e.model.slots[si]?.state !== 'loose') return;
-    this.level._nail(e, si);
+  _hostNail([ei, si, nail]) {
+    const e = this.level.entrances?.[ei], slot = e?.model.slots[si];
+    if (!e?.boards[si] || slot?.state !== 'loose') return;
+    if (nail !== 0 && nail !== 1) nail = e.model.nailOut(si);
+    if (!(slot.home & (1 << nail))) this.level._nail(e, si, nail);
   }
 
   // ---------- sounds and messages ----------
@@ -756,6 +759,7 @@ export class GameSync {
       if (shared && this._muting() && !PREDICTED.has(name)) return;
       this._play(name, position, opts);
       if (shared) this._queueFx({ k: 's', n: name, p: position ? packV(position) : 0, v: opts?.volume, r: opts?.rate });
+      if (name === 'hammer_knock' && this.isClient) this.request({ kn: [...packV(position), Math.round((opts.volume ?? 1) * 100)] });
     };
     player.banner = (title, sub = '', color) => {
       if (this._muting()) return;

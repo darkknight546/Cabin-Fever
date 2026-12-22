@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { unpackPose } from './codec.js';
 import { ClockSync, SampleBuffer, lerpV, slerpQ, lerp } from './interp.js';
-import { PlaceholderAvatar } from './placeholder-avatar.js';
+import { PlayerAvatar } from '../avatar.js';
 import { wallBetween } from './occlusion.js';
 
 const DELAY_MS = 110;      // draw others this far in the past (two updates at 20 per second)
@@ -45,12 +45,12 @@ export class RemotePlayer {
 export class RemotePlayers {
   /**
    * @param {object} ctx  the game
-   * @param {object} opts {voice, AvatarClass, now}
+   * @param {object} opts {voice, now, Avatar: what to draw them with (the tests have nothing to draw)}
    */
-  constructor(ctx, { voice = null, AvatarClass = null, now = () => performance.now() } = {}) {
+  constructor(ctx, { voice = null, Avatar = PlayerAvatar, now = () => performance.now() } = {}) {
     this.ctx = ctx;
     this.voice = voice;
-    this.AvatarClass = AvatarClass || PlaceholderAvatar;
+    this.Avatar = Avatar;
     this.now = now;
     this.players = new Map();
     this.group = new THREE.Group();
@@ -59,28 +59,13 @@ export class RemotePlayers {
     this._occludeTimer = 0;
   }
 
-  /** Swap in the real avatar once src/avatar.js has loaded. */
-  setAvatarClass(Cls) {
-    if (!Cls || Cls === this.AvatarClass) return;
-    this.AvatarClass = Cls;
-    for (const p of this.players.values()) {
-      p.avatar.dispose();
-      p.avatar = this._makeAvatar();
-    }
-  }
-
-  _makeAvatar() {
-    try { return new this.AvatarClass(this.group, { local: false }); }
-    catch (err) { console.warn('[net] avatar failed, using the stand-in', err); return new PlaceholderAvatar(this.group, { local: false }); }
-  }
-
   get(id) { return this.players.get(id); }
   all() { return [...this.players.values()]; }
 
   ensure(id, name = '') {
     let p = this.players.get(id);
     if (!p) {
-      p = new RemotePlayer(id, name, this._makeAvatar());
+      p = new RemotePlayer(id, name, new this.Avatar(this.group));
       p.avatar.visible = false;
       this.players.set(id, p);
     }
