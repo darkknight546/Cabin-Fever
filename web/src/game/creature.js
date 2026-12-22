@@ -93,7 +93,7 @@ export class Walker {
     PS1.convert(m, { snapScale: kind.snapScale });
     m.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
     const bone = (n) => m.getObjectByName(n);
-    const legs = kind.legs.map(([hip, knee, foot, toe]) => ({ hip: bone(hip), knee: bone(knee), foot: bone(foot), toe: toe && bone(toe) }));
+    const legs = kind.legs.map(([hip, knee, foot, toe]) => ({ hip: bone(hip), knee: bone(knee), foot: bone(foot), toe: [toe ?? []].flat().map(bone).filter(Boolean) }));
     const neck = kind.neck.map(bone).filter(Boolean);
     const clip = (n) => gltf.animations.find((a) => a.name === n);
     if (legs.length && clip('Walk') && legs.every((l) => l.hip && l.knee && l.foot)) {
@@ -102,7 +102,7 @@ export class Walker {
     }
     if (neck.length) this.head = new HeadTurn(this.root, neck, kind.look);
     this.face = neck[neck.length - 1] || null;
-    this.pose = new BonePose([...(this.feet ? legs.flatMap((l) => [l.hip, l.knee, l.foot, l.toe]).filter(Boolean) : []), ...neck]);
+    this.pose = new BonePose([...(this.feet ? legs.flatMap((l) => [l.hip, l.knee, l.foot, ...l.toe]).filter(Boolean) : []), ...neck]);
     this.body.remove(this.placeholder);
     this.body.add(m);
     const mixer = new THREE.AnimationMixer(m);

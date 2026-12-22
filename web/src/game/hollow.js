@@ -34,10 +34,10 @@ function placeholder() {
 
 export const HOLLOW = {
   name: 'hollow', models: ['assets/models/hollow.json', 'assets/models/hollow.glb'], placeholder, snapScale: 0.15,
-  gaits: { Walk: 1.3 }, stride: (v) => 1.5 * (Math.max(v, 0.3) / 1.3) ** 0.35,
+  gaits: { Walk: 1.3, Run: 2.8 }, stride: (v) => 1.5 * (Math.max(v, 0.3) / 1.3) ** 0.35,
   steer: { turnTime: 0.3, maxTurn: 3.2, accelTime: 0.5, brakeTime: 0.3, decel: 2.5 },
   fades: { foot: 0.45, Peek: 0.6, Strike: 0.12, Flinch: 0.12, ClimbIn: 0.4 },
-  legs: [['ThighL', 'ShinL', 'FootL', 'ToesL'], ['ThighR', 'ShinR', 'FootR', 'ToesR']],
+  legs: [['ThighL', 'ShinL', 'FootL', ['Toe1aL', 'Toe0aL', 'Toe2aL']], ['ThighR', 'ShinR', 'FootR', ['Toe1aR', 'Toe0aR', 'Toe2aR']]],
   neck: ['neck2', 'neck4', 'head'], look: { side: 1.1, up: 0.5, time: 0.4 },
   feet: { lift: 0.13, speed: 1.3 },
   height: 1.73, hips: 0.89, girth: 0.24, room: 0.38, step: { volume: 0.6, rate: 1.1 },

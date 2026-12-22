@@ -21,12 +21,14 @@ const _u = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3
 const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _r = new THREE.Quaternion(), _t = new THREE.Quaternion(), _s = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 const EARLY = 0.04;   // of a walk: how soon after it's furthest forward a foot comes down
+/** A leg's toe bones: none, one, or a list for a foot with several toes (the first is the one it pushes off). */
+const toesOf = (leg) => [leg.toe ?? []].flat().filter(Boolean);
 const TOE_OFF = 0.75; // radians: how far the heel comes up before the toes leave the ground
 
 /**
  * What a walk does with each foot, measured from the model and its clips.
  * @param model   the loaded model, standing at the origin facing -Z
- * @param legs    [{hip, knee, foot, toe}] bones
+ * @param legs    [{hip, knee, foot, toe}] bones (toe: one bone, or a list of them)
  * @param tiptoe  it goes on the tips of its toes: they push off, instead of staying flat
  * @returns [{front: where in the walk (0..1) this foot is furthest forward, ankle: how high its bone
  *            is with the foot flat on the ground, x, z: where it stands, ahead, below: from the ankle
@@ -48,11 +50,12 @@ export function measureWalk(model, legs, walk, idle, tiptoe = false) {
   play(idle || walk);
   pose(idle || walk, 0);
   legs.forEach((leg, k) => {
-    const at = local(leg.foot), sole = soleOf(model, [leg.foot, leg.toe]) || { low: at.y - 0.08, tip: at.z - 0.15 };
-    const toe = leg.toe && !tiptoe ? local(leg.toe) : { y: sole.low, z: sole.tip };
+    const toes = toesOf(leg);
+    const at = local(leg.foot), sole = soleOf(model, [leg.foot, ...toes]) || { low: at.y - 0.08, tip: at.z - 0.15 };
+    const toe = toes.length && !tiptoe ? local(toes[0]) : { y: sole.low, z: sole.tip };
     Object.assign(out[k], {
       x: at.x, z: at.z, ankle: at.y - sole.low, ahead: at.z - toe.z, below: at.y - toe.y,
-      flat: facing(leg.foot), toeFlat: leg.toe && facing(leg.toe),
+      flat: facing(leg.foot), toeFlat: toes.map(facing),
     });
   });
   mixer.stopAllAction();
@@ -84,7 +87,7 @@ export class Feet {
   /**
    * @param root   the monster (it stands on the ground and faces -Z)
    * @param model  the body inside it: lowered by `drop` metres when the legs can't reach
-   * @param legs   [{hip, knee, foot, toe}] bones (the toes are optional)
+   * @param legs   [{hip, knee, foot, toe}] bones (the toes are optional: one bone, or a list)
    * @param walk   from measureWalk
    * @param opts   {lift: how high a foot swings (metres), slack: how far a standing foot may be from
    *               where it should be before it steps, speed: a comfortable walk (metres a second),
@@ -96,7 +99,7 @@ export class Feet {
     // pos: the spot on the ground a foot is on (or passing over); roll: how far its heel is up, in
     // radians (less than nothing: its toes are); toes: how much of that the toes do too.
     this.feet = legs.map((leg, i) => ({
-      ...leg, ...walk[i], pos: new THREE.Vector3(), from: new THREE.Vector3(), yaw: 0, fromYaw: 0,
+      ...leg, toe: toesOf(leg), ...walk[i], pos: new THREE.Vector3(), from: new THREE.Vector3(), yaw: 0, fromYaw: 0,
       air: false, u0: 0, step: -1, stepTime: 0.4, aim: new THREE.Vector3(), roll: 0, fromRoll: 0, toes: 0,
     }));
     // Where in the walk to set off from standing: one foot halfway through its step, the other just
@@ -258,9 +261,10 @@ export class Feet {
     turnBone(f.hip, swing);
     f.hip.updateWorldMatrix(false, true);
     this._point(f.foot, f.flat, f.yaw, f.roll);
-    if (f.toe) {
+    if (f.toe.length) {
       f.foot.updateWorldMatrix(false, true);
-      this._point(f.toe, f.toeFlat, f.yaw, f.roll < 0 || this.tiptoe ? f.roll : f.roll * f.toes);
+      const roll = f.roll < 0 || this.tiptoe ? f.roll : f.roll * f.toes;
+      f.toe.forEach((toe, i) => this._point(toe, f.toeFlat[i], f.yaw, roll));
     }
   }
 
