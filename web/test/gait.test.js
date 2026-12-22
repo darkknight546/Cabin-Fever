@@ -192,6 +192,28 @@ test('with a run, the walk hands over to it by speed, the two in step', () => {
   assert.ok(Math.abs(actions.Run.timeScale - 3.6 / 3.2) < 1e-9, `run played to the ground (${actions.Run.timeScale.toFixed(3)})`);
 });
 
+test('with a band, it changes gait at one speed and back at a lower one, each gait at its own pace', () => {
+  const { mixer, actions } = rig();
+  const blend = new ClipBlend(mixer, actions, { gaits: { Walk: 1.2, Run: 3.2 }, band: [2.2, 2.6] });
+  blend.play('Walk');
+  for (let t = 0; t < 1; t += DT) blend.update(DT, 2.4);
+  assert.equal(actions.Run.getEffectiveWeight(), 0, 'between the two, still walking: no half and half');
+  assert.ok(Math.abs(actions.Walk.timeScale - 2.4 / 1.2) < 1e-9, `the walk played to the ground (${actions.Walk.timeScale.toFixed(3)})`);
+  for (let t = 0; t < 0.5; t += DT) blend.update(DT, 2.8);
+  assert.ok(actions.Run.getEffectiveWeight() > 0.99, 'past the top of the band: all run');
+  for (let t = 0; t < 1; t += DT) blend.update(DT, 2.4);
+  assert.ok(actions.Run.getEffectiveWeight() > 0.99, 'back in between: still running, no flicker');
+  assert.ok(Math.abs(actions.Run.timeScale - 2.4 / 3.2) < 1e-9, `the run played to the ground (${actions.Run.timeScale.toFixed(3)})`);
+  let mixed = 0;
+  for (let t = 0; t < 1; t += DT) {
+    blend.update(DT, 2.0);
+    const r = actions.Run.getEffectiveWeight();
+    if (r > 0.01 && r < 0.99) mixed += DT;
+  }
+  assert.ok(actions.Run.getEffectiveWeight() < 0.01, 'below the band: back to walking');
+  assert.ok(mixed <= 0.35, `the change is a short crossfade (${mixed.toFixed(2)} s)`);
+});
+
 test('a missing clip falls back to its stand-in, or is ignored', () => {
   const { mixer, actions } = rig();
   delete actions.Strike;

@@ -7,27 +7,29 @@
 //
 // The director says when it comes out (hunt / raid); this file decides how it moves.
 // The model (assets/models/crawler.json, from the art thread) faces -Z with its origin on the
-// ground under its chest. Clips: Idle, Walk (the crawl, 1.2 m per cycle), Peek (at a window: hands
-// on the sill and face in the lower pane by 1.0 s), Stare (craning round a tree trunk, no travel:
-// in the woods and when it has just dropped in), Strike (claws, the hit lands at 0.45 s), ClimbIn
-// (3.2 s, root motion baked in: from entrance.outside to entrance.inside) and Flinch.
-// Strike and ClimbIn start from Peek's 1.0 s pose.
+// ground under its chest. Clips: Idle, Walk (the crawl, 1.2 m per cycle), Run (a gallop, 2.04 m),
+// Peek (at a window: hands on the sill and face in the lower pane by 1.0 s), Stare (craning round
+// a tree trunk, no travel: in the woods and when it has just dropped in), Strike (claws, the hit
+// lands at 0.45 s), ClimbIn (3.2 s, root motion baked in: from entrance.outside to entrance.inside)
+// and Flinch. Strike and ClimbIn start from Peek's 1.0 s pose.
 import * as THREE from 'three';
 import { segmentBlocked } from '../collision.js';
 import { Walker, flat, rand, pick, nearest } from './creature.js';
 
-// gaits: metres a second its crawl covers at normal speed (its planted hands and feet slide back
-// exactly that fast), so the game plays it to match the ground; a Run, when the model has one, is
-// blended in by speed. steer: quick to turn and get going (see gait.js Steer).
+// gaits: metres a second its crawl and its gallop cover at normal speed (planted hands and feet slide
+// back exactly that fast), so the game plays them to match the ground. band: it goes over to the
+// gallop faster than the second speed and back to the crawl slower than the first, because half of
+// each has neither's hands and feet on the ground. steer: quick to turn and get going (gait.js Steer).
 export const CRAWLER = {
   name: 'crawler', snapScale: 0.15,
-  gaits: { Walk: 1.2 }, steer: { turnTime: 0.2, maxTurn: 5.5, accelTime: 0.35, brakeTime: 0.22, decel: 6 },
+  gaits: { Walk: 1.2, Run: 3.4 }, band: [2.2, 2.6],
+  steer: { turnTime: 0.2, maxTurn: 5.5, accelTime: 0.35, brakeTime: 0.22, decel: 6 },
   // Seconds each clip takes to blend in ('foot': standing and crawling). The climb has its travel
   // baked in, so it cuts in and out (a blend would slide it back).
   fades: { foot: 0.35, Peek: 0.4, Stare: 0.45, Strike: 0.12, ClimbIn: 0, Flinch: 0.08 },
   once: ['Strike', 'ClimbIn', 'Flinch'], pingPong: ['Peek', 'Stare'], standIn: { Flinch: 'Idle', Stare: 'Peek' },
   legs: [], neck: ['neck1', 'head'], look: { side: 0.6, up: 0.4, time: 0.3 },
-  lean: 0.5, recoil: 0, lunge: 0,
+  lean: 0.15, recoil: 0, lunge: 0,
   height: 0.95, hips: 0.74, girth: 0.22, room: 0.42,
 };
 
@@ -40,7 +42,7 @@ const LANDED_PAUSE = 1.4;  // seconds it crouches, looking for you, after it dro
 const PEEK = 1.0;          // seconds it looks in over the sill (Strike and ClimbIn start from this pose)
 const FUSE_BLOWS = 3;      // this many and the fuse box is dead
 // Where its face is, in the model's head bone (the bone sits where the skull meets the neck).
-const FACE_IN_HEAD = new THREE.Vector3(0, 0.14, 0.13);
+const FACE_IN_HEAD = new THREE.Vector3(0, 0.165, 0.113);
 const AT_WINDOW = new Set(['toWindow', 'peek', 'claw', 'climbIn', 'toExit']);
 const LOOKS_AT_YOU = new Set(['emerge', 'chase', 'hunt']);
 

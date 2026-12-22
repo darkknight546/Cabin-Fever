@@ -156,6 +156,7 @@ test('when you get back to the clearing the Stilt lets you go', () => {
 test('a Hollow walks in from out of sight, breaks in, and its getting in is not the end', () => {
   const { level, sfx, ctx, me, e } = night(), hollow = new Hollow(level, sfx);
   me.pos.set(2, 0.7, 2);
+  me.dir.set(0, -1, 0); // looking at the floor: stared at for long enough, it goes away again
   hollow.visit(e, 'attack', { attackSeconds: 40, strikeEvery: 1.5, speed: 1.8 });
   run(hollow, ctx, 1, () => hollow.root.visible);
   assert.ok(apart(hollow, me) > 26, `out of sight, ${apart(hollow, me).toFixed(0)} m away`);

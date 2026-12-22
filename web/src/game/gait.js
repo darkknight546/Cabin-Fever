@@ -158,8 +158,14 @@ export class ClipBlend {
    * @param opts.stride    (speed) => metres a whole cycle covers, for a creature whose feet are put
    *                       down by Feet (feet.js): it takes longer strides to go faster, not just
    *                       quicker ones. Without it the clips are played to match the ground exactly.
+   * @param opts.band      [down, up] (metres a second): Walk and Run are two gaits that don't mix
+   *                       (a crawl and a gallop: half of each has neither's hands and feet on the
+   *                       ground). It changes to Run once faster than `up` and back to Walk once
+   *                       slower than `down`, crossfading over fades.gait seconds, and in between
+   *                       plays one gait at that gait's own pace. Without it, Walk turns into Run
+   *                       gradually between their two paces.
    */
-  constructor(mixer, actions, { gaits = {}, fades = {}, once = [], pingPong = [], standIn = {}, stride = null } = {}) {
+  constructor(mixer, actions, { gaits = {}, fades = {}, once = [], pingPong = [], standIn = {}, stride = null, band = null } = {}) {
     this.mixer = mixer;
     this.actions = actions;
     this.gaits = Object.entries(gaits).filter(([n, v]) => actions[n] && v > 0).sort((a, b) => a[1] - b[1]).slice(0, 2);
@@ -169,6 +175,9 @@ export class ClipBlend {
     this.active = null;
     this.fadeTime = 0;
     this.stride = stride;
+    this.band = band;
+    this.running = false;    // with a band: in the Run gait (or going over to it)
+    this.runShare = 0;       // with a band: how far over to Run, 0..1
     this.rate = 0;           // walk cycles a second, right now
     for (const [name, a] of Object.entries(actions)) {
       a.setLoop(once.includes(name) ? THREE.LoopOnce : pingPong.includes(name) ? THREE.LoopPingPong : THREE.LoopRepeat);
@@ -207,6 +216,12 @@ export class ClipBlend {
 
   /** Every frame: fade, set the on-foot blend for `speed` (metres a second over the ground), animate. */
   update(dt, speed = 0) {
+    if (this.band) {
+      const s = Math.abs(speed);
+      if (s > this.band[1]) this.running = true;
+      else if (s < this.band[0]) this.running = false;
+      this.runShare = clamp(this.runShare + (this.running ? dt : -dt) / (this.fades.gait ?? 0.3), 0, 1);
+    }
     const step = this.fadeTime > 0 ? dt / this.fadeTime : 1;
     let total = 0;
     for (const [k, w] of this.layers) {
@@ -257,7 +272,7 @@ export class ClipBlend {
     const walk = this.actions[walkG[0]], run = runG && this.actions[runG[0]];
     const wd = walk.getClip().duration, rd = run ? run.getClip().duration : 1;
     // Into the run between the two natural paces; one cycle rate for both so they stay in step.
-    const r = run ? smoothstep(clamp((speed - walkG[1]) / (runG[1] - walkG[1]), 0, 1)) : 0;
+    const r = !run ? 0 : this.band ? smoothstep(this.runShare) : smoothstep(clamp((speed - walkG[1]) / (runG[1] - walkG[1]), 0, 1));
     const perCycle = this.stride ? this.stride(Math.abs(speed)) : (1 - r) * walkG[1] * wd + (run ? r * runG[1] * rd : 0);
     const cycles = this.rate = speed / Math.max(perCycle, 1e-3); // (going backwards, it walks backwards)
     walk.timeScale = cycles * wd;

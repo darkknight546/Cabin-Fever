@@ -32,21 +32,48 @@ export function nearest(heads, p) {
   return best;
 }
 
-/** What there is of a model to hit: a box round the skin each bone carries, [{bone, box}, ...]. */
+/** Boxes round some triangles (their corners in a row), halved along the longest side until each is small. */
+function boxesRound(corners, out = []) {
+  const box = new THREE.Box3().setFromPoints(corners), size = box.getSize(_v);
+  const along = size.x > size.y && size.x > size.z ? 'x' : size.y > size.z ? 'y' : 'z';
+  if (size[along] > 0.18) {
+    const middle = (box.min[along] + box.max[along]) / 2, halves = [[], []];
+    for (let i = 0; i < corners.length; i += 3) {
+      const three = corners.slice(i, i + 3);
+      halves[three[0][along] + three[1][along] + three[2][along] < middle * 3 ? 0 : 1].push(...three);
+    }
+    if (halves[0].length && halves[1].length) { for (const h of halves) boxesRound(h, out); return out; }
+  }
+  out.push(box);
+  return out;
+}
+
+const skins = new WeakMap(); // geometry -> what fleshOf made of it, for everyone who wears it
+
+/**
+ * What there is of a model to hit: small boxes all over its skin, in the space of the bone that
+ * carries each bit, so they go where it goes. [{bone, boxes}, ...]
+ */
 function fleshOf(model) {
-  const boxes = new Map(), v = new THREE.Vector3();
+  const flesh = [];
   model.traverse((m) => {
     if (!m.isSkinnedMesh) return;
-    const { position, skinIndex, skinWeight } = m.geometry.attributes, { bones, boneInverses } = m.skeleton;
-    for (let i = 0; i < position.count; i++) {
-      let k = 0;
-      for (let j = 1; j < 4; j++) if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, k)) k = j;
-      const b = skinIndex.getComponent(i, k);
-      if (!boxes.has(bones[b])) boxes.set(bones[b], new THREE.Box3());
-      boxes.get(bones[b]).expandByPoint(v.fromBufferAttribute(position, i).applyMatrix4(m.bindMatrix).applyMatrix4(boneInverses[b]));
+    const { bones, boneInverses } = m.skeleton;
+    if (!skins.has(m.geometry)) {
+      const { index, attributes: { position, skinIndex, skinWeight } } = m.geometry, held = new Map();
+      for (let t = 0; t < index.count; t += 3) {
+        const first = index.getX(t); // the triangle goes with the bone that has the most hold on its first corner
+        let k = 0;
+        for (let j = 1; j < 4; j++) if (skinWeight.getComponent(first, j) > skinWeight.getComponent(first, k)) k = j;
+        const b = skinIndex.getComponent(first, k);
+        if (!held.has(b)) held.set(b, []);
+        for (let j = 0; j < 3; j++) held.get(b).push(new THREE.Vector3().fromBufferAttribute(position, index.getX(t + j)).applyMatrix4(m.bindMatrix).applyMatrix4(boneInverses[b]));
+      }
+      skins.set(m.geometry, [...held].map(([b, corners]) => [b, boxesRound(corners)]));
     }
+    for (const [b, boxes] of skins.get(m.geometry)) flesh.push({ bone: bones[b], boxes });
   });
-  return [...boxes].map(([bone, box]) => ({ bone, box }));
+  return flesh;
 }
 
 export class Walker {
@@ -55,6 +82,7 @@ export class Walker {
    * @param {object} kind   what sort of monster (HOLLOW, STILT):
    *   name: which model it is (models.js), and which sounds it makes
    *   gaits: {Walk: metres a second its walk clip was made for, Run: ...}
+   *   band: the speeds it changes from one to the other at, if they don't mix (gait.js)
    *   stride: (speed) => metres its two steps cover at that speed
    *   steer: how it turns and gets going (gait.js)      legs, neck: bone names (feet.js)
    *   feet: how it lifts its feet (feet.js)
@@ -118,7 +146,7 @@ export class Walker {
     const mixer = new THREE.AnimationMixer(m);
     for (const a of animations) this.actions[a.name] = mixer.clipAction(a);
     this.blend = new ClipBlend(mixer, this.actions, {
-      gaits: kind.gaits, stride: this.feet ? kind.stride : null, fades: kind.fades,
+      gaits: kind.gaits, stride: this.feet ? kind.stride : null, band: kind.band, fades: kind.fades,
       once: kind.once || ['Scream', 'Strike', 'Flinch', 'ClimbIn'], pingPong: kind.pingPong || ['Peek'],
       standIn: { Flinch: 'Idle', ClimbIn: 'Idle', Strike: 'Idle', ...kind.standIn },
     });
@@ -209,13 +237,17 @@ export class Walker {
   hitTest(from, to, size = 0.08) {
     if (!this.root.visible) return false;
     if (!this.flesh) return this.hitbox.some((c) => c.penetration(to, size, _v) > 0); // its body hasn't loaded yet
+    if (flat(to, this.root.position) > 4) return false;
     const steps = Math.max(1, Math.ceil(from.distanceTo(to) / 0.04));
-    return this.flesh.some(({ bone, box }) => {
+    return this.flesh.some(({ bone, boxes }) => {
       const s = _u.setFromMatrixColumn(bone.matrixWorld, 0).length();
       _m.copy(bone.matrixWorld).invert();
       _v.copy(from).applyMatrix4(_m);
       _w.copy(to).applyMatrix4(_m);
-      for (let i = 0; i <= steps; i++) if (box.distanceToPoint(_u.lerpVectors(_v, _w, i / steps)) * s < size) return true;
+      for (let i = 0; i <= steps; i++) {
+        _u.lerpVectors(_v, _w, i / steps);
+        if (boxes.some((box) => box.distanceToPoint(_u) * s < size)) return true;
+      }
       return false;
     });
   }
