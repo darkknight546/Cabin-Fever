@@ -1,6 +1,6 @@
-// A small collision world: boxes, round posts and convex lumps (all optionally rotated), plus a
-// sphere sweep. It answers the one question the arm locomotion asks: "if I sweep a sphere from
-// here, what do I hit first?"
+// A small collision world: boxes, round posts, convex lumps and the exact skins of props (all
+// optionally rotated), plus a sphere sweep. It answers the one question the arm locomotion asks:
+// "if I sweep a sphere from here, what do I hit first?"
 //
 // Everything solid in the game has one of these shapes, and a whole forest of them is loaded at
 // once, so the world is cut into squares on the ground and a sweep only looks at the squares it
@@ -18,7 +18,7 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _tri = new THREE.Triangle();
 const _low = new THREE.Vector3();
-const ONE_SPHERE = [0];
+const ONE_SPHERE = [new THREE.Vector3()];
 
 /** What every shape has in common. */
 class Collider {
@@ -26,6 +26,7 @@ class Collider {
     this.owner = owner;       // game object this belongs to (a door, a board...)
     this.enabled = true;
     this.blocksHands = true;  // false: only heads bump into it, hands pass through
+    this.blocksBody = true;   // false: only hands feel it (a plank lying on the floor)
     this.blocksSight = true;  // false: too thin to hide behind (a railing, a window bar)
     this.center = new THREE.Vector3();
     this.world = null;        // the CollisionWorld it's in
@@ -357,6 +358,184 @@ export class FacetCollider extends Collider {
   }
 }
 
+// ---------- the exact skin of a prop ----------
+
+const TRI = 16; // numbers a triangle: middle (3), reach from it, corner a (3), to b (3), to c (3), outward (3)
+const _at = { x: 0, y: 0, z: 0 };
+const _in = new THREE.Vector3();
+const _end = new THREE.Vector3();
+const _out = new THREE.Vector3();
+const _box = new THREE.Box3();
+
+/** The nearest point to (x, y, z) of the triangle at t[i], into _at. Returns how far, squared. */
+function nearestOnTriangle(t, i, x, y, z) {
+  const ax = x - t[i + 4], ay = y - t[i + 5], az = z - t[i + 6];
+  const bx = t[i + 7], by = t[i + 8], bz = t[i + 9], cx = t[i + 10], cy = t[i + 11], cz = t[i + 12];
+  const d1 = bx * ax + by * ay + bz * az, d2 = cx * ax + cy * ay + cz * az;
+  let u, v; // along to b, and to c
+  if (d1 <= 0 && d2 <= 0) u = v = 0;
+  else {
+    const bb = bx * bx + by * by + bz * bz, bc = bx * cx + by * cy + bz * cz, cc = cx * cx + cy * cy + cz * cz;
+    const d3 = d1 - bb, d4 = d2 - bc, d5 = d1 - bc, d6 = d2 - cc;
+    const vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+    if (d3 >= 0 && d4 <= d3) { u = 1; v = 0; }
+    else if (vc <= 0 && d1 >= 0 && d3 <= 0) { u = d1 / (d1 - d3); v = 0; }
+    else if (d6 >= 0 && d5 <= d6) { u = 0; v = 1; }
+    else if (vb <= 0 && d2 >= 0 && d6 <= 0) { u = 0; v = d2 / (d2 - d6); }
+    else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { v = (d4 - d3) / (d4 - d3 + d5 - d6); u = 1 - v; }
+    else { const k = 1 / (va + vb + vc); u = vb * k; v = vc * k; }
+  }
+  _at.x = t[i + 4] + bx * u + cx * v; _at.y = t[i + 5] + by * u + cy * v; _at.z = t[i + 6] + bz * u + cz * v;
+  return (x - _at.x) ** 2 + (y - _at.y) ** 2 + (z - _at.z) ** 2;
+}
+
+/**
+ * The shape of a prop, exactly as it's drawn, shared by every copy of it (SkinCollider places
+ * them). It's kept as the prop's separate pieces (a trunk, each root, each limb), each a closed skin
+ * of triangles.
+ */
+export class Skin {
+  /** posts: rough round posts through the middle of it, [[x, y, z, radius], ...] from one end to the
+   * other. They stand in until there's a geometry, and tell whether you can be seen behind it. */
+  constructor(posts = null) {
+    this.pieces = [];
+    this.posts = [];
+    this.box = new THREE.Box3();
+    const v = ([x, y, z]) => new THREE.Vector3(x, y, z);
+    for (let i = 0; posts && i < posts.length - 1; i++) this.posts.push(new PostCollider(v(posts[i]), v(posts[i + 1]), posts[i][3], posts[i + 1][3]));
+    for (const p of posts || []) this.box.expandByPoint(v(p).addScalar(p[3])).expandByPoint(v(p).addScalar(-p[3]));
+  }
+
+  /** Take the shape of a geometry. solid(piece): is this piece of it hard? {triangles, box}. */
+  setGeometry(geo, solid = () => true) {
+    const pos = geo.attributes.position, index = geo.index, n = index ? index.count : pos.count;
+    // Corners in the same place are one corner, and triangles that share one belong together.
+    const ids = new Map(), corner = new Int32Array(pos.count), group = [];
+    const top = (i) => { while (group[i] !== i) i = group[i] = group[group[i]]; return i; };
+    for (let i = 0; i < pos.count; i++) {
+      const key = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+      if (!ids.has(key)) { ids.set(key, group.length); group.push(group.length); }
+      corner[i] = ids.get(key);
+    }
+    const at = (k) => (index ? index.getX(k) : k), sorted = new Map();
+    for (let k = 0; k < n; k += 3) { const g = top(corner[at(k)]); group[top(corner[at(k + 1)])] = g; group[top(corner[at(k + 2)])] = g; }
+    for (let k = 0; k < n; k += 3) { const g = top(corner[at(k)]); if (!sorted.has(g)) sorted.set(g, []); sorted.get(g).push(k); }
+
+    this.pieces.length = 0;
+    this.box.makeEmpty();
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), m = new THREE.Vector3(), nrm = new THREE.Vector3(), mid = new THREE.Vector3();
+    for (const list of sorted.values()) {
+      const box = new THREE.Box3();
+      for (const k of list) for (let j = 0; j < 3; j++) box.expandByPoint(a.fromBufferAttribute(pos, at(k + j)));
+      if (!solid({ triangles: list.length, box })) continue;
+      box.getCenter(mid);
+      const t = new Float32Array(list.length * TRI);
+      let used = 0, facing = 0;
+      for (const k of list) {
+        a.fromBufferAttribute(pos, at(k)); b.fromBufferAttribute(pos, at(k + 1)); c.fromBufferAttribute(pos, at(k + 2));
+        nrm.subVectors(c, b).cross(m.subVectors(a, b));
+        if (nrm.lengthSq() < 1e-14) continue; // a sliver
+        m.copy(a).add(b).add(c).divideScalar(3);
+        facing += nrm.dot(_p.subVectors(m, mid)); // bigger triangles count for more
+        nrm.normalize();
+        const r = Math.sqrt(Math.max(m.distanceToSquared(a), m.distanceToSquared(b), m.distanceToSquared(c)));
+        t.set([m.x, m.y, m.z, r, a.x, a.y, a.z, b.x - a.x, b.y - a.y, b.z - a.z, c.x - a.x, c.y - a.y, c.z - a.z, nrm.x, nrm.y, nrm.z], TRI * used++);
+      }
+      if (!used) continue;
+      if (facing < 0) for (let i = 0; i < used; i++) for (let j = 13; j < 16; j++) t[i * TRI + j] *= -1; // it was inside out
+      this.pieces.push({ t: t.slice(0, used * TRI), n: used * TRI, x: mid.x, y: mid.y, z: mid.z, r: box.getSize(m).length() / 2 });
+      this.box.union(box);
+    }
+    return this;
+  }
+}
+
+/** One copy of a prop, solid in the exact shape of its Skin. */
+export class SkinCollider extends Collider {
+  /** matrix: where it stands (it may be stretched a little). */
+  constructor(skin, matrix, owner = null) {
+    super(owner);
+    this.skin = skin;
+    this.matrix = matrix.clone();
+    this.inverse = matrix.clone().invert();
+    const e = matrix.elements;
+    this.least = Math.min(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10])); // how much its smallest side is scaled
+    this._size = new THREE.Vector3();
+    this.refit();
+  }
+
+  /** The skin has changed (the real prop has loaded): work out how far it reaches again. */
+  refit() {
+    _box.copy(this.skin.box).applyMatrix4(this.matrix);
+    _box.getCenter(this.center);
+    _box.getSize(this._size);
+    this.boundRadius = this._size.length() / 2;
+    this.world?.moved(this);
+  }
+
+  _reach(out) { out.x = this._size.x / 2; out.z = this._size.z / 2; }
+
+  penetration(point, radius, outNormal) {
+    if (this._far(point, radius)) return -1;
+    const { pieces, posts } = this.skin, p = _in.copy(point).applyMatrix4(this.inverse), reach = radius / this.least;
+    let depth = -1;
+    if (!pieces.length) { // not loaded yet
+      for (const post of posts) {
+        const d = post.penetration(p, reach, _out) * this.least;
+        if (d > depth) { depth = d; outNormal.copy(_out).transformDirection(this.matrix); }
+      }
+      return depth > 0 ? depth : -1;
+    }
+    for (const piece of pieces) {
+      if ((p.x - piece.x) ** 2 + (p.y - piece.y) ** 2 + (p.z - piece.z) ** 2 > (piece.r + reach) ** 2) continue;
+      // The nearest spot on this piece. On an edge two triangles are equally near: the one you're
+      // more squarely in front of (or behind) tells which side of the skin you're on.
+      const t = piece.t;
+      let best = reach * reach, square = 0, tri = -1, bx = 0, by = 0, bz = 0;
+      for (let i = 0; i < piece.n; i += TRI) {
+        const far = t[i + 3] + reach;
+        if ((p.x - t[i]) ** 2 + (p.y - t[i + 1]) ** 2 + (p.z - t[i + 2]) ** 2 > far * far) continue;
+        const d2 = nearestOnTriangle(t, i, p.x, p.y, p.z);
+        if (d2 > best + 1e-10) continue;
+        const sq = Math.abs((p.x - _at.x) * t[i + 13] + (p.y - _at.y) * t[i + 14] + (p.z - _at.z) * t[i + 15]);
+        if (tri >= 0 && d2 > best - 1e-10 && sq <= square) continue;
+        best = Math.min(best, d2); square = sq; tri = i;
+        bx = _at.x; by = _at.y; bz = _at.z;
+      }
+      if (tri < 0) continue;
+      const inside = (p.x - bx) * t[tri + 13] + (p.y - by) * t[tri + 14] + (p.z - bz) * t[tri + 15] < 0;
+      _out.subVectors(point, _end.set(bx, by, bz).applyMatrix4(this.matrix));
+      const d = _out.length(), sunk = inside ? radius + d : radius - d;
+      if (sunk <= depth || sunk <= 0) continue;
+      depth = sunk;
+      if (d > 1e-6) outNormal.copy(_out).multiplyScalar((inside ? -1 : 1) / d);
+      else { // right on the skin: straight out of the triangle, however the prop is stretched
+        const e = this.inverse.elements, nx = t[tri + 13], ny = t[tri + 14], nz = t[tri + 15];
+        outNormal.set(e[0] * nx + e[1] * ny + e[2] * nz, e[4] * nx + e[5] * ny + e[6] * nz, e[8] * nx + e[9] * ny + e[10] * nz).normalize();
+      }
+    }
+    return depth > 0 ? depth : -1;
+  }
+
+  blocksLine(from, dir, len) {
+    const { pieces, posts } = this.skin, a = _in.copy(from).applyMatrix4(this.inverse);
+    const d = _end.copy(dir).multiplyScalar(len).add(from).applyMatrix4(this.inverse).sub(a), l = d.length();
+    d.divideScalar(l);
+    if (posts.length) return posts.some((post) => post.blocksLine(a, d, l));
+    for (const { t, n } of pieces) for (let i = 0; i < n; i += TRI) {
+      // Going in through a triangle's outside. (Coming out, the line started inside: not blocked.)
+      const facing = d.x * t[i + 13] + d.y * t[i + 14] + d.z * t[i + 15];
+      if (facing > -1e-9) continue;
+      const u = ((t[i + 4] - a.x) * t[i + 13] + (t[i + 5] - a.y) * t[i + 14] + (t[i + 6] - a.z) * t[i + 15]) / facing;
+      if (u < 0 || u > l) continue;
+      const x = a.x + d.x * u, y = a.y + d.y * u, z = a.z + d.z * u;
+      if ((x - t[i]) ** 2 + (y - t[i + 1]) ** 2 + (z - t[i + 2]) ** 2 > t[i + 3] ** 2) continue;
+      if (nearestOnTriangle(t, i, x, y, z) < 1e-8) return true;
+    }
+    return false;
+  }
+}
+
 /**
  * The skin round a cloud of points (a geometry's corners, say): {points, faces: [[i, j, k], ...]}.
  * Work it out once per prop, then place it with HullCollider.placed.
@@ -402,6 +581,7 @@ export class CollisionWorld {
     this._big = new Set();
     this._tick = 0;
     this._near = [];
+    this.hitOffset = null; // which of a sweep's spheres touched something last
   }
 
   add(collider) {
@@ -498,15 +678,15 @@ export class CollisionWorld {
     return out;
   }
 
-  /** First of `list` (moving into it) overlapped by a sphere at point (or one hung below it), or null. */
-  _overlap(list, point, radius, dir, outNormal, drops) {
+  /** First of `list` (moving into it) overlapped by a sphere at point (or one of its offsets), or null. */
+  _overlap(list, point, radius, dir, outNormal, offsets) {
     let best = null, bestDepth = 0;
-    for (const drop of drops) {
-      _low.set(point.x, point.y - drop, point.z);
+    for (const offset of offsets) {
+      _low.copy(point).add(offset);
       for (const c of list) {
         const depth = c.penetration(_low, radius, _n);
         if (depth > bestDepth && _n.dot(dir) < 0) {
-          best = c; bestDepth = depth; outNormal.copy(_n);
+          best = c; bestDepth = depth; outNormal.copy(_n); this.hitOffset = offset;
         }
       }
     }
@@ -514,40 +694,43 @@ export class CollisionWorld {
   }
 
   /**
-   * Sweep a sphere. Returns {distance, normal, collider} for the first thing it runs into
+   * Sweep a sphere. Returns {distance, normal, collider, offset} for the first thing it runs into
    * within maxDistance, or null. Surfaces the sphere is moving away from are ignored, so a
    * hand resting on the floor can always be lifted off it.
-   * `drops` sweeps a whole upright body: spheres these many metres below the origin, together.
+   * `offsets` sweeps several together, that far from the origin: a whole body, the head of a hammer.
    */
-  sphereCast(origin, radius, dir, maxDistance, forHands = false, drops = ONE_SPHERE) {
-    const tall = drops[drops.length - 1] / 2;
-    _low.set(origin.x, origin.y - tall, origin.z);
-    const list = this.gather(_low, _p.copy(dir).multiplyScalar(maxDistance).add(_low), radius + tall, this._near);
+  sphereCast(origin, radius, dir, maxDistance, forHands = false, offsets = ONE_SPHERE) {
+    // One ball round all of them, to see what's near.
+    _low.copy(offsets[0]).add(offsets[offsets.length - 1]).multiplyScalar(0.5);
+    let wide = 0;
+    for (const o of offsets) wide = Math.max(wide, o.distanceTo(_low));
+    _low.add(origin);
+    const list = this.gather(_low, _p.copy(dir).multiplyScalar(maxDistance).add(_low), radius + wide, this._near);
     let n = 0;
-    for (const c of list) if (c.enabled && (!forHands || c.blocksHands)) list[n++] = c;
+    for (const c of list) if (c.enabled && (forHands ? c.blocksHands : c.blocksBody)) list[n++] = c;
     list.length = n;
     if (!n) return null;
 
     const normal = new THREE.Vector3();
-    const start = this._overlap(list, origin, radius, dir, normal, drops);
-    if (start) return { distance: 0, normal, collider: start };
+    const start = this._overlap(list, origin, radius, dir, normal, offsets);
+    if (start) return { distance: 0, normal, collider: start, offset: this.hitOffset };
 
     const step = Math.max(0.005, Math.min(radius * 0.5, 0.03));
     let prev = 0;
     for (let t = Math.min(step, maxDistance); ; t = Math.min(t + step, maxDistance)) {
       _p.copy(dir).multiplyScalar(t).add(origin);
-      const hit = this._overlap(list, _p, radius, dir, normal, drops);
+      const hit = this._overlap(list, _p, radius, dir, normal, offsets);
       if (hit) {
         // Narrow down the moment of contact.
         let lo = prev, hi = t;
         for (let i = 0; i < 8; i++) {
           const mid = (lo + hi) / 2;
           _p.copy(dir).multiplyScalar(mid).add(origin);
-          if (this._overlap(list, _p, radius, dir, normal, drops)) hi = mid; else lo = mid;
+          if (this._overlap(list, _p, radius, dir, normal, offsets)) hi = mid; else lo = mid;
         }
         _p.copy(dir).multiplyScalar(hi).add(origin);
-        const c = this._overlap(list, _p, radius, dir, normal, drops) || hit;
-        return { distance: lo, normal: normal.clone(), collider: c };
+        const c = this._overlap(list, _p, radius, dir, normal, offsets) || hit;
+        return { distance: lo, normal: normal.clone(), collider: c, offset: this.hitOffset };
       }
       if (t >= maxDistance) return null;
       prev = t;

@@ -6,21 +6,22 @@
 // roughly in front of you. Until a prop has loaded (or if it can't), a simple stand-in of about the
 // same size is drawn in its place.
 //
-// Everything hard has a hitbox of its own shape: trunks and logs are tapering posts measured from
-// the props, rocks use the skin of the rock itself, and the cliffs are solid facet by facet.
-// Bushes, ferns and grass are soft: you brush through them.
+// Everything hard is solid in exactly the shape you see: trunks with their roots and bare limbs,
+// stumps, logs and rocks use the props' own triangles, and the cliffs are solid facet by facet.
+// Needles, bushes, ferns and grass are soft: you brush through them.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as PS1 from '../ps1.js';
 import { tex } from './common.js';
 import { projectUV, noiseColors } from './build.js';
-import { BoxCollider, PostCollider, HullCollider, FacetCollider, hullOfGeometry } from '../collision.js';
+import { BoxCollider, FacetCollider, Skin, SkinCollider } from '../collision.js';
 import { layoutForest } from './forest-layout.js';
 
 // ---------- the shape of each prop ----------
 
-// Up the middle of each trunk, measured from the props: [x, height, z, radius].
+// Up the middle of each trunk, measured from the props: [x, height, z, radius]. It's what you can
+// hide behind, and what you bump into until the prop itself has loaded.
 export const TRUNKS = {
   pine_tall: [[0, -0.2, 0, 0.33], [-0.08, 3, -0.07, 0.29], [-0.29, 10, -0.21, 0.17]],
   pine_medium: [[0, -0.2, 0, 0.32], [0.09, 2.3, -0.09, 0.27], [0.08, 6.5, -0.1, 0.17]],
@@ -32,6 +33,8 @@ export const TRUNKS = {
   log_fallen: [[-2.45, 0.3, 0.02, 0.29], [0.4, 0.33, 0, 0.315], [2.48, 0.37, 0.05, 0.3]],
 };
 const ROCKS = ['rock_small', 'rock_medium', 'boulder'];
+/** Which pieces of a prop are hard. The boughs, and the moss on the logs, are little loose sheets. */
+export const isHard = (name) => (piece) => ROCKS.includes(name) || (name in TRUNKS && piece.triangles >= 6);
 const ROCK_ROOM = { rock_small: 0.4, rock_medium: 1, boulder: 1.7 }; // how wide a berth to give one, walking
 
 // How far away each kind is still drawn, in metres (trees and big things: as far as the fog lets you
@@ -196,8 +199,8 @@ export class Forest {
 
     this._ground();
     this._cliffs();
-    this._props();
     this._hitboxes();
+    this._props();
   }
 
   // ---------- what you see ----------
@@ -280,13 +283,14 @@ export class Forest {
       const standin = STANDINS[name]();
       if (name === 'litter') { crop.setShape(standin, litterMaterial()); continue; }
       crop.setShape(standin, PS1.material({ color: STANDIN_COLOR[name], vertexColors: !!standin.attributes.color }));
-      if (ROCKS.includes(name)) this._rocks(name, list, standin);
+      const hard = this._hard[name];
+      if (hard && ROCKS.includes(name)) this._reskin(name, standin);
       loadProp(loader, name, (geo) => {
         if (this.gone) return; // the level has already closed
         standin.dispose();
         crop.setShape(geo.clone(), propMaterial());
         this._eye.x = Infinity; // draw it now
-        if (ROCKS.includes(name)) this._rocks(name, list, geo);
+        if (hard) this._reskin(name, geo);
       });
     }
   }
@@ -294,19 +298,16 @@ export class Forest {
   // ---------- what you bump into ----------
 
   _hitboxes() {
-    const v = (p) => new THREE.Vector3(p[0], p[1], p[2]);
+    this._hard = {}; // each kind of hard prop: its skin, and every copy of it you could reach
     for (const [name, list] of Object.entries(this.layout.kinds)) {
-      const trunk = TRUNKS[name];
+      const rock = ROCKS.includes(name);
+      if (!rock && !TRUNKS[name]) continue;
+      const hard = this._hard[name] = { skin: new Skin(TRUNKS[name]), copies: [] };
       for (const it of list) {
         if (it.y > 0.5) continue; // up on the cliffs, out of reach
-        if (ROCKS.includes(name)) { this.block(it.x, it.z, ROCK_ROOM[name] * it.sx); continue; }
-        if (!trunk) continue;
-        placeMatrix(it, _m);
-        for (let i = 0; i < trunk.length - 1; i++) {
-          const a = trunk[i], b = trunk[i + 1];
-          this.level.addCollider(new PostCollider(v(a).applyMatrix4(_m), v(b).applyMatrix4(_m), a[3] * it.sx, b[3] * it.sx, 'tree'));
-        }
-        if (name === 'log_fallen') {
+        hard.copies.push(this.level.addCollider(new SkinCollider(hard.skin, placeMatrix(it, _m), rock ? 'rock' : 'tree')));
+        if (rock) this.block(it.x, it.z, ROCK_ROOM[name] * it.sx);
+        else if (name === 'log_fallen') {
           for (let u = -2.2; u <= 2.21; u += 0.55) this.block(it.x + Math.cos(it.yaw) * u * it.sx, it.z - Math.sin(it.yaw) * u * it.sx, 0.33 * it.sx);
         } else {
           this.block(it.x, it.z, (name === 'stump' ? 0.5 : 0.33) * it.sx);
@@ -316,12 +317,11 @@ export class Forest {
     }
   }
 
-  /** Rocks: solid in the exact shape of the rock (redone when the real one has loaded). */
-  _rocks(name, list, geo) {
-    const old = this._rockHitboxes ||= {};
-    for (const c of old[name] || []) this.level.removeCollider(c);
-    const shape = hullOfGeometry(geo);
-    old[name] = list.map((it) => this.level.addCollider(HullCollider.placed(shape, placeMatrix(it, _m), 'rock')));
+  /** A prop's real shape: solid exactly as it's drawn. */
+  _reskin(name, geo) {
+    const { skin, copies } = this._hard[name];
+    skin.setGeometry(geo, isHard(name));
+    for (const c of copies) c.refit();
   }
 
   /** Something a creature has to walk round, r metres across its middle. */

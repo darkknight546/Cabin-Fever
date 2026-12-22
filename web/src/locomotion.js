@@ -77,7 +77,7 @@ export class ArmLocomotion {
     this.right = new Hand();
     this.head = new THREE.Vector3();
     this._headInit = false;
-    this._drops = [];     // how far below your eyes each of the spheres that make up your body is
+    this._spheres = [];   // where each of the spheres that make up your body is, from your eyes
     this._history = []; // [{v, dt}] how fast the body moved each recent frame, newest last
     this._gravityBias = 0;
     this.grounded = false; // your body is lying on something, with no hand holding you up
@@ -284,10 +284,10 @@ export class ArmLocomotion {
 
   /** Your body, as spheres below your eyes: head, chest and hips, with no gap anything fits through. */
   _body(radius) {
-    const low = Math.max(0, this.settings.bodyLength - radius), n = Math.ceil(low / (radius * 1.6)), d = this._drops;
-    d.length = n + 1;
-    for (let i = 0; i <= n; i++) d[i] = n ? low * i / n : 0;
-    return d;
+    const low = Math.max(0, this.settings.bodyLength - radius), n = Math.ceil(low / (radius * 1.6)), list = this._spheres;
+    list.length = n + 1;
+    for (let i = 0; i <= n; i++) (list[i] ||= new THREE.Vector3()).y = n ? -low * i / n : 0;
+    return list;
   }
 
   // Collide-and-slide for your body (origin: your eyes): how far it got, and the way every surface
