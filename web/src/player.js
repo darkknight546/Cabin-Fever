@@ -55,7 +55,7 @@ export class Player {
   constructor(ctx) {
     this.ctx = ctx;
     this.rig = new THREE.Group();
-    this.camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.03, 120);
+    this.camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.03, 160);
     this.rig.add(this.camera);
     ctx.scene.add(this.rig);
 
@@ -460,7 +460,7 @@ export class Player {
 
     // Never stuck: fell off the world, or somehow out past the edge of it.
     const r = this.rig.position;
-    if (r.y < -25 || Math.abs(r.x) > 70 || Math.abs(r.z) > 70 || !Number.isFinite(r.x + r.y + r.z)) this.teleport(this.ctx.level.spawn);
+    if (r.y < -25 || Math.hypot(r.x, r.z) > (this.ctx.level?.bounds ?? 70) || !Number.isFinite(r.x + r.y + r.z)) this.teleport(this.ctx.level.spawn);
 
     // UI.
     const lines = this.ctx.level?.statusLines() || [];

@@ -65,8 +65,8 @@ export class LobbyLevel extends Level {
     this._mirror();
     this.batch.build(this.group, mats);
 
-    buildForest(this, {
-      clearing: 8.5, seed: 21,
+    this.forest = buildForest(this, {
+      radius: 72, clearing: 8.5, seed: 21, allRound: true, drawTo: 44,
       exclude: (x, z, pad = 0) => Math.hypot(x, z) < 4.6 + pad,
       reserve: [[-5.2, -3.4, 1.8], [4.9, 3.1, 2.6], [2.8, 2.3, 1.0]],
     });
@@ -118,8 +118,6 @@ export class LobbyLevel extends Level {
 
   _ground() {
     const b = this.batch, rnd = this.rnd;
-    b.add('ground', noiseColors(slab(120, 120, 1.5, 2), { scale: 0.18, amount: 0.35, base: [0.95, 0.95, 0.95] }), null, null);
-    this.addCollider(new BoxCollider(new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(60, 0.5, 60)));
     // Trampled dirt around the fire, with a ragged edge.
     const dirt = new THREE.CircleGeometry(3.6, 28).rotateX(-Math.PI / 2);
     const p = dirt.attributes.position;

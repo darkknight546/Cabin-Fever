@@ -2,7 +2,11 @@
 // canvas textures (grid, text).
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
-import { BoxCollider } from '../collision.js';
+import { BoxCollider, PostCollider, HullCollider } from '../collision.js';
+
+const _pos = new THREE.Vector3();
+const _rot = new THREE.Quaternion();
+const _size = new THREE.Vector3();
 
 const loader = new THREE.TextureLoader();
 const texCache = new Map();
@@ -77,15 +81,43 @@ export class Level {
   constructor(world, scene) {
     this.world = world;
     this.group = new THREE.Group();
-    this.colliders = [];
+    this.colliders = new Set();
+    this.bounds = 70; // metres from the middle you could ever get to; further out you've fallen off the world
     scene.add(this.group);
   }
 
-  addCollider(c) { this.world.add(c); this.colliders.push(c); return c; }
+  addCollider(c) { this.world.add(c); this.colliders.add(c); return c; }
   removeCollider(c) {
     this.world.remove(c);
-    const i = this.colliders.indexOf(c);
-    if (i >= 0) this.colliders.splice(i, 1);
+    this.colliders.delete(c);
+  }
+
+  // Hitboxes for scenery that's merged into one mesh (see build.js): the same numbers that place a
+  // part make it solid. `thin` things (a railing, a chair leg) don't block anyone's view.
+
+  /** A solid box, size [w, h, d], placed by a matrix (from xform, without scale). */
+  solidBox([w, h, d], matrix, { owner = null, thin = false } = {}) {
+    matrix.decompose(_pos, _rot, _size);
+    const c = new BoxCollider(_pos, _size.set(w / 2, h / 2, d / 2), _rot, owner);
+    c.blocksSight = !thin;
+    return this.addCollider(c);
+  }
+
+  /** A solid round post between two points [x, y, z], radius ra at a and rb at b. */
+  solidPost(a, b, ra, rb = ra, { matrix = null, owner = null, thin = false } = {}) {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+    if (matrix) { A.applyMatrix4(matrix); B.applyMatrix4(matrix); }
+    const c = new PostCollider(A, B, ra, rb, owner);
+    c.blocksSight = !thin;
+    return this.addCollider(c);
+  }
+
+  /** A solid lump round some points [[x, y, z], ...] (a gable, a rock). */
+  solidHull(points, { matrix = null, owner = null, thin = false } = {}) {
+    const pts = points.map((p) => { const v = p.isVector3 ? p.clone() : new THREE.Vector3(...p); return matrix ? v.applyMatrix4(matrix) : v; });
+    const c = new HullCollider(pts, owner);
+    c.blocksSight = !thin;
+    return this.addCollider(c);
   }
 
   /**
@@ -107,9 +139,13 @@ export class Level {
     return mesh;
   }
 
+  /** Just before each frame is drawn, from where your head is: draw the woods you can see. */
+  draw(eye, dir, fogFar) { this.forest?.update(eye, dir, fogFar); }
+
   dispose(scene) {
+    this.forest?.dispose();
     for (const c of this.colliders) this.world.remove(c);
-    this.colliders.length = 0;
+    this.colliders.clear();
     scene.remove(this.group);
     this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   }

@@ -3,18 +3,20 @@
 //
 // The scenery (log walls, roof, porch, yard, furniture) comes from cabin-build.js, merged into a
 // handful of meshes. This file owns everything that plays: the wall colliders, the openings and
-// their board slots, the doors, the lamps and the breaker.
+// their board slots, the doors, the lamps and the fuse box. Their power comes from the generator out
+// in the woods (generator.js).
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
-import { Level, tex, textPanel } from './common.js';
+import { Level, tex, textPanel, paintedPanel } from './common.js';
 import { BoxCollider } from '../collision.js';
 import { Entrance } from '../game/barricade.js';
 import { Board, Hammer, BOARD_SIZE } from '../game/items.js';
 import { Director } from '../game/director.js';
 import { buildForest } from './forest.js';
+import { Generator, buildWire, GENERATOR, TRAIL } from './generator.js';
 import { Batch, box, xform, seeded } from './build.js';
 import {
-  H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH,
+  H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE,
   cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps,
 } from './cabin-build.js';
 
@@ -71,6 +73,10 @@ export class CabinLevel extends Level {
       iron: PS1.material({ vertexColors: true }),
       bolt: PS1.material({ color: 0x3c3a38 }),
       glass: PS1.material({ color: 0xa8bcc6, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }),
+      cable: PS1.material({ vertexColors: true, emissive: 0x2c1204 }), // just bright enough to pick out in the dark
+      tape: PS1.material({ vertexColors: true, emissive: 0x7a4210 }),
+      pilotOn: new THREE.MeshBasicMaterial({ color: 0x3fae4a }),
+      pilotOff: new THREE.MeshBasicMaterial({ color: 0xff2a14 }),
     });
 
     const b = new Batch();
@@ -83,19 +89,24 @@ export class CabinLevel extends Level {
     this.addCollider(new BoxCollider(new THREE.Vector3(0, FLOOR / 2, 0), new THREE.Vector3(IN_X, FLOOR / 2, IN_Z)));
     for (const e of this.entrances) if (e.kind === 'window') { curtains(b, e); this._sash(b, e); }
     this._lamps(b);
-    this._breaker(b);
+    this._fuseBox(b);
+    buildWire(b, this);
+    this.generator = new Generator(this, b);
     b.build(this.group, mats);
     paperProps(this.group);
     this.porchLamp = porch.lantern;
     this.group.add(porch.lantern);
 
-    // The woods, kept off the yard and the path out to the trees from the porch step.
+    // The woods, kept off the yard, the path out to the trees from the porch step, and the trail to
+    // the generator.
     const path = Array.from({ length: 8 }, (_, i) => [PORCH.stepX, PORCH.z1 + 1.2 + i * 1.5, 1.3]);
-    this.treeline = buildForest(this, {
-      seed: 7,
+    this.forest = buildForest(this, {
+      radius: 120, seed: 7,
       exclude: (x, z, pad = 0.6) => x > YARD[0] - pad && x < YARD[1] + pad && z > YARD[2] - pad && z < YARD[3] + pad,
-      reserve: path,
+      reserve: [...path, [GENERATOR.x, GENERATOR.z, GENERATOR.clearing]],
+      paths: [{ points: TRAIL, width: 2.6 }],
     });
+    this.generator.block(this.forest);
 
     this._items();
     // How the crawler gets round: the cabin and porch are one solid box (plus a margin for its
@@ -458,10 +469,14 @@ export class CabinLevel extends Level {
     const at = (u, y) => e.center.clone().addScaledVector(e.along, u).setY(y).toArray();
     const w = e.width - 0.05, fw = 0.045, mid = (e.top + e.bottom) / 2;
     const lo = e.bottom + 0.012, hi = e.top - 0.012;
-    b.add('trim', box(w, fw, 0.04, 0.6), xform(at(0, lo + fw / 2), [0, yaw, 0]), 0.72);
-    b.add('trim', box(w, fw, 0.04, 0.6), xform(at(0, hi - fw / 2), [0, yaw, 0]), 0.72);
-    b.add('trim', box(w, 0.04, 0.05, 0.6), xform(at(0, mid), [0, yaw, 0]), 0.72);
-    for (const s of [-1, 1]) b.add('trim', box(fw, hi - lo, 0.04, 0.6), xform(at(s * (w / 2 - fw / 2), mid), [0, yaw, 0]), 0.72);
+    const bar = (bw, bh, bd, u, y) => {
+      b.add('trim', box(bw, bh, bd, 0.6), xform(at(u, y), [0, yaw, 0]), 0.72);
+      this.solidBox([bw, bh, bd], xform(at(u, y), [0, yaw, 0]), { thin: true });
+    };
+    bar(w, fw, 0.04, 0, lo + fw / 2);
+    bar(w, fw, 0.04, 0, hi - fw / 2);
+    bar(w, 0.04, 0.05, 0, mid);
+    for (const s of [-1, 1]) bar(fw, hi - lo, 0.04, s * (w / 2 - fw / 2), mid);
 
     // Shards still stuck in the corners of each pane.
     const rnd = seeded(e.id.length * 13 + e.center.x * 7 + e.center.z * 3);
@@ -485,7 +500,7 @@ export class CabinLevel extends Level {
     b.add('glass', g, null, 1);
   }
 
-  /** Two shaded lamps hanging from the beams, fed by the generator out back. */
+  /** Two shaded lamps hanging from the beams, fed by the generator out in the woods. */
   _lamps(b) {
     this.lamps = [];
     const beam = H - 0.2;
@@ -499,35 +514,51 @@ export class CabinLevel extends Level {
       const light = new THREE.PointLight(0xffb060, 3, 9, 1.4);
       light.position.set(x, y - 0.12, z);
       this.group.add(bulb, light);
-      this.lamps.push({ bulb, light, base: 3 });
+      this.lamps.push({ bulb, light, base: 3, home: light.position.clone() });
+      this.solidPost([x, y + 0.01, z], [x, y + 0.11, z], 0.16, 0.02, { thin: true });
     }
   }
 
-  /** Breaker box by the back window: slap it to bring the power back. */
-  _breaker(b) {
+  /**
+   * The fuse box by the back window. There's no switch here: the power is made out in the woods,
+   * and its cable goes out through the wall behind the box. A note on it says where to look.
+   */
+  _fuseBox(b) {
     const pos = new THREE.Vector3(2.5, 1.15, -IN_Z + 0.055);
     b.add('paint', box(0.32, 0.42, 0.09, 1), xform(pos.toArray()), 0x4a4d52);
     b.add('paint', box(0.34, 0.025, 0.11, 1), xform([pos.x, pos.y + 0.22, pos.z + 0.01]), 0x3a3c40);
     b.add('paint', box(0.03, H - 0.2 - (pos.y + 0.21), 0.03, 1), xform([pos.x + 0.11, (H - 0.2 + pos.y + 0.21) / 2, -IN_Z + 0.025]), 0x2a2a2a);
-    const collider = this.addCollider(new BoxCollider(pos.clone(), new THREE.Vector3(0.16, 0.21, 0.05), null, 'breaker'));
-    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.06), this.mats.lever);
-    lever.position.copy(pos).add(new THREE.Vector3(0, 0.05, 0.075));
-    this.group.add(lever);
-    this.breaker = { box: collider, lever, pos };
+    this.solidBox([0.33, 0.44, 0.1], xform(pos.toArray()), { owner: 'fusebox' });
+    const note = paintedPanel(0.24, 0.2, (g, W, H) => {
+      g.fillStyle = '#cbbf98'; g.fillRect(0, 0, W, H);
+      g.fillStyle = 'rgba(90,60,30,0.25)'; g.fillRect(0, 0, W, H * 0.12); g.fillRect(0, H * 0.9, W, H * 0.1);
+      g.fillStyle = '#2a1812'; g.textAlign = 'center';
+      g.font = `bold ${Math.round(H * 0.19)}px "Segoe Print", "Comic Sans MS", cursive`;
+      g.fillText('LIGHTS OUT?', W / 2, H * 0.34);
+      g.font = `bold ${Math.round(H * 0.15)}px "Segoe Print", "Comic Sans MS", cursive`;
+      g.fillText('Follow the wire', W / 2, H * 0.58);
+      g.fillText('to the generator', W / 2, H * 0.79);
+    }, { px: 256 });
+    note.position.copy(pos).add(new THREE.Vector3(0, -0.06, 0.047));
+    note.rotation.z = 0.03;
+    const pilot = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), this.mats.pilotOn);
+    pilot.position.copy(pos).add(new THREE.Vector3(0.1, 0.135, 0.048));
+    this.group.add(note, pilot);
+    this.fuseBox = { pos, pilot, told: 0 };
   }
 
   _items() {
     const hammer = new Hammer(this.group);
-    hammer.object.position.set(-1.9, 0.77, -1.7);
+    hammer.object.position.set(TABLE.x - 0.1, TABLE.y + 0.02, TABLE.z - 0.05);
     hammer.layFlat();
     this.items.push(hammer);
     this.hammer = hammer;
 
-    // A stack of boards inside...
+    // A stack of boards inside, along the left wall...
     for (let i = 0; i < 5; i++) {
       const b = new Board(this.group);
-      b.object.position.set(1.9, FLOOR + 0.022 + i * 0.042, -1.7);
-      b.object.rotation.set(0, 0.1 * (i % 2), 0);
+      b.object.position.set(-2.66, FLOOR + 0.022 + i * 0.042, -1.4);
+      b.object.rotation.set(0, Math.PI / 2 + 0.1 * (i % 2), 0);
       b.layFlat();
       this.items.push(b);
     }
@@ -569,6 +600,42 @@ export class CabinLevel extends Level {
       lit ||= f > 0.3;
     }
     this.porchLamp.material = lit ? this.mats.lamp : this.mats.lampOff;
+  }
+
+  /**
+   * Every frame, host or not: the generator out in the woods, whether its power gets here, and your
+   * hands on its lever (or on the fuse box, which can't help you).
+   */
+  _electrics(dt) {
+    const on = this.director.powerOn, gen = this.generator, sfx = this.ctx.sfx, player = this.ctx.player;
+    if (on !== gen.on) {
+      if (gen.on !== null) {
+        if (on) { sfx.play('generator_lever', gen.leverPos, { volume: 1.2 }); sfx.play('generator_start', gen.pos, { volume: 1.3 }); }
+        else sfx.play('generator_stop', gen.pos, { volume: 1.2 });
+      }
+      sfx.loop('generator', on ? 1 : 0, on ? 2 : 0.5, gen.pos);
+    }
+    gen.update(dt, on);
+    this.fuseBox.pilot.material = on ? this.mats.pilotOn : this.mats.pilotOff;
+    this.fuseBox.told = Math.max(0, this.fuseBox.told - dt);
+
+    // You're never near both the cabin and the generator, so its work lamp borrows a cabin lamp's
+    // light instead of costing the headset another one.
+    const l = this.lamps[1];
+    l.light.position.copy(player.headPos.distanceTo(gen.lampPos) < 32 ? gen.lampPos : l.home);
+
+    for (const h of player.hands) {
+      if (!h.touchedThisFrame) continue;
+      if (h.collider?.owner === 'generator' && !on) { this.director.restorePower(); player.buzz(h, 1, 180); }
+      if (h.collider?.owner === 'fusebox' && !on) this._fusesAreFine();
+    }
+  }
+
+  _fusesAreFine() {
+    if (this.fuseBox.told > 0) return;
+    this.fuseBox.told = 4;
+    this.ctx.sfx.play('fuse_dead', this.fuseBox.pos);
+    this.ctx.player.banner('', 'The fuses are fine. Follow the wire out back to the generator.', '#ffd9a0');
   }
 
   /** A board let go of: snap it into a free slot if it's held up to an entrance. */
@@ -755,7 +822,8 @@ export class CabinLevel extends Level {
       if (best) this._nail(...best);
       return;
     }
-    if (head.distanceTo(this.breaker.pos) < 2) { this.director.restorePower(); return; }
+    if (head.distanceTo(this.generator.leverPos) < 2.2) { this.director.restorePower(); return; }
+    if (!this.power && head.distanceTo(this.fuseBox.pos) < 1.8) { this._fusesAreFine(); return; }
     // By a door with your hands free: open it, or shut it.
     const e = this._nearestDoor(head, 1.8);
     if (!e) return;
@@ -810,11 +878,7 @@ export class CabinLevel extends Level {
       this._doorFrame(e, dt);
     }
 
-    // Breaker: touch it to bring the power back.
-    for (const h of player.hands) {
-      if (h.collider?.owner === 'breaker' && h.touchedThisFrame) this.director.restorePower();
-    }
-    this.breaker.lever.rotation.z = this.director.powerOn ? 0 : 0.9;
+    this._electrics(dt);
 
     // Loose items fall; boards being hit shake.
     for (const it of this.items) {

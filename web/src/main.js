@@ -220,6 +220,8 @@ renderer.setAnimationLoop((t, frame) => {
   updateLoading(now);
   PS1.update(renderer, ctx.player.camera);
   ctx.sfx.updateListener(ctx.player.headPos, ctx.player.headDir, up.set(0, 1, 0).applyQuaternion(ctx.player.camera.getWorldQuaternion(upQ)));
+  // With the headset's menu up your head still turns but we aren't told where to, so draw all round.
+  ctx.level.draw(ctx.player.headPos, outOfView ? null : ctx.player.headDir, scene.fog.far);
   renderer.render(scene, ctx.player.camera);
 
   hudTimer -= dt;

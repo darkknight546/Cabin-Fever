@@ -12,6 +12,10 @@
 // your speed through a quick touch and each push adds to the one before: swing after swing,
 // like running on your hands.
 //
+// With no hand on anything you're a body on the ground: lying or sliding on it there's friction,
+// so you scrape to a stop within a metre or so instead of gliding on for ever. In the air nothing
+// slows you, so a run on your hands keeps its speed.
+//
 // Things that give way (an unlocked door) can say so: a collider with a `yieldTo(from, to,
 // radius)` method is asked to move out of the way of a hand or head before it blocks it.
 //
@@ -35,6 +39,8 @@ export const defaultSettings = () => ({
   maxStretch: 0.45,      // controller this far from a holding hand and it lets go
   grazeAngle: 0.7,       // a free hand meeting a wall at 45 degrees or shallower slides along it (cosine)
   freshTouchAfter: 0.15, // seconds off every surface before a touch counts as a new one (taps, buzzes)
+  groundFriction: 8,     // sliding with no hand down slows you this much on the flat (m/s each second)...
+  groundDrag: 2,         // ...and faster slides a bit more (this much of your speed each second)
   skinWidth: 0.005,
   maxDeltaTime: 1 / 30,
 });
@@ -68,6 +74,8 @@ export class ArmLocomotion {
     this._headInit = false;
     this._history = []; // [{v, dt}] how fast the body moved each recent frame, newest last
     this._gravityBias = 0;
+    this.grounded = false; // your body is lying on something, with no hand holding you up
+    this._groundNormal = new THREE.Vector3(0, 1, 0);
   }
 
   get isGripping() { return this.left.isTouching || this.right.isTouching; }
@@ -77,6 +85,7 @@ export class ArmLocomotion {
     this.velocity.set(0, 0, 0);
     this._history.length = 0;
     this._headInit = false;
+    this.grounded = false;
     for (const h of [this.left, this.right]) this.release(h, true);
   }
 
@@ -105,11 +114,12 @@ export class ArmLocomotion {
     // 1. Your real head moving can't push your virtual head into a wall.
     this._resolveHead(headLocal);
 
-    // 2. Airborne: fall and fly.
+    // 2. No hand holding on: fall and fly, or scrape along the ground.
     if (!wasGripping) {
       this.velocity.addScaledVector(s.gravity, dt);
+      if (this.grounded) this._rub(dt);
       this._moveRoot(_v.copy(this.velocity).multiplyScalar(dt), headLocal, true);
-    }
+    } else this.grounded = false;
 
     // 3. Hands.
     const headWorld = this.root.clone().add(headLocal);
@@ -130,6 +140,21 @@ export class ArmLocomotion {
     this._remember(this.root.clone().sub(rootAtStart).divideScalar(dt), dt);
 
     this.head.copy(this.root).add(headLocal);
+  }
+
+  /**
+   * Friction with the ground you're lying on. It works on the speed along the surface, before the
+   * move, so you also lie still on a slope that isn't too steep instead of creeping down it.
+   */
+  _rub(dt) {
+    const s = this.settings, n = this._groundNormal;
+    const into = this.velocity.dot(n);
+    if (into > 1e-3) return; // on its way up off the ground
+    _t.copy(this.velocity).addScaledVector(n, -into);
+    const speed = _t.length();
+    if (speed < 1e-6) return;
+    const slow = Math.min(speed, (s.groundFriction * n.y + s.groundDrag * speed) * dt);
+    this.velocity.addScaledVector(_t, -slow / speed);
   }
 
   /** Note how fast the body moved this frame; forget what's older than the launch window. */
@@ -173,7 +198,7 @@ export class ArmLocomotion {
 
     if (hand.isTouching) {
       const c = hand.collider;
-      const stillThere = !c || (c.enabled && c.blocksHands !== false && this.world.colliders.includes(c));
+      const stillThere = !c || (c.enabled && c.blocksHands !== false && this.world.has(c));
       if (stillThere && this._holds(hand, target)) {
         // Something that gives way (an unlocked door) is pushed instead of you.
         const pressing = -_w.copy(target).sub(hand.position).dot(hand.surfaceNormal) > s.holdSlack;
@@ -240,20 +265,23 @@ export class ArmLocomotion {
 
   _moveRoot(delta, headLocal, clipVelocity) {
     const headWorld = this.root.clone().add(headLocal);
-    const { moved, normal } = this._sweepSlide(headWorld, delta, this.settings.headRadius);
+    const { moved, normals } = this._sweepSlide(headWorld, delta, this.settings.headRadius);
     this.root.add(moved);
-    if (clipVelocity && normal) {
-      const into = this.velocity.dot(normal);
-      if (into < 0) this.velocity.addScaledVector(normal, -into);
+    if (!clipVelocity) return;
+    this.grounded = false;
+    for (const n of normals) {
+      const into = this.velocity.dot(n);
+      if (into < 0) this.velocity.addScaledVector(n, -into);
+      if (n.y >= this.settings.floorNormalY) { this.grounded = true; this._groundNormal.copy(n); }
     }
   }
 
-  // Collide-and-slide for the head sphere. Things that give way (an unlocked door) are asked to
-  // move first.
+  // Collide-and-slide for the head sphere: how far it got, and the way every surface it ran into
+  // was facing. Things that give way (an unlocked door) are asked to move first.
   _sweepSlide(origin, delta, radius) {
     const pos = origin.clone();
     let remaining = delta.clone();
-    let lastNormal = null;
+    const normals = [];
     for (let i = 0; i < 3; i++) {
       const dist = remaining.length();
       if (dist < 1e-6) break;
@@ -265,11 +293,11 @@ export class ArmLocomotion {
       if (!hit) { pos.add(remaining); break; }
       const travel = Math.max(0, hit.distance - this.settings.skinWidth);
       pos.addScaledVector(dir, travel);
-      lastNormal = hit.normal;
+      normals.push(hit.normal);
       const leftover = remaining.addScaledVector(dir, -travel);
       remaining = leftover.addScaledVector(hit.normal, -leftover.dot(hit.normal));
     }
-    return { moved: pos.sub(origin), normal: lastNormal };
+    return { moved: pos.sub(origin), normals };
   }
 
   /** Average speed of the body over the launch window (into `out`). */

@@ -60,7 +60,7 @@ export class Director {
 
     // The Hollows attack the cabin; the Stilt only hunts people who stray into the woods.
     this.attackers = [0, 1].map(() => {
-      const c = new Creature(level.group, ctx.sfx, level.treeline, HOLLOW);
+      const c = new Creature(level.group, ctx.sfx, level.forest.trees, HOLLOW);
       c.onStrike = (e) => {
         const res = level.strike(e);
         if (res.type === 'breach') this._lose(e, c);
@@ -68,11 +68,11 @@ export class Director {
       c.busyFor = 0;
       return c;
     });
-    this.stilt = new Creature(level.group, ctx.sfx, level.treeline, STILT);
+    this.stilt = new Creature(level.group, ctx.sfx, level.forest.trees, STILT);
     this.lurkTarget = null; // which player the Stilt is hunting
     this.warned = new Set(); // players already told something is following them
     // From night 3: runs you down outdoors, comes in through the windows.
-    this.crawler = new Crawler(level.group, ctx.sfx, level.treeline);
+    this.crawler = new Crawler(level.group, ctx.sfx, level.forest.trees);
 
     this._makeTeammate();
     this._applyLook();
@@ -161,14 +161,14 @@ export class Director {
     if (c.state === 'won') return [`Night ${c.night}`, c.lastNight ? `You survived all ${NIGHTS}` : 'Sunrise', c.lastNight ? '' : `Night ${c.night + 1} is coming`];
     if (c.state === 'lost') return [`Night ${c.night}`, c.lostReason, ''];
     const s = Math.ceil(c.timeLeft), mm = Math.floor(s / 60), ss = String(s % 60).padStart(2, '0');
-    return [`Night ${c.night} · ${c.phase.name}`, `${mm}:${ss}`, this.powerOn ? c.phase.hint : 'Power is out. Hit the breaker.'];
+    return [`Night ${c.night} · ${c.phase.name}`, `${mm}:${ss}`, this.powerOn ? c.phase.hint : 'Power is out. Follow the wire to the generator.'];
   }
 
   restorePower() {
     if (this.powerOn) return;
     this.powerOn = true;
     this.powerTimer = rand(35, 55);
-    this.ctx.sfx.play('power_on', this.level.breaker.pos);
+    this.ctx.sfx.play('power_on', this.level.fuseBox.pos);
   }
 
   get creatures() { return [...this.attackers, this.stilt, this.crawler]; }
@@ -465,8 +465,8 @@ export class Director {
         if (this.powerTimer <= 0) {
           this.powerOn = false;
           this.flicker = 0;
-          this.ctx.sfx.play('power_off', this.level.breaker.pos);
-          this.ctx.player.banner('', 'The power is out. Find the breaker.');
+          this.ctx.sfx.play('power_off', this.level.fuseBox.pos);
+          this.ctx.player.banner('', 'The power is out. Follow the wire out back to the generator.');
         }
       }
       // False alarms: something rattles a door or knocks, but nothing's there.

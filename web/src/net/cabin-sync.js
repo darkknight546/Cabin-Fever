@@ -157,7 +157,6 @@ export class CabinMirror {
     // Look and lights.
     d._applyLook();
     level.setLamps(d.powerOn && c.state !== 'won', d.flicker);
-    level.breaker.lever.rotation.z = d.powerOn ? 0 : 0.9;
 
     // Doors glide to where the host has them (except one you're swinging yourself).
     level.entrances.forEach((e, ei) => {
@@ -228,10 +227,8 @@ export class CabinMirror {
       if (e.door.heldLocal) this.localDoors.push(e.id);
       level._doorFrame(e, dt);
     }
-    // Breaker.
-    for (const h of player.hands) {
-      if (h.collider?.owner === 'breaker' && h.touchedThisFrame) d.restorePower(); // asks the host
-    }
+    // The generator out in the woods (pulling its lever asks the host).
+    level._electrics(dt);
     // Hammer: you feel and hear your own hits at once; the host makes them count.
     const hammer = level.hammer;
     if (hammer && (hammer.heldBy === 'left' || hammer.heldBy === 'right')) {

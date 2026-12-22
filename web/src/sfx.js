@@ -64,6 +64,12 @@ export const SOUND_FILES = {
   door_unlock: many('doors', ['bolt_unlock']),
   door_locked: many('doors', ['locked_jiggle']),
   power_on: many('wood', ['metal_clank_1']),
+  // The generator out in the woods, its lever, and the dead fuse box in the cabin
+  generator: many('generator', ['generator_loop']),
+  generator_start: many('generator', ['generator_start']),
+  generator_stop: many('generator', ['generator_stop']),
+  generator_lever: many('generator', ['switch_on']),
+  fuse_dead: many('generator', ['switch_off']),
 };
 
 // Loaded first, in the background, so the first scare isn't silent.
@@ -71,7 +77,7 @@ const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'crea
   'stilt_spotted', 'hollow_scream', 'stilt_scream', 'jumpscare', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
-  'door_unlock', 'door_locked'];
+  'door_unlock', 'door_locked', 'generator_start', 'generator_stop', 'generator_lever', 'fuse_dead', 'power_off'];
 
 export class Sfx {
   constructor(listenerObject) {
