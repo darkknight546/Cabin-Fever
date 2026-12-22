@@ -8,7 +8,7 @@
 // The director decides when and where; hollow.js and stilt.js decide what they do about it. All of
 // that runs on the host's game. animate() runs on everyone's.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadModel } from '../models.js';
 import * as PS1 from '../ps1.js';
 import { PostCollider, segmentBlocked } from '../collision.js';
 import { Steer, ClipBlend, SpeedGauge, smoothstep } from './gait.js';
@@ -53,7 +53,7 @@ export class Walker {
   /**
    * @param {object} level  {group, world, forest, addCollider, groundAt(x, z)}
    * @param {object} kind   what sort of monster (HOLLOW, STILT):
-   *   name, models: urls to try in turn, placeholder: () => an Object3D until one has loaded
+   *   name: which model it is (models.js), and which sounds it makes
    *   gaits: {Walk: metres a second its walk clip was made for, Run: ...}
    *   stride: (speed) => metres its two steps cover at that speed
    *   steer: how it turns and gets going (gait.js)      legs, neck: bone names (feet.js)
@@ -92,28 +92,20 @@ export class Walker {
       c.enabled = c.blocksHands = c.blocksSight = false;
       return c;
     });
-    this.placeholder = kind.placeholder();
-    this.body.add(this.placeholder);
     this._load();
   }
 
-  // Each model is tried as embedded glTF JSON first (a text file the artifact host serves), then as
-  // the original .glb.
-  _load(i = 0) {
-    const url = this.kind.models[i];
-    if (!url) return; // none loaded: keep the placeholder
-    new GLTFLoader().load(url, (gltf) => this.dress(gltf), undefined, () => this._load(i + 1));
-  }
+  _load() { loadModel(this.kind.name).then((model) => this.dress(model)); }
 
-  /** Its real body has arrived. */
-  dress(gltf) {
-    const m = gltf.scene, kind = this.kind;
+  /** Its body has arrived. (Until then there's nothing of it to see.) */
+  dress({ scene: m, animations }) {
+    const kind = this.kind;
     PS1.convert(m, { snapScale: kind.snapScale });
     m.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
     const bone = (n) => m.getObjectByName(n);
     const legs = kind.legs.map(([hip, knee, foot, toe]) => ({ hip: bone(hip), knee: bone(knee), foot: bone(foot), toe: [toe ?? []].flat().map(bone).filter(Boolean) }));
     const neck = kind.neck.map(bone).filter(Boolean);
-    const clip = (n) => gltf.animations.find((a) => a.name === n);
+    const clip = (n) => animations.find((a) => a.name === n);
     if (legs.length && clip('Walk') && legs.every((l) => l.hip && l.knee && l.foot)) {
       this.feet = new Feet(this.root, this.body, legs, measureWalk(m, legs, clip('Walk'), clip('Idle'), kind.feet.tiptoe), kind.feet);
       this.feet.onStep = (at) => this._footfall(at);
@@ -122,10 +114,9 @@ export class Walker {
     this.face = neck[neck.length - 1] || null;
     this.pose = new BonePose([...(this.feet ? legs.flatMap((l) => [l.hip, l.knee, l.foot, ...l.toe]).filter(Boolean) : []), ...neck]);
     this.flesh = fleshOf(m);
-    this.body.remove(this.placeholder);
     this.body.add(m);
     const mixer = new THREE.AnimationMixer(m);
-    for (const a of gltf.animations) this.actions[a.name] = mixer.clipAction(a);
+    for (const a of animations) this.actions[a.name] = mixer.clipAction(a);
     this.blend = new ClipBlend(mixer, this.actions, {
       gaits: kind.gaits, stride: this.feet ? kind.stride : null, fades: kind.fades,
       once: kind.once || ['Scream', 'Strike', 'Flinch', 'ClimbIn'], pingPong: kind.pingPong || ['Peek'],
@@ -160,8 +151,7 @@ export class Walker {
     const speed = this.gauge.update(dt, this.root.position, this.root.rotation.y);
     this.pose?.undo();
     if (this.feet && this.blend.moving(Math.abs(speed)) < 0.02) this.blend.cue(this.feet.first);
-    if (this.blend) this.blend.update(dt, speed);
-    else this.placeholder.rotation.z = Math.sin(performance.now() * (0.002 + 0.01 * Math.min(1, Math.abs(speed)))) * 0.04;
+    this.blend?.update(dt, speed);
     this.pose?.keep();
     for (const k in this._since) this._since[k] += dt;
     this._hold(dt, speed);
@@ -242,7 +232,7 @@ export class Walker {
     this._ear = ctx.ears;
     if (!this.root.visible) return;
     const d = flat(ctx.ears, this.root.position);
-    if (!this.feet) { // no real feet yet: a step every so often
+    if (!this.feet) { // none that say when they come down: a step every so often
       this.stepTimer = (this.stepTimer ?? 0) - dt;
       if (this.gauge.speed > 0.3 && this.stepTimer <= 0) { this.stepTimer = 0.55; this._footfall(this.root.position); }
     }

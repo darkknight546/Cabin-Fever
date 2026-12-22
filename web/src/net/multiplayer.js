@@ -86,7 +86,6 @@ export class Multiplayer {
     ctx.voice = this.voice;
     ctx.multiplayer = this;
     this._bindMenu();
-    this._loadAvatar();
     this.sync.beforeUpdate(); // pick up the level that's already running
     this.sync.inUpdate = false;
     const invite = cleanRoomCode(params.get('room'));
@@ -310,13 +309,6 @@ export class Multiplayer {
     const n = s.state === 'online' ? s.peerCount + 1 : 0;
     const mic = this.voice.state === 'on' ? (this.voice.muted ? 'mic muted' : 'mic on') : 'mic off';
     hud.textContent = s.room ? `Room ${s.room} · ${n === 1 ? 'just you' : n ? `${n} players` : s.state} · ${mic}` : '';
-  }
-
-  async _loadAvatar() {
-    try {
-      const m = await import('../avatar.js');
-      if (m.PlayerAvatar) this.remotes.setAvatarClass(m.PlayerAvatar);
-    } catch { /* not there yet: other players show as the stand-in figure */ }
   }
 
   _get(key) { try { return this.store?.getItem(key) || ''; } catch { return ''; } }

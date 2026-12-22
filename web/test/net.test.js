@@ -179,6 +179,14 @@ class FakeItem {
   updateLoose() {}
 }
 
+/** Nothing is drawn here, so the other players' figures do nothing. */
+class NoFigure {
+  setPose() {}
+  setVoiceLevel() {}
+  update() {}
+  dispose() {}
+}
+
 class FakeLevel {
   constructor(kind, log) {
     this.netKind = kind;
@@ -208,7 +216,7 @@ function fakeGame(name, hub, clock) {
     sfx: { play: (n) => log.push(['sound', n]) }, player,
   };
   const session = new NetSession(hub.transport(), { name, now: () => clock.t });
-  const remotes = new RemotePlayers(ctx, { now: () => clock.t });
+  const remotes = new RemotePlayers(ctx, { now: () => clock.t, Avatar: NoFigure });
   const loads = [];
   const sync = new GameSync(ctx, session, { remotes, now: () => clock.t, load: (kind, o) => loads.push([kind, o]) });
   ctx.net = sync;

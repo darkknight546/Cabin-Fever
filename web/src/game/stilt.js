@@ -9,19 +9,10 @@
 // lets you go. The generator starting up right beside it, or a blow from the hammer, drives it off
 // for a while.
 import * as THREE from 'three';
-import * as PS1 from '../ps1.js';
 import { Walker, flat, rand, pick, nearest } from './creature.js';
 
-function placeholder() {
-  const m = PS1.material({ color: 0x1a1a1a }), g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 2.4, 6), m); body.position.y = 1.2;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 4), m); head.position.y = 2.6;
-  g.add(body, head);
-  return g;
-}
-
 export const STILT = {
-  name: 'stilt', models: ['assets/models/stilt.json', 'assets/models/stilt.glb'], placeholder, snapScale: 0.15,
+  name: 'stilt', snapScale: 0.15,
   gaits: { Walk: 1.6 }, stride: (v) => 2.15 * (Math.max(v, 0.4) / 1.6) ** 0.45,
   steer: { turnTime: 0.38, maxTurn: 2.6, accelTime: 0.7, brakeTime: 0.35, decel: 2.6 },
   fades: { foot: 0.55, Peek: 0.8, Flinch: 0.15 },

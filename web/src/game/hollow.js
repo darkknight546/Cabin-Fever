@@ -9,31 +9,12 @@
 // hold of you, you're dead. The hammer drives it off (inside it takes two blows), and so does
 // getting the generator going again.
 import * as THREE from 'three';
-import * as PS1 from '../ps1.js';
 import { segmentBlocked } from '../collision.js';
 import { smoothstep } from './gait.js';
 import { Walker, flat, rand, pick, nearest } from './creature.js';
 
-/** Pale mask on a hunched, shaggy moss body, until the real model has loaded. */
-function placeholder() {
-  const g = new THREE.Group();
-  const moss = PS1.material({ color: 0x2c3a22 }), moss2 = PS1.material({ color: 0x3b4a2a });
-  const mask = PS1.material({ color: 0xd8d4c8 }), hole = new THREE.MeshBasicMaterial({ color: 0x050505 });
-  const add = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
-  add(new THREE.ConeGeometry(0.55, 1.7, 7, 3), moss, 0, 0.85, 0);
-  for (let i = 0; i < 14; i++) { // hanging strands
-    const a = i / 14 * Math.PI * 2;
-    add(new THREE.ConeGeometry(0.07, 0.9, 3), i % 2 ? moss : moss2, Math.cos(a) * 0.38, 0.75 + (i % 3) * 0.2, Math.sin(a) * 0.38)
-      .rotation.set(Math.PI + Math.sin(a) * 0.3, 0, Math.cos(a) * 0.3);
-  }
-  add(new THREE.SphereGeometry(0.2, 8, 6), mask, 0, 1.62, -0.12).scale.set(0.85, 1.15, 0.75);
-  for (const x of [-0.07, 0.07]) add(new THREE.SphereGeometry(0.035, 5, 4), hole, x, 1.68, -0.26);
-  add(new THREE.BoxGeometry(0.06, 0.015, 0.02), hole, 0, 1.5, -0.26);
-  return g;
-}
-
 export const HOLLOW = {
-  name: 'hollow', models: ['assets/models/hollow.json', 'assets/models/hollow.glb'], placeholder, snapScale: 0.15,
+  name: 'hollow', snapScale: 0.15,
   gaits: { Walk: 1.3, Run: 2.8 }, stride: (v) => 1.5 * (Math.max(v, 0.3) / 1.3) ** 0.35,
   steer: { turnTime: 0.3, maxTurn: 3.2, accelTime: 0.5, brakeTime: 0.3, decel: 2.5 },
   fades: { foot: 0.45, Peek: 0.6, Strike: 0.12, Flinch: 0.12, ClimbIn: 0.4 },

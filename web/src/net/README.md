@@ -44,9 +44,8 @@ the microphone and connections to other players.
 - On clients, `level.mirror` (a `CabinMirror`) replaces the cabin's own update.
 - A level can set `roomBoardSpot` (a `Vector3`) to place the room board. Otherwise it stands
   beside the spawn point, facing it.
-- If `src/avatar.js` exports `PlayerAvatar(parent, {local})` with `setPose`, `setVoiceLevel`,
-  `update` and `dispose`, other players are drawn with it. Until then they use
-  `placeholder-avatar.js`.
+- Other players are drawn with `PlayerAvatar` from `src/avatar.js`, the same cloaked figure you see
+  of yourself in the mirror. There is no other player model.
 - `ctx.voice.localLevel()` returns 0 to 1 for your own mic, for the avatar's eyes.
 
 ## Testing

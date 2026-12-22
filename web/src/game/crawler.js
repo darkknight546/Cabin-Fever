@@ -11,10 +11,8 @@
 // on the sill and face in the lower pane by 1.0 s), Stare (craning round a tree trunk, no travel:
 // in the woods and when it has just dropped in), Strike (claws, the hit lands at 0.45 s), ClimbIn
 // (3.2 s, root motion baked in: from entrance.outside to entrance.inside) and Flinch.
-// Strike and ClimbIn start from Peek's 1.0 s pose. Until the model loads, a stand-in built here
-// crawls with procedural legs.
+// Strike and ClimbIn start from Peek's 1.0 s pose.
 import * as THREE from 'three';
-import * as PS1 from '../ps1.js';
 import { segmentBlocked } from '../collision.js';
 import { Walker, flat, rand, pick, nearest } from './creature.js';
 
@@ -22,7 +20,7 @@ import { Walker, flat, rand, pick, nearest } from './creature.js';
 // exactly that fast), so the game plays it to match the ground; a Run, when the model has one, is
 // blended in by speed. steer: quick to turn and get going (see gait.js Steer).
 export const CRAWLER = {
-  name: 'crawler', models: ['assets/models/crawler.json', 'assets/models/crawler.glb'], snapScale: 0.15,
+  name: 'crawler', snapScale: 0.15,
   gaits: { Walk: 1.2 }, steer: { turnTime: 0.2, maxTurn: 5.5, accelTime: 0.35, brakeTime: 0.22, decel: 6 },
   // Seconds each clip takes to blend in ('foot': standing and crawling). The climb has its travel
   // baked in, so it cuts in and out (a blend would slide it back).
@@ -36,7 +34,6 @@ export const CRAWLER = {
 const CATCH = 0.6;         // its face this close to your head (across the ground): caught
 const UNDER = 0.55;        // or you're right underneath it
 const CLIMB = 3.2;         // seconds through a window (the model's ClimbIn clip)
-const CLIMB_DIST = 2.3;    // entrance.outside to entrance.inside
 const LANDS = 0.45;        // seconds into Strike that the claws hit
 const INSIDE = 0.6;        // indoors it goes this much of its speed: there's room to swing at it
 const LANDED_PAUSE = 1.4;  // seconds it crouches, looking for you, after it drops in
@@ -48,137 +45,10 @@ const AT_WINDOW = new Set(['toWindow', 'peek', 'claw', 'climbIn', 'toExit']);
 const LOOKS_AT_YOU = new Set(['emerge', 'chase', 'hunt']);
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
-const UP = new THREE.Vector3(0, 1, 0);
-const smooth = (t) => t * t * (3 - 2 * t);
-
-// ---------- the stand-in ----------
-
-/** A pale face with dark, sunken eyes and a smile that's too wide. */
-function faceTexture() {
-  const c = document.createElement('canvas');
-  c.width = 64; c.height = 80;
-  const g = c.getContext('2d');
-  g.fillStyle = '#0b0a09'; g.fillRect(0, 0, 64, 80);
-  const skin = g.createRadialGradient(32, 38, 6, 32, 40, 34);
-  skin.addColorStop(0, '#e6dfd3'); skin.addColorStop(0.75, '#cfc6b8'); skin.addColorStop(1, '#8e8679');
-  g.fillStyle = skin;
-  g.beginPath(); g.ellipse(32, 40, 25, 34, 0, 0, Math.PI * 2); g.fill();
-  for (const x of [21, 43]) { // eyes: hollow and dark, a pinprick of light in each
-    const eye = g.createRadialGradient(x, 33, 1, x, 33, 9);
-    eye.addColorStop(0, '#050404'); eye.addColorStop(0.55, '#1a1512'); eye.addColorStop(1, 'rgba(60,50,45,0)');
-    g.fillStyle = eye; g.beginPath(); g.ellipse(x, 33, 9, 7, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#9a948c'; g.fillRect(x - 1, 32, 1, 1);
-  }
-  g.strokeStyle = '#2a1714'; g.lineWidth = 2.2; // the smile, cheek to cheek
-  g.beginPath(); g.moveTo(12, 52); g.quadraticCurveTo(32, 68, 52, 52); g.stroke();
-  g.strokeStyle = 'rgba(42,23,20,0.5)'; g.lineWidth = 1;
-  g.beginPath(); g.moveTo(15, 54); g.quadraticCurveTo(32, 64, 49, 54); g.stroke();
-  g.fillStyle = 'rgba(70,40,35,0.35)';
-  for (let i = 0; i < 7; i++) g.fillRect(17 + i * 4.6, 55 + Math.sin(i / 6 * Math.PI) * 5, 2, 2); // teeth
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.magFilter = THREE.NearestFilter;
-  return t;
-}
-
-/** Points of the stand-in's body in its own space (faces -Z, origin on the ground under the chest). */
-const BODY = {
-  hips: new THREE.Vector3(0, 0.74, 0.55),
-  chest: new THREE.Vector3(0, 0.84, -0.32),
-  head: new THREE.Vector3(0, 0.98, -0.9),
-};
-const LIMBS = [
-  // root: shoulder or hip; foot: where it plants at rest; pole: which way the joint bends
-  { name: 'armL', root: new THREE.Vector3(-0.2, 0.86, -0.45), foot: new THREE.Vector3(-0.42, 0, -1.05), lens: [0.55, 0.62], pole: new THREE.Vector3(-1, 0.5, 0.35), phase: 0 },
-  { name: 'armR', root: new THREE.Vector3(0.2, 0.86, -0.45), foot: new THREE.Vector3(0.42, 0, -1.05), lens: [0.55, 0.62], pole: new THREE.Vector3(1, 0.5, 0.35), phase: 0.5 },
-  { name: 'legL', root: new THREE.Vector3(-0.16, 0.74, 0.55), foot: new THREE.Vector3(-0.5, 0, 1.0), lens: [0.62, 0.72], pole: new THREE.Vector3(-0.8, 1.2, -0.1), phase: 0.5 },
-  { name: 'legR', root: new THREE.Vector3(0.16, 0.74, 0.55), foot: new THREE.Vector3(0.5, 0, 1.0), lens: [0.62, 0.72], pole: new THREE.Vector3(0.8, 1.2, -0.1), phase: 0 },
-];
-
-function buildStandin() {
-  const g = new THREE.Group();
-  const skin = PS1.material({ color: 0xcdc6ba });
-  const dark = PS1.material({ color: 0x0c0b0b, side: THREE.DoubleSide });
-  const seg = (r0, r1) => new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, 1, 6).translate(0, 0.5, 0), skin);
-  const parts = { limbs: [] };
-  // Torso: a thin, bent back from hips to shoulders, ribs showing.
-  parts.torso = seg(0.15, 0.13); g.add(parts.torso);
-  parts.neck = seg(0.06, 0.05); g.add(parts.neck);
-  // Head: the face, and long hair hanging down to the ground around it.
-  const head = new THREE.Group();
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), dark);
-  skull.scale.set(1, 1.15, 1.05);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.25),
-    PS1.material({ map: faceTexture(), snapScale: 0.3 }));
-  face.position.set(0, -0.01, -0.125);
-  face.rotation.y = Math.PI; // faces -Z, out of the front of the skull
-  head.add(skull, face);
-  const hair = [];
-  for (let i = 0; i < 44; i++) {
-    const a = (i / 44) * Math.PI * 2 + Math.random() * 0.1;
-    const front = Math.cos(a) < -0.6; // parted in front, over the face
-    if (front && i % 4) continue;
-    const len = (front ? 0.45 : 0.6) + Math.random() * 0.55;
-    const strand = new THREE.Mesh(new THREE.BoxGeometry(0.012 + Math.random() * 0.016, len, 0.008).translate(0, -len / 2, 0), dark);
-    strand.position.set(Math.sin(a) * 0.12, 0.09 - Math.random() * 0.03, Math.cos(a) * 0.12);
-    strand.rotation.set(Math.cos(a) * 0.18, a, -Math.sin(a) * 0.14);
-    head.add(strand);
-    hair.push(strand);
-  }
-  parts.hair = hair;
-  parts.head = head;
-  g.add(head);
-  for (const L of LIMBS) {
-    const upper = seg(L.name.startsWith('arm') ? 0.05 : 0.065, 0.04);
-    const lower = seg(0.04, 0.03);
-    g.add(upper, lower);
-    // Long fingers (or toes) splayed on the ground.
-    const hand = new THREE.Group();
-    for (let f = -2; f <= 2; f++) {
-      const len = L.name.startsWith('arm') ? 0.16 + (2 - Math.abs(f)) * 0.03 : 0.1;
-      const finger = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.012, len).translate(0, 0, -len / 2), skin);
-      finger.rotation.y = f * 0.28;
-      hand.add(finger);
-    }
-    g.add(hand);
-    parts.limbs.push({ L, upper, lower, hand, foot: L.foot.clone(), lift: 0 });
-  }
-  g.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
-  return { group: g, parts };
-}
-
-/** Stretch a segment (a unit cylinder along +Y) from a to b. */
-function placeSeg(mesh, a, b) {
-  _v.copy(b).sub(a);
-  const len = _v.length();
-  mesh.position.copy(a);
-  mesh.quaternion.setFromUnitVectors(UP, len > 1e-6 ? _v.divideScalar(len) : UP);
-  mesh.scale.set(1, Math.max(1e-3, len), 1);
-}
-
-/** Two-bone reach from `root` to `target` with lengths [a, b], bending toward `pole`. Returns the joint. */
-function twoBone(root, target, [a, b], pole, out) {
-  const d = _w.copy(target).sub(root);
-  let c = d.length();
-  c = THREE.MathUtils.clamp(c, Math.abs(a - b) + 1e-3, a + b - 1e-3);
-  d.normalize();
-  const cosA = THREE.MathUtils.clamp((a * a + c * c - b * b) / (2 * a * c), -1, 1);
-  const perp = _u.copy(pole).addScaledVector(d, -pole.dot(d));
-  if (perp.lengthSq() < 1e-8) perp.set(0, 1, 0);
-  perp.normalize();
-  return out.copy(root).addScaledVector(d, a * cosA).addScaledVector(perp, a * Math.sqrt(1 - cosA * cosA));
-}
-
-// ---------- the crawler ----------
 
 export class Crawler extends Walker {
   constructor(level, sfx) {
-    const stand = buildStandin();
-    super(level, sfx, { ...CRAWLER, placeholder: () => stand.group });
-    this.parts = stand.parts;
-    this.gait = 0;
-    this.moving = 0;         // how fast it's actually going (for the stand-in's legs)
-    this.bodyLift = 0;       // 0 on all fours .. 1 reared up (peeking or clawing at a window)
+    super(level, sfx, CRAWLER);
     this.targetId = null;
     this.entrance = null;
     this.climbT = -1;        // 0..1 through a window, -1 when not climbing
@@ -187,9 +57,9 @@ export class Crawler extends Walker {
     this.strikeIn = -1;
   }
 
-  dress(gltf) {
-    super.dress(gltf);
-    const bone = (n) => gltf.scene.getObjectByName(n);
+  dress(model) {
+    super.dress(model);
+    const bone = (n) => model.scene.getObjectByName(n);
     this.headBone = bone('head');
     this.spine = [bone('pelvis'), bone('spine2')];
     const climb = this.actions.ClimbIn?.getClip().duration;
@@ -199,10 +69,7 @@ export class Crawler extends Walker {
   // ---------- its body (everyone's game) ----------
 
   play(name, again = false) {
-    if (name !== this._wanted || again) {
-      this.climbT = name === 'ClimbIn' ? 0 : -1;
-      if (name === 'Strike') this.strikeT = 0;
-    }
+    if (name !== this._wanted || again) this.climbT = name === 'ClimbIn' ? 0 : -1;
     super.play(name, again);
   }
 
@@ -218,77 +85,6 @@ export class Crawler extends Walker {
       this.climbT = Math.min(1, this.climbT + dt / this.climbTime);
       this.body.rotation.set(0, 0, 0);
     }
-    if (this.strikeT !== undefined) this.strikeT += dt;
-    this.moving = speed;
-    if (!this.blend) this._animateStandin(dt, this._wanted === 'Walk');
-  }
-
-  _animateStandin(dt, walking) {
-    const P = this.parts;
-    const rear = this._wanted === 'Peek' || this._wanted === 'Stare' || this._wanted === 'Strike' ? 1 : 0;
-    this.bodyLift += (rear - this.bodyLift) * Math.min(1, dt * 6);
-    const lift = this.bodyLift;
-    // Through a window: the body travels over the sill (the model's clip does this itself).
-    const g = this.placeholder;
-    if (this.climbT >= 0 && this._wanted === 'ClimbIn') {
-      const t = smooth(this.climbT);
-      g.position.set(0, Math.sin(t * Math.PI) * 0.62 + t * 0.05, -t * CLIMB_DIST);
-      g.rotation.x = Math.cos(t * Math.PI) * 0.35;
-    } else {
-      g.position.set(0, 0, 0);
-      g.rotation.x = 0;
-    }
-    // Gait: diagonal pairs, fast and twitchy, faster the faster it goes.
-    const speed = walking ? Math.max(0.8, this.moving) : 0;
-    const stride = Math.min(0.95, 0.25 + speed * 0.22);
-    const period = speed > 0 ? Math.max(0.26, stride / speed) : 1;
-    if (speed > 0 || this.climbT >= 0) this.gait = (this.gait + dt / (this.climbT >= 0 ? 0.35 : period)) % 1;
-    const now = performance.now() / 1000;
-    const bob = speed > 0 ? Math.abs(Math.sin(this.gait * Math.PI * 2)) * 0.05 : Math.sin(now * 1.7) * 0.015;
-    const chest = _v.copy(BODY.chest); chest.y += bob + lift * 0.5; chest.z -= lift * 0.12;
-    const hips = _w.copy(BODY.hips); hips.y += bob * 0.6 + lift * 0.12;
-    placeSeg(P.torso, hips, chest);
-    const neckTop = new THREE.Vector3().copy(BODY.head);
-    neckTop.y += bob + lift * 0.62; neckTop.z -= lift * 0.05;
-    placeSeg(P.neck, chest, neckTop);
-    P.head.position.copy(neckTop);
-    // Head held at a wrong angle; it snaps now and then.
-    this.twitch = (this.twitch ?? 0) - dt;
-    if (this.twitch <= 0) { this.twitch = rand(0.4, 2.2); this.tilt = rand(-0.75, 0.75); }
-    const tilt = this.tilt ?? 0.5;
-    P.head.rotation.set(-0.15 - lift * 0.1, 0, tilt);
-    for (const h of P.hair) h.rotation.x = Math.cos(h.rotation.y) * 0.15 + (speed > 0 ? Math.sin(now * 9 + h.position.x * 20) * 0.08 : 0);
-    // Limbs.
-    const knee = new THREE.Vector3();
-    const root = new THREE.Vector3();
-    for (const limb of P.limbs) {
-      const L = limb.L, arm = L.name.startsWith('arm');
-      root.copy(L.root);
-      root.y += bob + (arm ? lift * 0.5 : lift * 0.12);
-      root.z -= arm ? lift * 0.12 : 0;
-      const target = new THREE.Vector3().copy(L.foot);
-      if (arm && lift > 0.01) {
-        // Reared up: hands on the sill, or clawing at the boards in turn.
-        const clawing = this._wanted === 'Strike';
-        const reach = clawing ? Math.max(0, Math.sin(((this.strikeT ?? 0) / 0.8 + (L.name === 'armR' ? 0.5 : 0)) * Math.PI * 2)) : 0;
-        const sill = new THREE.Vector3(L.foot.x * 0.85, 0.82 + reach * 0.5, -0.82 - reach * 0.3);
-        target.lerp(sill, lift);
-      } else if (speed > 0 || this.climbT >= 0) {
-        const p = (this.gait + L.phase) % 1;
-        const stance = 0.62;
-        if (p < stance) target.z += (p / stance - 0.5) * stride;
-        else {
-          const s = (p - stance) / (1 - stance);
-          target.z += (0.5 - s) * stride;
-          target.y += Math.sin(s * Math.PI) * (arm ? 0.22 : 0.16);
-        }
-      }
-      twoBone(root, target, L.lens, L.pole, knee);
-      placeSeg(limb.upper, root, knee);
-      placeSeg(limb.lower, knee, target);
-      limb.hand.position.copy(target);
-      limb.hand.rotation.set(0, Math.sign(L.foot.x) * 0.25, 0);
-    }
   }
 
   /** Where its face is, in the world (it leads with it). */
@@ -298,13 +94,7 @@ export class Crawler extends Walker {
       return this.headBone.localToWorld(out.copy(FACE_IN_HEAD));
     }
     this.root.updateWorldMatrix(true, false);
-    out.set(0, 0.95 + this.bodyLift * 0.6, -0.9);
-    if (this.climbT >= 0) {
-      const t = smooth(this.climbT);
-      out.z -= t * CLIMB_DIST;
-      out.y += Math.sin(t * Math.PI) * 0.6;
-    }
-    return this.root.localToWorld(out);
+    return this.root.localToWorld(out.set(0, 0.95, -0.9));
   }
 
   _fitHitbox() {

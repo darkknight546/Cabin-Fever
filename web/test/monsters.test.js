@@ -14,9 +14,7 @@ import { FloorMap, Ways } from '../src/game/nav.js';
 import { ANIMS, CREATURE_STATES } from '../src/net/cabin-sync.js';
 import { seeded } from '../src/levels/build.js';
 
-Walker.prototype._load = () => {}; // no models here: their stand-ins do the walking
-const paint = new Proxy({}, { get: () => () => ({ addColorStop() {} }), set: () => true });
-globalThis.document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => paint }) };
+Walker.prototype._load = () => {}; // nothing is drawn here, so they need no models
 
 const DT = 1 / 60;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
