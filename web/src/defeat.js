@@ -1,6 +1,6 @@
-// The defeat screen. When something gets hold of you, everything goes dark and quiet, and a plain
-// board hangs in front of you: how far you got, what it was, and two buttons to slap: try that night
-// again, or go back to the campfire. Nothing jumps out. On a screen the page shows the same.
+// The defeat screen. When everyone is dead, everything goes dark and quiet, and a plain board hangs in
+// front of you: how far you got, what it was, and two buttons to slap: try that night again, or go
+// back to the campfire. Nothing jumps out. On a screen the page shows the same.
 //
 // The host's game says when the night is lost, so in a room everyone gets this together, and either
 // button takes everyone along.

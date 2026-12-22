@@ -694,6 +694,7 @@ export class GameSync {
     const now = this.now();
     if (Number.isFinite(d.t)) this.hostClock.note(d.t, now);
     if (d.lv !== this.levelKey || !this.level) return; // not there yet
+    this._trackHeld(now); // (what you let go of since the last frame, before the host's older picture of it undoes that)
     if (d.cb && this.mirror) this.mirror.apply(d.cb, d.t);
     this._applyItems(d.it, d.t, now);
   }

@@ -364,13 +364,14 @@ export class LobbyLevel extends Level {
       g.font = `bold ${Math.round(H * 0.085)}px Georgia, serif`;
       g.fillText('HOW TO LAST THE NIGHT', W * 0.06, H * 0.13);
       const lines = [
-        'Move with your arms: push the ground and drag your hands back to go forward. Let go mid-swing to jump.',
-        'Push off trees, logs and walls to climb.',
+        'Move with your arms: push the ground and drag your hands back to go forward. Let go mid-swing to jump, and push off trees and walls to climb.',
         'Touch something and squeeze grip to pick it up. Let go mid-swing to throw.',
-        'Hold a board against a window or door and let go, then hit the nail at each end with the hammer.',
+        'Hold a board against a window or door and let go, then hit the nail at each end with a hammer. Press B to call your own. More planks are in the orange crates in the woods.',
         'Push a door open, or squeeze grip on its handle and pull. To bolt it, put your hand on the bolt inside and pull the trigger. A hand on a door holds it shut.',
-        'Press B for the build menu (the hammer), Y for the menu.',
-        `A run is ${NIGHTS} nights in the same cabin, and what you nail up stays up. From night 3 something crawls out of the woods: hit it with the hammer.`,
+        'The big flashlight clamps onto any window sill. Pull its trigger, and the flash drives off what is at that window.',
+        'If the lights die, the generator has broken down: follow the wire from behind the cabin into the woods and slap its lever.',
+        `A run is ${NIGHTS} nights in the same cabin, and what you nail up stays up. From night 3 something comes to pick your door locks: throw the bolt again.`,
+        'If one gets in it hunts you until sunrise. Whoever it catches is dead until then. When everyone is dead, the night is lost.',
         'To begin, throw the log or the sticks into the fire.',
       ];
       // The biggest writing that still fits on the paper.
@@ -386,7 +387,7 @@ export class LobbyLevel extends Level {
         for (const l of ls) { g.fillText(l, W * 0.08, y); y += H * size * 1.3; }
         y += H * size * 0.45;
       }
-    }, { px: 900 });
+    }, { px: 1100, glow: 0.2 }); // (the fire is behind you when you read it)
     paper.position.set(0, 1.38, -0.025);
     paper.scale.setScalar(1.0);
     grp.add(paper);

@@ -127,7 +127,7 @@ export class Director {
 
   _dayBanner() {
     const n = this.clock.night;
-    const sub = n === 3 ? 'Daylight. Something else will be out there tonight.'
+    const sub = n === 3 ? 'Daylight. Something new comes tonight, for the doors. Learn to use the bolts.'
       : n === NIGHTS ? 'The last day. Make every board count.'
       : this.clock.phase.hint;
     this.ctx.player.banner(`DAY ${n}`, sub);

@@ -555,6 +555,23 @@ test('the crates, the flashlight and who is dead: every headset has them as the 
   assert.equal(g.director.out.size, 0);
 });
 
+test('what a guest puts somewhere between two frames stays there, though the host is a moment behind', async () => {
+  const { host, guest, h, g, clock, step } = await twoInTheCabin();
+  for (const c of [h, g]) c.items.push(c.flashlight = Object.assign(new FakeItem('flashlight', 4), c.flashlight, { clamps: true }));
+  const lamp = guest.player.desktopHeld = g.flashlight;
+  lamp.heldBy = 'desktop';
+  await step(2);
+  assert.equal(h.flashlight.heldBy, 'remote');
+  // On a keyboard you let go when the key is pressed, not in the middle of a frame.
+  guest.player.desktopHeld = lamp.heldBy = null;
+  lamp.slot = { entrance: g.entrances[0] };
+  // The first thing to arrive is the host's picture of the moment before, with it still in your hands.
+  for (let i = 0; i < 4; i++) { clock.t += 50; host.frame(); await flush(); }
+  assert.equal(lamp.slot?.entrance, g.entrances[0]);
+  await step(1);
+  assert.deepEqual(h.news, [['_clampLamp', h.entrances[0]]]);
+});
+
 test("what's said to one headset alone goes no further, and gets through on a guest's too", async () => {
   const { host, guest, h, g, step } = await twoInTheCabin();
   const said = (game) => game.log.filter((e) => e[0] === 'banner').map((e) => e[1]);
