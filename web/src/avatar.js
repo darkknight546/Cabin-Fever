@@ -1,5 +1,7 @@
-// The player character: a gaunt young man in a grey hoodie with the hood up, dark trousers and
-// worn sneakers, with realistic hands (the art thread's assets/models/avatar.json).
+// The player character: a floating, tattered cloak with a dark hollow for a face, two glowing eyes
+// in it, a torn robe for a body and gaunt ash-grey hands with two fingers and a thumb (the art
+// thread's assets/models/avatar.json). No legs, like a Gorilla Tag body: the lower robe is cloth
+// (robe.js) that swings and trails as the figure moves and drags and folds on the ground.
 //
 // One class draws both you and the other players:
 //   new PlayerAvatar(parent, { local: true })   your own arms and hands only (the camera is inside
@@ -22,6 +24,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import * as PS1 from './ps1.js';
+import { RobeCloth } from './robe.js';
 
 const SIDES = ['L', 'R'];
 const SIGN = { L: -1, R: 1 };          // the character's left is -X (it faces -Z)
@@ -42,7 +45,7 @@ const THUMB_LENS = [0.036, 0.031, 0.026];
 const THUMB_DIR = new THREE.Vector3(0.55, -0.12, -0.83).normalize(); // right hand
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
-const _q = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -104,6 +107,7 @@ export class PlayerAvatar {
 
   /** Record each bone's rest (T-pose) transform and the body measurements the solver needs. */
   _measure(rootBone, eyes) {
+    this.thumbAxes = null;
     rootBone.updateWorldMatrix(true, true);
     const inv = _m2.copy(this.root.matrixWorld).invert();
     rootBone.traverse((b) => {
@@ -255,6 +259,17 @@ export class PlayerAvatar {
     }
     this._measure(this.bone('Hips'), eyes);
     this.hasLegs = SIDES.every((s) => this.bone(`UpperLeg.${s}`) && this.bone(`LowerLeg.${s}`) && this.bone(`Foot.${s}`));
+    // A model whose robe hangs on strands of bones (Robe00_0 ...) gets cloth: other players only.
+    this.robe = this.local ? null : RobeCloth.fromModel((n) => this.bone(n));
+    if (this.robe) {
+      const at = new THREE.Vector3(), q = new THREE.Quaternion(), from = this.dims.chestTop;
+      this.robeBody = {
+        at, q,   // where the body is now: chest top and facing, as _torso uses them
+        target: (rest, out) => out.copy(rest).sub(from).applyQuaternion(q).add(at),
+        groundY: (p) => this._groundY(p),
+        frame: (b, pos, dir, side, restDir, restSide) => this._frame(b, pos, dir, side, restDir, restSide),
+      };
+    }
 
     if (this.local) {
       // First person: keep only what's skinned to the arms (sleeves and hands).
@@ -328,7 +343,13 @@ export class PlayerAvatar {
     // The neck pivots behind and below the eyes; the shoulders hang from it.
     const neck = new THREE.Vector3(0, -0.1, 0.09).applyQuaternion(head.quat).add(head.pos);
     const chestTop = neck.clone().add(new THREE.Vector3(0, -Math.max(0.05, this.dims.dropToShoulders - 0.1), 0));
-    if (!this.local) this._torso(chestTop, bodyQ);
+    if (!this.local) {
+      this._torso(chestTop, bodyQ);
+      if (this.robe) {
+        this.robeBody.at.copy(chestTop); this.robeBody.q.copy(bodyQ);
+        this.robe.update(dt, this.robeBody);
+      }
+    }
     for (const s of SIDES) this._arm(s, chestTop, bodyQ, dt);
     if (!this.local) this._face(dt);
   }
@@ -488,14 +509,45 @@ export class PlayerAvatar {
     C.trigger = approach(C.trigger, flat ? 0 : 0.12 + P.trigger * 0.88, 18, dt);
     C.thumb = approach(C.thumb, flat ? 0 : P.thumb ? 1 : Math.max(P.grip, P.trigger) * 0.35, 14, dt);
     const fingerAxis = new THREE.Vector3(0, 0, -x); // rest-space axis that curls a finger toward the palm
-    const thumbAxis = new THREE.Vector3(-1, 0, 0);
     const amounts = { Index: C.trigger, Middle: C.grip, Ring: C.grip, Pinky: C.grip };
     const bend = [1.25, 1.5, 1.1];
     for (const [f, k] of Object.entries(amounts)) {
       for (let i = 0; i < 3; i++) this._curl(this.bone(`${f}${i + 1}.${s}`), fingerAxis, k * bend[i]);
     }
-    const thumbBend = [0.45, 0.7, 0.6];
-    for (let i = 0; i < 3; i++) this._curl(this.bone(`Thumb${i + 1}.${s}`), thumbAxis, C.thumb * thumbBend[i]);
+    // Resting on the buttons the thumb swings in along the side of the fingers and bends a little,
+    // more over a closed fist. It turns about its own axes (from the rest pose), so it folds cleanly.
+    const TA = this.thumbAxes?.[s] ?? this._thumbAxes(s);
+    if (TA) {
+      const k = C.thumb, g = Math.max(C.grip, C.trigger);
+      this._turn(this.bone(`Thumb1.${s}`), TA.swing, 0.5 * k, TA.bend, 0.1 * k);
+      this._curl(this.bone(`Thumb2.${s}`), TA.bend, (0.3 + 0.2 * g) * k);
+      this._curl(this.bone(`Thumb3.${s}`), TA.bend, (0.25 + 0.2 * g) * k);
+    }
+  }
+
+  /** Rest-space axes of a thumb: `bend` folds it toward the palm, `swing` brings it in beside the fingers. */
+  _thumbAxes(s) {
+    this.thumbAxes ||= {};
+    const P = (n) => this.bone(n)?.userData.restPos;
+    const t0 = P(`Thumb1.${s}`), t2 = P(`Thumb3.${s}`), h = P(`Hand.${s}`), m = P(`Middle1.${s}`);
+    if (!t0 || !t2 || !h || !m) return (this.thumbAxes[s] = null);
+    const along = t2.clone().sub(t0).normalize();
+    const fingers = m.clone().sub(h).normalize();
+    const palm = new THREE.Vector3(0, -1, 0);                       // rest pose: palms down
+    return (this.thumbAxes[s] = {
+      bend: new THREE.Vector3().crossVectors(along, palm).normalize(),
+      swing: new THREE.Vector3().crossVectors(along, fingers).normalize(),
+    });
+  }
+
+  /** Turn a bone from its rest pose by two rotations about rest-space axes (first a, then b). */
+  _turn(bone, axisA, a, axisB, b) {
+    if (!bone) return;
+    const W = bone.userData.restWorldQuat;
+    _q.setFromAxisAngle(axisA, a).multiply(_q2.setFromAxisAngle(axisB, b));
+    _q.premultiply(_q2.copy(W).invert()).multiply(W);
+    bone.quaternion.copy(bone.userData.restLocal).multiply(_q);
+    bone.updateMatrixWorld(true);
   }
 
   /** Place a bone at pos, pointing along dir with n as its bend axis, measured against its rest pose. */
