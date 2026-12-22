@@ -210,3 +210,30 @@ export function seeded(seed = 1) {
   let s = Math.floor(seed * 2654435761) % 2147483647 || 1;
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
+
+/**
+ * Draws parts into a batch and makes them solid in one go, so what you touch is what you see.
+ * at: a matrix that places everything made with it (a chair, a table).
+ * solidAt: where that ends up in the world, when the batch is a moving thing's own.
+ * Parts are small enough to be seen past unless they say {thin: false}.
+ */
+export function solids(b, level, at = null, solidAt = at) {
+  const put = (m, by) => (by ? new THREE.Matrix4().multiplyMatrices(by, m) : m);
+  return {
+    /** A box [w, h, d]. */
+    box(key, size, m, shade, tile = 0.6, o = {}) {
+      b.add(key, box(...size, tile), put(m, at), shade);
+      level.solidBox(size, put(m, solidAt), { thin: true, ...o });
+    },
+    /** A round thing along Y: r at the foot, rTop at the top. */
+    round(key, r, rTop, h, m, shade, sides = 8, o = {}) {
+      b.add(key, new THREE.CylinderGeometry(rTop, r, h, sides), put(m, at), shade);
+      level.solidPost([0, -h / 2, 0], [0, h / 2, 0], r, rTop, { thin: true, ...o, matrix: put(m, solidAt) });
+    },
+    /** A piece of firewood along Y. */
+    log(r, h, m, shade, capShade, o) {
+      b.addLog('firewood', 'logEnd', log(r, h, o), put(m, at), shade, capShade);
+      level.solidPost([0, -h / 2, 0], [0, h / 2, 0], r, r, { thin: true, matrix: put(m, solidAt) });
+    },
+  };
+}

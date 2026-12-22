@@ -1,5 +1,5 @@
-// A small collision world: boxes, round posts, convex lumps and the exact skins of props (all
-// optionally rotated), plus a sphere sweep. It answers the one question the arm locomotion asks:
+// A small collision world: boxes, round posts and the exact skins of anything else (all optionally
+// rotated), plus a sphere sweep. It answers the one question the arm locomotion asks:
 // "if I sweep a sphere from here, what do I hit first?"
 //
 // Everything solid in the game has one of these shapes, and a whole forest of them is loaded at
@@ -7,7 +7,6 @@
 // passes through. Something that moves (a door, a monster's arm) has to say so: the shapes' own
 // setters do it, and anything changing a shape by hand calls world.moved(shape).
 import * as THREE from 'three';
-import { ConvexHull } from 'three/addons/math/ConvexHull.js';
 
 const _local = new THREE.Vector3();
 const _closest = new THREE.Vector3();
@@ -227,83 +226,6 @@ export class PostCollider extends Collider {
     let best = Math.min(at(t0), at(t1));
     if (qa > 1e-9) best = Math.min(best, at(Math.max(t0, Math.min(t1, -qb / (2 * qa)))));
     return best < 0;
-  }
-}
-
-/**
- * A lump with flat sides (a rock, a tent, a gable end): the tightest skin round a set of points.
- * points: [[x, y, z], ...] or Vector3s, in world space.
- */
-export class HullCollider extends Collider {
-  constructor(points, owner = null) {
-    super(owner);
-    const shape = Array.isArray(points) ? hullOf(points) : points;
-    this._set(shape.points, shape.faces);
-  }
-
-  /** A copy of a shape from hullOf(), placed by a matrix. */
-  static placed(shape, matrix, owner = null) {
-    return new HullCollider({ points: shape.points.map((p) => p.clone().applyMatrix4(matrix)), faces: shape.faces }, owner);
-  }
-
-  _set(points, faces) {
-    this.points = points;
-    const box = new THREE.Box3().setFromPoints(points);
-    box.getCenter(this.center);
-    this._size = box.getSize(new THREE.Vector3());
-    let r = 0;
-    for (const p of points) r = Math.max(r, p.distanceToSquared(this.center));
-    this.boundRadius = Math.sqrt(r);
-    // Each face: its three corners and its plane (facing outward).
-    this.faces = [];
-    for (const [i, j, k] of faces) {
-      const a = points[i], b = points[j], c = points[k];
-      const normal = new THREE.Vector3().subVectors(c, b).cross(_p.subVectors(a, b));
-      const area = normal.length();
-      if (area < 1e-10) continue; // a sliver
-      normal.divideScalar(area);
-      if (normal.dot(_p.subVectors(a, this.center)) < 0) normal.negate();
-      this.faces.push({ a, b, c, normal, w: normal.dot(a) });
-    }
-  }
-
-  _reach(out) { out.x = this._size.x / 2; out.z = this._size.z / 2; }
-
-  penetration(point, radius, outNormal) {
-    if (this._far(point, radius)) return -1;
-    let best = -Infinity, face = null;
-    for (const f of this.faces) {
-      const d = f.normal.dot(point) - f.w;
-      if (d >= radius) return -1;
-      if (d > best) { best = d; face = f; }
-    }
-    if (!face) return -1;
-    if (best <= 0) { outNormal.copy(face.normal); return radius - best; } // centre inside
-    // Just outside: near an edge or a corner the true nearest point isn't straight below a face.
-    let nearest = Infinity;
-    for (const f of this.faces) {
-      if (f.normal.dot(point) - f.w <= 0) continue;
-      _tri.set(f.a, f.b, f.c).closestPointToPoint(point, _a);
-      const d2 = _a.distanceToSquared(point);
-      if (d2 < nearest) { nearest = d2; _closest.copy(_a); }
-    }
-    const d = Math.sqrt(nearest);
-    if (d >= radius) return -1;
-    if (d > 1e-6) outNormal.subVectors(point, _closest).divideScalar(d); else outNormal.copy(face.normal);
-    return radius - d;
-  }
-
-  blocksLine(from, dir, len) {
-    let t0 = 0, t1 = len, outside = false;
-    for (const f of this.faces) {
-      const o = f.normal.dot(from) - f.w, d = f.normal.dot(dir);
-      if (o > 0) outside = true;
-      if (Math.abs(d) < 1e-9) { if (o > 0) return false; continue; }
-      const t = -o / d;
-      if (d < 0) { if (t > t0) t0 = t; } else if (t < t1) t1 = t;
-      if (t0 > t1) return false;
-    }
-    return outside; // a line starting inside isn't blocked
   }
 }
 
@@ -534,37 +456,6 @@ export class SkinCollider extends Collider {
     }
     return false;
   }
-}
-
-/**
- * The skin round a cloud of points (a geometry's corners, say): {points, faces: [[i, j, k], ...]}.
- * Work it out once per prop, then place it with HullCollider.placed.
- */
-export function hullOf(points) {
-  const pts = [], seen = new Set();
-  for (const p of points) { // each corner once
-    const v = p.isVector3 ? p.clone() : new THREE.Vector3(...p);
-    const key = `${Math.round(v.x * 1e3)},${Math.round(v.y * 1e3)},${Math.round(v.z * 1e3)}`;
-    if (!seen.has(key)) { seen.add(key); pts.push(v); }
-  }
-  const hull = new ConvexHull().setFromPoints(pts);
-  const out = [], index = new Map(), faces = [];
-  const id = (v) => { if (!index.has(v)) { index.set(v, out.length); out.push(v.clone()); } return index.get(v); };
-  for (const f of hull.faces) {
-    // A face is a loop of edges; cut it into triangles.
-    const loop = [];
-    let e = f.edge;
-    do { loop.push(id(e.head().point)); e = e.next; } while (e !== f.edge);
-    for (let i = 1; i < loop.length - 1; i++) faces.push([loop[0], loop[i], loop[i + 1]]);
-  }
-  return { points: out, faces };
-}
-
-/** hullOf() for a geometry (in its own space). */
-export function hullOfGeometry(geo) {
-  const pos = geo.attributes.position, pts = [];
-  for (let i = 0; i < pos.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i));
-  return hullOf(pts);
 }
 
 // ---------- the world ----------

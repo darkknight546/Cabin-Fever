@@ -36,23 +36,24 @@ export function buildTent(b, level, { x, z, yaw = 0, width = 2.0, height = 1.4, 
     sheet(6, 4, side(s, false), tone(1));
     sheet(4, 3, side(s, true), tone(0.42));           // the inside, in shadow
     sheet(6, 1, (u, v) => [s * (hw + 0.012 - v * 0.05), 0.012 + v * 0.09, (u - 0.5) * (depth + 0.17)], tone(0.6)); // muddy hem
-    const slope = Math.atan2(hw, top), len = Math.hypot(hw, top);
-    level.solidBox([0.035, len, depth + 0.16], at([s * hw / 2 - s * 0.012, top / 2, 0], [0, 0, s * slope]));
+    // Solid as it hangs: a slab bent to the canvas, from its outside to its inside.
+    const slab = new THREE.BoxGeometry(1, 1, 1, 6, 4, 1), p = slab.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, ...side(s, p.getZ(i) < 0)(p.getX(i) + 0.5, p.getY(i) + 0.5));
+    level.solidGeometry(slab, { matrix: M });
   }
 
   // ---------- the ends: closed at the back, the door tied open at the front ----------
-  const wall = (pts, tint, solid = true) => {
-    const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([px, py]) => new THREE.Vector2(px, py))));
-    return { add: (zz, dark) => { b.add('canvas', projectUV(g.clone().translate(0, 0, zz), 0.9), M, dark ? tone(0.4) : tint); },
-      solid: (zz) => solid && level.solidHull(pts.flatMap(([px, py]) => [[px, py, zz - 0.014], [px, py, zz + 0.014]]), { matrix: M }) };
+  const CLOTH = 0.012;
+  const wall = (pts, z, facing, tint) => { // facing 1 to the front, -1 to the back: its outside, its inside in shadow, solid between
+    const shape = new THREE.Shape(pts.map(([px, py]) => new THREE.Vector2(px, py)));
+    for (const [zz, t] of [[z, tint], [z - facing * CLOTH, tone(0.4)]]) b.add('canvas', projectUV(new THREE.ShapeGeometry(shape).translate(0, 0, zz), 0.9), M, t);
+    level.solidGeometry(new THREE.ExtrudeGeometry(shape, { depth: CLOTH, bevelEnabled: false }).translate(0, 0, facing > 0 ? z - CLOTH : z), { matrix: M });
   };
-  const back = wall([[-hw, 0], [hw, 0], [0, top]], tone(0.85));
-  back.add(-hd, false); back.add(-hd + 0.012, true); back.solid(-hd);
+  wall([[-hw, 0], [hw, 0], [0, top]], -hd, -1, tone(0.85));
   for (const s of [-1, 1]) {
     const edge = hw * DOOR;
     const pts = [[s * hw, 0], [0, top], [s * 0.01, top - 0.06], [s * edge * 0.52, top * 0.44], [s * edge, 0]];
-    const front = wall(s > 0 ? pts : pts.reverse(), tone(0.92));
-    front.add(hd, false); front.add(hd - 0.012, true); front.solid(hd);
+    wall(s > 0 ? pts : pts.reverse(), hd, 1, tone(0.92));
     // The flap itself: rolled up along the edge of the doorway and tied in the middle.
     const roll = [[s * 0.03, top - 0.14, hd + 0.02], [s * edge * 0.55, top * 0.44, hd + 0.05], [s * (edge + 0.03), 0.02, hd + 0.03]];
     for (let i = 0; i < 2; i++) {

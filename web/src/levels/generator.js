@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { paintedPanel } from './common.js';
-import { Batch, box, log, projectUV, between, xform, seeded } from './build.js';
+import { Batch, box, log, projectUV, between, xform, seeded, solids } from './build.js';
 
 /** Where the lean-to stands. Its open side (+Z before turning) faces back down the trail. */
 export const GENERATOR = { x: 17.6, z: -56.3, yaw: -0.24, clearing: 5.2 };
@@ -88,7 +88,7 @@ export class Generator {
     this.level = level;
     const G = generatorMatrix();
     const at = (pos, rot) => new THREE.Matrix4().multiplyMatrices(G, xform(pos, rot));
-    const place = (p) => new THREE.Vector3(...p).applyMatrix4(G);
+    const place = (p) => new THREE.Vector3(...p).applyMatrix4(G), S = solids(b, level, G);
     this.pos = place([0, 0.6, 0]);
     this.on = null;
     this.throwT = 0; // the lever, 0 down (off) to 1 up (on)
@@ -118,41 +118,42 @@ export class Generator {
       // Built lying down and stood on end, so the grain runs up the plank.
       b.add('plank', box(h, 0.27, 0.03, 1.1), at([-1.42 + i * 0.284, 0.06 + h / 2, -0.98], [0, 0, Math.PI / 2 + (rnd() - 0.5) * 0.02]), 0.42 + rnd() * 0.16);
     }
-    level.solidBox([3.14, 1.72, 0.04], at([0, 0.92, -0.98]));
+    level.solidBox([3.14, 1.66, 0.03], at([0, 0.89, -0.98]));
     for (let i = 0; i < 6; i++) b.add('plank', box(0.03, 0.2, 1.9, 0.8), at([-1.6, 0.2 + i * 0.23, 0.02], [(rnd() - 0.5) * 0.02, 0, 0]), 0.4 + rnd() * 0.18);
-    level.solidBox([0.05, 1.4, 1.9], at([-1.6, 0.8, 0.02]));
+    level.solidBox([0.032, 1.35, 1.9], at([-1.6, 0.775, 0.02]));
 
     // Oil drums and a jerrycan.
     for (const [x, z, color] of [[-2.1, 0.35, 0x2c4a52], [-2.25, -0.4, 0x5c3a20]]) {
-      b.add('paint', new THREE.CylinderGeometry(0.29, 0.29, 0.88, 12), at([x, 0.44, z]), color);
-      for (const y of [0.02, 0.3, 0.6, 0.87]) b.add('paint', new THREE.CylinderGeometry(0.302, 0.302, 0.03, 12), at([x, y, z]), new THREE.Color(color).multiplyScalar(0.7));
-      level.solidPost([x, 0, z], [x, 0.885, z], 0.3, 0.3, { matrix: G });
+      S.round('paint', 0.29, 0.29, 0.88, xform([x, 0.44, z]), color, 12);
+      for (const y of [0.02, 0.3, 0.6, 0.87]) S.round('paint', 0.302, 0.302, 0.03, xform([x, y, z]), new THREE.Color(color).multiplyScalar(0.7), 12);
     }
-    b.add('paint', box(0.16, 0.4, 0.32, 1), at([-1.25, 0.2, 0.72], [0, 0.4, 0]), 0x5a1a12);
-    b.add('paint', box(0.04, 0.05, 0.16, 1), at([-1.25, 0.43, 0.72], [0, 0.4, 0]), 0x3a120c);
-    level.solidBox([0.16, 0.45, 0.32], at([-1.25, 0.225, 0.72], [0, 0.4, 0]));
+    S.box('paint', [0.16, 0.4, 0.32], xform([-1.25, 0.2, 0.72], [0, 0.4, 0]), 0x5a1a12, 1);
+    S.box('paint', [0.04, 0.05, 0.16], xform([-1.25, 0.43, 0.72], [0, 0.4, 0]), 0x3a120c, 1);
 
     // ---------- the set itself (its own mesh, because it shudders while it runs) ----------
     const eb = new Batch();
-    const P = (geo, pos, color, rot) => eb.add('paint', geo, xform(pos, rot), color);
-    const X = [0, 0, Math.PI / 2]; // a cylinder lying along the set
-    for (const z of [-0.27, 0.27]) P(box(1.9, 0.09, 0.08, 1), [-0.1, 0.05, z], 0x26282a);
-    for (const x of [-0.85, 0.6]) P(box(0.08, 0.08, 0.6, 1), [x, 0.1, 0], 0x26282a);
-    P(box(0.7, 0.46, 0.44, 1), [-0.4, 0.38, 0], 0x5e2118);                     // engine block
-    P(box(0.54, 0.15, 0.3, 1), [-0.4, 0.68, 0], 0x2e2d2a);                     // head
-    for (let i = 0; i < 4; i++) P(box(0.05, 0.05, 0.34, 1), [-0.6 + i * 0.13, 0.77, 0], 0x1c1c1b);
-    P(box(0.08, 0.6, 0.52, 1), [-0.82, 0.42, 0], 0x1d1f20);                    // radiator
-    for (let i = 0; i < 6; i++) P(box(0.02, 0.03, 0.44, 1), [-0.865, 0.2 + i * 0.09, 0], 0x4a4c4c);
-    P(new THREE.CylinderGeometry(0.2, 0.2, 0.09, 14), [0.02, 0.36, 0], 0x202224, X); // flywheel
-    P(new THREE.CylinderGeometry(0.21, 0.21, 0.5, 14), [0.36, 0.36, 0], 0x39444a, X); // alternator
-    P(new THREE.CylinderGeometry(0.14, 0.17, 0.1, 14), [0.66, 0.36, 0], 0x272b2d, X);
-    P(box(0.3, 0.16, 0.2, 1), [0.36, 0.62, 0], 0x4a4f4c);                      // terminal box
-    P(box(0.62, 0.2, 0.36, 1), [-0.42, 0.98, -0.02], 0x6e2c1e);                // fuel tank on its brackets
-    for (const x of [-0.66, -0.18]) P(box(0.03, 0.22, 0.3, 1), [x, 0.8, -0.02], 0x222222);
-    P(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 8), [-0.6, 1.1, 0], 0x111111);
-    P(new THREE.CylinderGeometry(0.075, 0.075, 0.18, 10), [-0.12, 0.8, 0.16], 0x33372f, X); // air filter
-    P(new THREE.CylinderGeometry(0.035, 0.035, 1.75, 7), [-0.16, 1.6, -0.17], 0x3a2016);    // exhaust, out through the roof
-    P(new THREE.CylinderGeometry(0.06, 0.06, 0.42, 9), [-0.16, 1.15, -0.17], 0x46281a);
+    // Drawn from its own middle, and solid where that stands.
+    const E = solids(eb, level, null, at([-0.2, 0, -0.15])), solid = { thin: false };
+    const block = (size, pos, color) => E.box('paint', size, xform(pos), color, 1, solid);
+    const drum = (r, rTop, h, sides, pos, color, rot) => E.round('paint', r, rTop, h, xform(pos, rot), color, sides, solid);
+    const X = [0, 0, Math.PI / 2]; // a drum lying along the set
+    for (const z of [-0.27, 0.27]) block([1.9, 0.09, 0.08], [-0.1, 0.05, z], 0x26282a);
+    for (const x of [-0.85, 0.6]) block([0.08, 0.08, 0.6], [x, 0.1, 0], 0x26282a);
+    block([0.7, 0.46, 0.44], [-0.4, 0.38, 0], 0x5e2118);                       // engine block
+    block([0.54, 0.15, 0.3], [-0.4, 0.68, 0], 0x2e2d2a);                       // head
+    for (let i = 0; i < 4; i++) block([0.05, 0.05, 0.34], [-0.6 + i * 0.13, 0.77, 0], 0x1c1c1b);
+    block([0.08, 0.6, 0.52], [-0.82, 0.42, 0], 0x1d1f20);                      // radiator
+    for (let i = 0; i < 6; i++) eb.add('paint', box(0.02, 0.03, 0.44, 1), xform([-0.865, 0.2 + i * 0.09, 0]), 0x4a4c4c);
+    drum(0.2, 0.2, 0.09, 14, [0.02, 0.36, 0], 0x202224, X);                    // flywheel
+    drum(0.21, 0.21, 0.5, 14, [0.36, 0.36, 0], 0x39444a, X);                   // alternator
+    drum(0.17, 0.14, 0.1, 14, [0.66, 0.36, 0], 0x272b2d, X);
+    block([0.3, 0.16, 0.2], [0.36, 0.62, 0], 0x4a4f4c);                        // terminal box
+    block([0.62, 0.2, 0.36], [-0.42, 0.98, -0.02], 0x6e2c1e);                  // fuel tank on its brackets
+    for (const x of [-0.66, -0.18]) block([0.03, 0.22, 0.3], [x, 0.8, -0.02], 0x222222);
+    drum(0.03, 0.03, 0.05, 8, [-0.6, 1.1, 0], 0x111111);
+    drum(0.075, 0.075, 0.18, 10, [-0.12, 0.8, 0.16], 0x33372f, X);             // air filter
+    drum(0.035, 0.035, 1.75, 7, [-0.16, 1.6, -0.17], 0x3a2016);                // exhaust, out through the roof
+    drum(0.06, 0.06, 0.42, 9, [-0.16, 1.15, -0.17], 0x46281a);
     this.engine = new THREE.Group();
     this.engine.matrixAutoUpdate = true;
     this.engine.position.copy(place([-0.2, 0, -0.15]));
@@ -160,20 +161,12 @@ export class Generator {
     eb.build(this.engine, { paint: level.mats.paint });
     level.group.add(this.engine);
     this.enginePos = this.engine.position.clone();
-    const E = at([-0.2, 0, -0.15]), solidE = (size, pos) => level.solidBox(size, E.clone().multiply(xform(pos)));
-    solidE([1.9, 0.14, 0.62], [-0.1, 0.07, 0]);
-    solidE([0.76, 0.66, 0.46], [-0.42, 0.45, 0]);
-    solidE([0.08, 0.6, 0.52], [-0.82, 0.42, 0]);
-    solidE([0.64, 0.3, 0.38], [-0.42, 0.94, -0.02]);
-    level.solidPost([-0.03, 0.36, 0], [0.71, 0.36, 0], 0.21, 0.2, { matrix: E });
-    solidE([0.3, 0.16, 0.2], [0.36, 0.62, 0]);
-    level.solidPost([-0.16, 0.7, -0.17], [-0.16, 2.45, -0.17], 0.05, 0.036, { matrix: E });
 
     // ---------- the control box and its lever ----------
     const cx = 1.15, cz = 0.5;
-    for (const s of [-0.17, 0.17]) b.add('paint', box(0.04, 0.8, 0.04, 1), at([cx + s, 0.4, cz]), 0x26282a);
-    b.add('paint', box(0.46, 0.6, 0.17, 1), at([cx, 1.06, cz]), 0x4c5450);
-    b.add('paint', box(0.5, 0.03, 0.22, 1), at([cx, 1.375, cz + 0.01]), 0x3a403d);
+    for (const s of [-0.17, 0.17]) S.box('paint', [0.04, 0.8, 0.04], xform([cx + s, 0.4, cz]), 0x26282a, 1);
+    S.box('paint', [0.46, 0.6, 0.17], xform([cx, 1.06, cz]), 0x4c5450, 1, solid);
+    S.box('paint', [0.5, 0.03, 0.22], xform([cx, 1.375, cz + 0.01]), 0x3a403d, 1);
     b.add('paint', box(0.1, 0.36, 0.012, 1), at([cx, 0.98, cz + 0.09]), 0x161817); // the lever's slot
     for (const s of [-0.13, 0.13]) {
       b.add('paint', new THREE.CylinderGeometry(0.048, 0.048, 0.02, 14), at([cx + s, 1.27, cz + 0.09], [Math.PI / 2, 0, 0]), 0x1a1c1b);
@@ -198,9 +191,9 @@ export class Generator {
     lever.rotation.order = 'YXZ';
     level.group.add(lever);
     this.leverPos = place([cx, 1.0, cz + 0.2]);
-    // Touch the box or its lever to throw it.
-    level.solidBox([0.46, 0.62, 0.17], at([cx, 1.06, cz]), { owner: 'generator' });
-    level.solidBox([0.15, 0.44, 0.2], at([cx, 1.0, cz + 0.18]), { owner: 'generator', thin: true });
+    // The lever itself, wherever it is: touch it to throw it.
+    this.leverArm = level.solidPost([0, 0, 0], [0, 1, 0], 0.016, 0.016, { owner: 'generator', thin: true });
+    this.leverGrip = level.solidPost([0, 0, 0], [0, 1, 0], 0.03, 0.03, { owner: 'generator', thin: true });
     // A pilot light: green while it runs, blinking red when it's stopped. It shows a long way off.
     this.pilotMats = { on: new THREE.MeshBasicMaterial({ color: 0x3fae4a }), off: new THREE.MeshBasicMaterial({ color: 0xff2a14, fog: false }), dark: new THREE.MeshBasicMaterial({ color: 0x240805 }) };
     this.pilot = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), this.pilotMats.on);
@@ -231,7 +224,14 @@ export class Generator {
     this.time += dt;
     this.on = on;
     this.throwT += ((on ? 1 : 0) - this.throwT) * Math.min(1, dt * 14);
-    this.lever.rotation.x = 0.8 - 1.6 * this.throwT;
+    const tilt = 0.8 - 1.6 * this.throwT;
+    if (tilt !== this.lever.rotation.x) {
+      this.lever.rotation.x = tilt;
+      this.lever.updateMatrix();
+      const at = (x, z) => new THREE.Vector3(x, 0, z).applyMatrix4(this.lever.matrix);
+      this.leverArm.setEnds(at(0, 0), at(0, 0.2));
+      this.leverGrip.setEnds(at(-0.065, 0.2), at(0.065, 0.2));
+    }
     this.shake += ((on ? 1 : 0) - this.shake) * Math.min(1, dt * 2.5);
     const s = this.shake * 0.0035, t = this.time * 52;
     this.engine.position.set(this.enginePos.x + Math.sin(t) * s, this.enginePos.y + Math.abs(Math.sin(t * 0.73)) * s, this.enginePos.z + Math.cos(t * 1.13) * s);

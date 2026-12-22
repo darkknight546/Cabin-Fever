@@ -1,13 +1,15 @@
-// The shapes things are made of (boxes, round posts, lumps) and the grid that finds them.
+// The shapes things are made of (boxes, round posts, exact skins) and the grid that finds them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { CollisionWorld, BoxCollider, PostCollider, HullCollider, hullOf, hullOfGeometry, segmentBlocked } from '../src/collision.js';
+import { CollisionWorld, BoxCollider, PostCollider, Skin, SkinCollider, segmentBlocked } from '../src/collision.js';
 import { seeded } from '../src/levels/build.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const near = (a, e, tol = 0.01, what = '') => assert.ok(Math.abs(a - e) <= tol, `${what} ${a} not within ${tol} of ${e}`);
 const cast = (w, from, dir, r = 0.05, far = 20) => w.sphereCast(from, r, dir.clone().normalize(), far, true);
+const skin = (geo, matrix = new THREE.Matrix4()) => new SkinCollider(new Skin().setGeometry(geo), matrix);
+const prism = (pts, depth) => new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth, bevelEnabled: false });
 
 test('a round trunk is round: every side is the same distance away', () => {
   const w = new CollisionWorld();
@@ -41,10 +43,10 @@ test('a fallen log and a leaning trunk are solid along their whole length', () =
   assert.equal(cast(w, V(3.2, 3, 0.2), V(0, -1, 0)), null);
 });
 
-test('a lump of points is solid, with its flat sides where they look', () => {
+test('a geometry is solid with its sides exactly where they look', () => {
   // A ridge tent: a triangular prism, 2 m wide, 1.5 m high, 2.4 m long.
   const w = new CollisionWorld();
-  w.add(new HullCollider([[-1, 0, 0], [1, 0, 0], [0, 1.5, 0], [-1, 0, 2.4], [1, 0, 2.4], [0, 1.5, 2.4]]));
+  w.add(skin(prism([[-1, 0], [1, 0], [0, 1.5]], 2.4)));
   const side = cast(w, V(4, 0.75, 1.2), V(-1, 0, 0));
   const slant = Math.hypot(1, 1.5); // the wall leans: the ball meets it a little before the line does
   near(side.distance, 4 - 0.5 - 0.05 * slant / 1.5, 0.004);
@@ -54,19 +56,29 @@ test('a lump of points is solid, with its flat sides where they look', () => {
   assert.equal(cast(w, V(1.2, 1.2, -3), V(0, 0, 1)), null); // past the slope
 });
 
-test("a rock's hitbox follows the rock's own shape", () => {
-  const geo = new THREE.IcosahedronGeometry(1, 0);
-  const shape = hullOfGeometry(geo);
-  assert.equal(shape.points.length, 12);
-  assert.equal(shape.faces.length, 20);
+test("a rock's hitbox follows the rock's own shape, wherever it stands", () => {
+  const geo = new THREE.IcosahedronGeometry(1, 0), pos = geo.attributes.position;
   const m = new THREE.Matrix4().compose(V(20, 0.5, -30), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), 0.7), V(1.5, 0.8, 1.5));
   const w = new CollisionWorld();
-  w.add(HullCollider.placed(shape, m));
-  for (const p of shape.points) {
-    const corner = p.clone().applyMatrix4(m), out = corner.clone().sub(V(20, 0.5, -30)).normalize();
+  w.add(skin(geo, m));
+  for (let i = 0; i < pos.count; i++) {
+    const corner = V(0, 0, 0).fromBufferAttribute(pos, i).applyMatrix4(m), out = corner.clone().sub(V(20, 0.5, -30)).normalize();
     const hit = cast(w, corner.clone().addScaledVector(out, 2), out.clone().negate());
     near(hit.distance, 2 - 0.05, 0.02, 'corner');
   }
+});
+
+test('hollows stay hollow, and thin cloth stops you from either side', () => {
+  const w = new CollisionWorld();
+  w.add(skin(prism([[-1, 0], [1, 0], [1, 1], [0.3, 1], [0.3, 0.2], [-0.3, 0.2], [-0.3, 1], [-1, 1]], 0.5))); // a block with a slot in it
+  near(cast(w, V(0, 3, 0.25), V(0, -1, 0)).distance, 3 - 0.2 - 0.05, 0.003, 'down into the slot');
+  near(cast(w, V(0.7, 3, 0.25), V(0, -1, 0)).distance, 2 - 0.05, 0.003, 'the block beside it');
+  const sheet = new THREE.BoxGeometry(1, 1, 1, 6, 4, 1), p = sheet.attributes.position; // slack canvas, 1 cm thick
+  for (let i = 0; i < p.count; i++) p.setZ(i, (p.getZ(i) + 0.5) * 0.01 + 0.1 * Math.cos(p.getX(i) * Math.PI) * Math.cos(p.getY(i) * Math.PI));
+  w.add(skin(sheet, new THREE.Matrix4().setPosition(9, 1, 0)));
+  near(cast(w, V(9, 1, 2), V(0, 0, -1)).distance, 2 - 0.11 - 0.05, 0.003, 'from the front, where it bulges');
+  near(cast(w, V(9, 1, -2), V(0, 0, 1)).distance, 2 + 0.1 - 0.05, 0.003, 'from behind');
+  near(cast(w, V(9.48, 1, 2), V(0, 0, -1)).distance, 2 - 0.02 - 0.05, 0.01, 'near its edge');
 });
 
 test('sweeps never tunnel, wherever they come from', () => {
@@ -79,7 +91,7 @@ test('sweeps never tunnel, wherever they come from', () => {
     const kind = i % 3;
     const shape = kind === 0 ? new BoxCollider(c, V(r(0.1, 2), r(0.1, 2), r(0.1, 2)), new THREE.Quaternion().setFromEuler(new THREE.Euler(r(-3, 3), r(-3, 3), r(-3, 3))))
       : kind === 1 ? new PostCollider(c, c.clone().add(V(r(-3, 3), r(-3, 3), r(-3, 3))), r(0.1, 0.6), r(0.05, 0.6))
-        : HullCollider.placed(hullOfGeometry(new THREE.DodecahedronGeometry(r(0.3, 1.5), 0)), new THREE.Matrix4().makeRotationY(r(0, 6)).setPosition(c));
+        : skin(new THREE.DodecahedronGeometry(r(0.3, 1.5), 0), new THREE.Matrix4().makeRotationY(r(0, 6)).setPosition(c));
     w.add(shape);
     const from = shape.center.clone().add(V(r(-1, 1), r(-1, 1), r(-1, 1)).normalize().multiplyScalar(6));
     if (shape.penetration(from, 0.1, n) > 0) continue;
@@ -145,10 +157,4 @@ test('hands pass through what only blocks heads', () => {
   assert.ok(w.sphereCast(V(0, 1, 2), 0.15, V(0, 0, -1), 5, false));
   c.enabled = false;
   assert.equal(w.sphereCast(V(0, 1, 2), 0.15, V(0, 0, -1), 5, false), null);
-});
-
-test('hullOf keeps only the outer points', () => {
-  const shape = hullOf([[0, 0, 0], [2, 0, 0], [0, 2, 0], [0, 0, 2], [0.2, 0.2, 0.2], [0.4, 0.1, 0.3]]);
-  assert.equal(shape.points.length, 4);
-  assert.equal(shape.faces.length, 4);
 });

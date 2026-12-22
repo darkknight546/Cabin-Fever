@@ -15,7 +15,7 @@ import { Director } from '../game/director.js';
 import { FloorMap, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
 import { Generator, buildWire, GENERATOR, TRAIL } from './generator.js';
-import { Batch, box, xform, seeded } from './build.js';
+import { Batch, box, xform, seeded, solids } from './build.js';
 import {
   H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE,
   cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps,
@@ -90,7 +90,7 @@ export class CabinLevel extends Level {
     const porch = buildPorch(b, this);
     buildInterior(b, this);
     this.addCollider(new BoxCollider(new THREE.Vector3(0, FLOOR / 2, 0), new THREE.Vector3(IN_X, FLOOR / 2, IN_Z)));
-    for (const e of this.entrances) if (e.kind === 'window') { curtains(b, e); this._sash(b, e); }
+    for (const e of this.entrances) if (e.kind === 'window') { curtains(b, this, e); this._sash(b, e); }
     this._lamps(b);
     this._fuseBox(b);
     buildWire(b, this);
@@ -153,7 +153,7 @@ export class CabinLevel extends Level {
   _wall(b, name, w) {
     const ops = OPENINGS.filter(o => o.wall === name).sort((a, c) => a.u - c.u)
       .map(o => ({ ...(o.kind === 'door' ? DOOR : WINDOW), ...o }));
-    buildWall(b, name, w, ops);
+    buildWall(b, this, w, ops);
     // Solid wall between and around the openings. Front and back walls run to the outer corners.
     const ext = w.along === 'x' ? R : 0;
     let cursor = w.from - ext;
@@ -176,13 +176,12 @@ export class CabinLevel extends Level {
     this.addCollider(new BoxCollider(center, half));
   }
 
-  /** The log ends crossing at each corner, outside the room. */
+  /** The ends of the logs, sticking out past each corner of the cabin: a stack along each wall. */
   _corners() {
-    const ext = 0.24, half = R + ext / 2;
+    const ext = 0.24, out = R + ext / 2;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      this.addCollider(new BoxCollider(
-        new THREE.Vector3(sx * (HALF_X + ext / 2), H / 2, sz * (HALF_Z + ext / 2)),
-        new THREE.Vector3(half, H / 2, half)));
+      this.addCollider(new BoxCollider(new THREE.Vector3(sx * (HALF_X + out), H / 2, sz * HALF_Z), new THREE.Vector3(ext / 2, H / 2, R)));
+      this.addCollider(new BoxCollider(new THREE.Vector3(sx * HALF_X, (H + R) / 2, sz * (HALF_Z + out)), new THREE.Vector3(R, (H + R) / 2, ext / 2)));
     }
   }
 
@@ -493,10 +492,7 @@ export class CabinLevel extends Level {
     const at = (u, y) => e.center.clone().addScaledVector(e.along, u).setY(y).toArray();
     const w = e.width - 0.05, fw = 0.045, mid = (e.top + e.bottom) / 2;
     const lo = e.bottom + 0.012, hi = e.top - 0.012;
-    const bar = (bw, bh, bd, u, y) => {
-      b.add('trim', box(bw, bh, bd, 0.6), xform(at(u, y), [0, yaw, 0]), 0.72);
-      this.solidBox([bw, bh, bd], xform(at(u, y), [0, yaw, 0]), { thin: true });
-    };
+    const S = solids(b, this), bar = (bw, bh, bd, u, y) => S.box('trim', [bw, bh, bd], xform(at(u, y), [0, yaw, 0]), 0.72);
     bar(w, fw, 0.04, 0, lo + fw / 2);
     bar(w, fw, 0.04, 0, hi - fw / 2);
     bar(w, 0.04, 0.05, 0, mid);
@@ -527,19 +523,18 @@ export class CabinLevel extends Level {
   /** Two shaded lamps hanging from the beams, fed by the generator out in the woods. */
   _lamps(b) {
     this.lamps = [];
-    const beam = H - 0.2;
+    const beam = H - 0.2, S = solids(b, this);
     for (const x of [-1.5, 1.5]) {
       const y = 2.04, z = 0.0;
       b.add('paint', new THREE.CylinderGeometry(0.005, 0.005, beam - (y + 0.13), 3), xform([x, (beam + y + 0.13) / 2, z]), 0x141414);
-      b.add('paint', new THREE.CylinderGeometry(0.02, 0.02, 0.04, 6), xform([x, y + 0.13, z]), 0x1e1e1e);
-      b.add('paint', new THREE.ConeGeometry(0.16, 0.1, 12), xform([x, y + 0.06, z]), 0x30443a); // enamel shade
+      S.round('paint', 0.02, 0.02, 0.04, xform([x, y + 0.13, z]), 0x1e1e1e, 6);
+      S.round('paint', 0.16, 0, 0.1, xform([x, y + 0.06, z]), 0x30443a, 12); // enamel shade
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), this.mats.lamp);
       bulb.position.set(x, y, z);
       const light = new THREE.PointLight(0xffb060, 3, 9, 1.4);
       light.position.set(x, y - 0.12, z);
       this.group.add(bulb, light);
       this.lamps.push({ bulb, light, base: 3, home: light.position.clone() });
-      this.solidPost([x, y + 0.01, z], [x, y + 0.11, z], 0.16, 0.02, { thin: true });
     }
   }
 
@@ -548,11 +543,10 @@ export class CabinLevel extends Level {
    * and its cable goes out through the wall behind the box. A note on it says where to look.
    */
   _fuseBox(b) {
-    const pos = new THREE.Vector3(2.5, 1.15, -IN_Z + 0.055);
-    b.add('paint', box(0.32, 0.42, 0.09, 1), xform(pos.toArray()), 0x4a4d52);
-    b.add('paint', box(0.34, 0.025, 0.11, 1), xform([pos.x, pos.y + 0.22, pos.z + 0.01]), 0x3a3c40);
-    b.add('paint', box(0.03, H - 0.2 - (pos.y + 0.21), 0.03, 1), xform([pos.x + 0.11, (H - 0.2 + pos.y + 0.21) / 2, -IN_Z + 0.025]), 0x2a2a2a);
-    this.solidBox([0.33, 0.44, 0.1], xform(pos.toArray()), { owner: 'fusebox' });
+    const pos = new THREE.Vector3(2.5, 1.15, -IN_Z + 0.055), S = solids(b, this), owner = 'fusebox';
+    S.box('paint', [0.32, 0.42, 0.09], xform(pos.toArray()), 0x4a4d52, 1, { owner });
+    S.box('paint', [0.34, 0.025, 0.11], xform([pos.x, pos.y + 0.22, pos.z + 0.01]), 0x3a3c40, 1, { owner });
+    S.box('paint', [0.03, H - 0.2 - (pos.y + 0.21), 0.03], xform([pos.x + 0.11, (H - 0.2 + pos.y + 0.21) / 2, -IN_Z + 0.025]), 0x2a2a2a, 1);
     const note = paintedPanel(0.24, 0.2, (g, W, H) => {
       g.fillStyle = '#cbbf98'; g.fillRect(0, 0, W, H);
       g.fillStyle = 'rgba(90,60,30,0.25)'; g.fillRect(0, 0, W, H * 0.12); g.fillRect(0, H * 0.9, W, H * 0.1);

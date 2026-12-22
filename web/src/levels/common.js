@@ -2,7 +2,7 @@
 // canvas textures (grid, text).
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
-import { BoxCollider, PostCollider, HullCollider, hullOfGeometry } from '../collision.js';
+import { BoxCollider, PostCollider, Skin, SkinCollider } from '../collision.js';
 
 const _pos = new THREE.Vector3();
 const _rot = new THREE.Quaternion();
@@ -113,17 +113,9 @@ export class Level {
     return this.addCollider(c);
   }
 
-  /** A solid lump round some points [[x, y, z], ...] (a gable, a rock). */
-  solidHull(points, { matrix = null, owner = null, thin = false } = {}) {
-    const pts = points.map((p) => { const v = p.isVector3 ? p.clone() : new THREE.Vector3(...p); return matrix ? v.applyMatrix4(matrix) : v; });
-    const c = new HullCollider(pts, owner);
-    c.blocksSight = !thin;
-    return this.addCollider(c);
-  }
-
-  /** A solid lump the shape of some geometry, already in place (a boulder). */
-  solidGeometry(geo, { owner = null, thin = false } = {}) {
-    const c = new HullCollider(hullOfGeometry(geo), owner);
+  /** Solid in the exact shape of some geometry: a boulder, a sheet of canvas. (Each piece of it has to be closed.) */
+  solidGeometry(geo, { matrix = new THREE.Matrix4(), owner = null, thin = false } = {}) {
+    const c = new SkinCollider(new Skin().setGeometry(geo), matrix, owner);
     c.blocksSight = !thin;
     return this.addCollider(c);
   }
