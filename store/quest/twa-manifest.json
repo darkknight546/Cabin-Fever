@@ -25,8 +25,8 @@
     "path": "./cabin-fever-release.keystore",
     "alias": "cabinfever"
   },
-  "appVersionCode": 3,
-  "appVersion": "1.0.2",
+  "appVersionCode": 4,
+  "appVersion": "1.0.3",
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
   "fallbackType": "customtabs",

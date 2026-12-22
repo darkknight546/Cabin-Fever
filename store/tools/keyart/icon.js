@@ -25,11 +25,11 @@ scene.background = null; // transparent: make-icons.py draws the background
 PS1.uniforms.uSnap.value = 0.001;
 PS1.uniforms.uGrain.value = 0;
 
-// Lights: cool fill, a soft key from the front left (as seen in the finished icon), and the cold
-// glow behind the trees as a rim.
+// Lights: cool fill, a soft key from above and in front (the face reads best lit from above), and
+// the cold glow behind the trees as a rim.
 scene.add(new THREE.HemisphereLight(0x5a6a78, 0x0a0c0c, 0.8));
 const key = new THREE.DirectionalLight(0xdfe6ea, 1.5);
-key.position.set(-1.5, 2.6, -3);
+key.position.set(-1.5, 4, -3);
 scene.add(key);
 const rim = new THREE.DirectionalLight(0x9fd0c8, 2.4);
 rim.position.set(2.5, 2.5, 3);
@@ -56,65 +56,84 @@ function aim(j, from, to) {
   j.updateMatrixWorld(true);
 }
 
-// Cyclic coordinate descent: bring `end` to `target` by turning the joints of `chain`.
-function reach(chain, end, target) {
-  for (let i = 0; i < 30; i++) for (let k = chain.length - 1; k >= 0; k--) aim(chain[k], wp(end), target);
+// Two-bone IK: turn `upper` and `lower` so that `end` reaches `target`, the elbow bending towards `pole`.
+function twoBone(upper, lower, end, target, pole) {
+  upper.updateMatrixWorld(true);
+  const s = wp(upper);
+  const a = wp(lower).distanceTo(s);
+  const b = wp(end).distanceTo(wp(lower));
+  const d = Math.min(target.distanceTo(s), a + b - 1e-4);
+  const dir = target.clone().sub(s).normalize();
+  const along = (a * a - b * b + d * d) / (2 * d);
+  const side = pole.clone().sub(s);
+  side.sub(dir.clone().multiplyScalar(side.dot(dir))).normalize();
+  const elbow = s.clone().addScaledVector(dir, along).addScaledVector(side, Math.sqrt(Math.max(0, a * a - along * along)));
+  aim(upper, wp(lower), elbow);
+  aim(lower, wp(end), target);
 }
 
 // A point on the trunk's surface: angle 0 faces +x, -90 deg faces the camera (-z).
 const onTrunk = (c, r, angle, y) => new THREE.Vector3(c.x + r * Math.cos(angle), y, c.z + r * Math.sin(angle));
 
 // Lay one finger (joints a, b, c) along the trunk's surface from where its base is, rising by `rise`
-// per joint, so it curls around the bark towards the camera.
-function wrapFinger(model, names, c, r, rise) {
+// per joint, so it curls around the bark: towards the camera (dir -1) or away from it (dir 1).
+function wrapFinger(model, names, c, r, rise, dir = -1) {
   const [a, b, tip] = names.map((n) => model.getObjectByName(n));
   const base = wp(a);
   let angle = Math.atan2(base.z - c.z, base.x - c.x);
   let y = base.y;
   for (const [joint, child] of [[a, b], [b, tip]]) {
     const len = wp(child).distanceTo(wp(joint));
-    angle -= 2 * Math.asin(Math.min(1, Math.sqrt(Math.max(0, len * len - rise * rise)) / (2 * r)));
+    angle += dir * 2 * Math.asin(Math.min(1, Math.sqrt(Math.max(0, len * len - rise * rise)) / (2 * r)));
     y += rise;
     aim(joint, wp(child), onTrunk(c, r, angle, y));
   }
   // The last bone has no child: it points along its own +y. Keep it on the surface too.
   const p = wp(tip);
   const along = new THREE.Vector3(0, 1, 0).applyQuaternion(tip.getWorldQuaternion(new THREE.Quaternion()));
-  aim(tip, p.clone().add(along.multiplyScalar(0.12)), onTrunk(c, r, angle - 2 * Math.asin(0.12 / (2 * r)), p.y));
+  aim(tip, p.clone().add(along.multiplyScalar(0.08)), onTrunk(c, r, angle + dir * 2 * Math.asin(0.08 / (2 * r)), p.y));
 }
 
 // ---------------------------------------------------------------- the scene
 // Everything is laid out with the tree on the right; the finished pictures are flipped.
+// The Stilt holds the end of its Peek clip: body hidden behind the trunk, the long neck bent round it
+// and the head tipped over sideways.
 const stilt = cloneSkinned(gltf.scene);
 PS1.convert(stilt, { snapScale: 0.6 });
+const bone = (n) => stilt.getObjectByName(n);
 const mixer = new THREE.AnimationMixer(stilt);
-mixer.clipAction(gltf.animations.find((a) => a.name === 'Peek')).play();
-mixer.setTime(2.4); // leaning out, head tilted
+const peek = mixer.clipAction(gltf.animations.find((a) => a.name === 'Peek'));
+peek.setLoop(THREE.LoopOnce, 1);
+peek.clampWhenFinished = true;
+peek.play();
+mixer.setTime(2.97);
 scene.add(stilt);
 stilt.updateMatrixWorld(true);
 
-// The far arm goes behind the body, out of sight.
-reach(['shoulderR', 'elbowAR', 'elbowBR'].map((n) => stilt.getObjectByName(n)), stilt.getObjectByName('wristR'), new THREE.Vector3(0, 1.4, 0.4));
-// The jaw hangs a little more open.
-stilt.getObjectByName('jaw').rotation.x += 14 * deg;
-stilt.updateMatrixWorld(true);
-
-// The trunk stands between the camera and the Stilt; the near hand reaches around it.
-const trunkAt = new THREE.Vector3(-0.15, 0, -0.62);
-const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * 0.92, 0.28, 8, 14, 8), PS1.material({ map: bark, color: 0x383834 }));
+// The trunk stands between the camera and the Stilt.
+const trunkAt = new THREE.Vector3(0, 0, -0.55);
+const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3 * 0.92, 0.3, 8, 14, 8), PS1.material({ map: bark, color: 0x383834 }));
 trunk.position.set(trunkAt.x, 3.5, trunkAt.z);
 trunk.rotation.y = 0.3;
 scene.add(trunk);
 
-const wrist = stilt.getObjectByName('wristL');
-reach(['shoulderL', 'elbowAL', 'elbowBL'].map((n) => stilt.getObjectByName(n)), wrist, new THREE.Vector3(0.07, 2.24, -0.4));
-aim(wrist, wp(stilt.getObjectByName('f1aL')), new THREE.Vector3(0.15, 2.24, -0.556)); // palm towards the trunk's edge
-['f0', 'f1', 'f2', 'f3'].forEach((f, i) => wrapFinger(stilt, [f + 'aL', f + 'bL', f + 'cL'], trunkAt, 0.305, (i - 1.5) * 0.04 - 0.012));
+// The near hand grips the trunk's edge below the head, its fingers laid round the front of the bark and
+// the thumb round the back. The hand is drawn a little larger so the fingers still read at small sizes.
+bone('handR').scale.setScalar(1.3);
+stilt.updateMatrixWorld(true);
+const grip = 2.05; // height of the grip, metres
+twoBone(bone('upperarmR'), bone('forearmR'), bone('handR'), onTrunk(trunkAt, 0.335, -8 * deg, grip), new THREE.Vector3(0.25, 1.6, 0.6));
+aim(bone('handR'), wp(bone('f1aR')), onTrunk(trunkAt, 0.32, -40 * deg, grip));
+['f0', 'f1', 'f2', 'f3'].forEach((f, i) => wrapFinger(stilt, [f + 'aR', f + 'bR', f + 'cR'], trunkAt, 0.31, (i - 1.5) * 0.014 - 0.004));
+wrapFinger(stilt, ['thumbaR', 'thumbbR', 'thumbcR'], trunkAt, 0.31, -0.02, 1);
+// The jaw hangs open.
+bone('jaw').rotation.x += 10 * deg;
+stilt.updateMatrixWorld(true);
 
-const head = wp(stilt.getObjectByName('head'));
-const look = head.clone().add(new THREE.Vector3(-0.07, -0.05, 0));
-const camera = new THREE.PerspectiveCamera(19, 1, 0.05, 100);
-camera.position.copy(look).add(new THREE.Vector3(0, 0, -2.6));
+// Seen from a little to the trunk's side, so it hides the body and shows the head and hand.
+const look = wp(bone('headbase')).add(new THREE.Vector3(-0.05, -0.1, 0));
+const camera = new THREE.PerspectiveCamera(16, 1, 0.05, 100);
+camera.position.copy(look).add(new THREE.Vector3(-0.72, 0.1, -2.5));
 camera.lookAt(look);
 
 // ---------------------------------------------------------------- output
