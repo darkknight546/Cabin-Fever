@@ -34,11 +34,12 @@ export const CRAWLER = {
 };
 
 const CATCH = 0.75;        // its face this close to your head (across the ground): caught
+const UNDER = 0.55;        // or you're right underneath it
 const CLIMB = 3.2;         // seconds through a window (the model's ClimbIn clip)
 const CLIMB_DIST = 2.3;    // entrance.outside to entrance.inside
 const LANDS = 0.45;        // seconds into Strike that the claws hit
 const INSIDE = 0.6;        // indoors it goes this much of its speed: there's room to swing at it
-const LANDED_PAUSE = 0.9;  // seconds it crouches, looking for you, after it drops in
+const LANDED_PAUSE = 1.4;  // seconds it crouches, looking for you, after it drops in
 const HIT_RADIUS = 0.42;
 const PEEK = 1.0;          // seconds it looks in over the sill (Strike and ClimbIn start from this pose)
 const FUSE_BLOWS = 3;      // this many and the fuse box is dead
@@ -639,7 +640,7 @@ export class Crawler extends Walker {
 
   _catches(target, ctx) {
     const face = this.facePos(_v);
-    if (Math.abs(target.pos.y - face.y) > 1.5 || flat(face, target.pos) > CATCH) return false;
+    if (Math.abs(target.pos.y - face.y) > 1.5 || (flat(face, target.pos) > CATCH && flat(this.root.position, target.pos) > UNDER)) return false;
     return !segmentBlocked(ctx.world, target.pos, face, (c) => c.blocksSight);
   }
 

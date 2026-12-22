@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { BoxCollider } from '../collision.js';
 import { tex, paintedPanel, wrapText } from './common.js';
-import { box, slab, log, rock, projectUV, between, xform, seeded, noiseColors } from './build.js';
+import { box, log, rock, projectUV, between, xform, seeded } from './build.js';
 
 export const H = 2.6;          // wall height (top of the front and back walls)
 export const T = 0.26;         // wall thickness = log diameter
@@ -31,7 +31,7 @@ export function cabinMaterials() {
   const m = (map, extra = {}) => PS1.material({ map, vertexColors: true, ...extra });
   return {
     ground: m(tex('ForestFloor', 1, 1, null, { anisotropy: 4 })),
-    dirt: m(tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+    dirt: m(tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), { lift: 0.0025, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     log: m(tex('cabin/LogWall', 1, 1, 'Bark')),
     logEnd: m(tex('cabin/LogEnd', 1, 1, 'Planks')),
     chink: m(tex('cabin/Chinking', 1, 1, '#8a8478')),
@@ -304,11 +304,11 @@ export function buildYard(b, level) {
     const edge = Math.abs(x) > OUT_X + 1.1 || Math.abs(z) > OUT_Z + 1.9;
     if (edge) p.setXYZ(i, x * (0.9 + rnd() * 0.25), 0, z * (0.9 + rnd() * 0.2));
   }
-  apron.translate(0, 0.02, 0.6);
+  apron.translate(0, 0.002, 0.6);
   b.add('dirt', projectUV(apron, 1.5), null, 0.8);
   for (let i = 0; i < 7; i++) {
     const g = new THREE.CircleGeometry(0.55 + rnd() * 0.2, 9).rotateX(-Math.PI / 2).scale(1, 1, 1.9);
-    g.rotateY(jitter(0.3)).translate(0.8 + jitter(0.4), 0.021, OUT_Z + 2.6 + i * 1.5);
+    g.rotateY(jitter(0.3)).translate(0.8 + jitter(0.4), 0.003, OUT_Z + 2.6 + i * 1.5);
     b.add('dirt', projectUV(g, 1.5), null, 0.75 + rnd() * 0.1);
   }
   // Flat stones under the corners.

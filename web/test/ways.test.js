@@ -1,0 +1,81 @@
+// How the monsters find their way: round trunks, round the furniture, and through doors.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dodge, FloorMap, Ways } from '../src/game/nav.js';
+
+/** Walk a point from a to b the way a monster would, steering by dodge(). Returns the closest it came to each thing. */
+function walk(from, to, things, body = 0.4) {
+  const p = { ...from }, memo = {}, out = { x: 0, z: 0 }, closest = things.map(() => Infinity);
+  let steps = 0, gone = 0;
+  while (Math.hypot(to.x - p.x, to.z - p.z) > 0.1 && steps++ < 5000) {
+    dodge(p, to, things, body, memo, out);
+    const d = Math.hypot(out.x - p.x, out.z - p.z), s = Math.min(d, 0.04) / d;
+    p.x += (out.x - p.x) * s; p.z += (out.z - p.z) * s;
+    gone += Math.min(d, 0.04);
+    things.forEach((o, i) => { closest[i] = Math.min(closest[i], Math.hypot(o.x - p.x, o.z - p.z) - o.r); });
+  }
+  return { arrived: steps < 5000, closest, gone };
+}
+
+test('it goes round a trunk in its way, not through it, and not far out of its way', () => {
+  for (const aside of [0, 0.1, -0.3, 0.5]) {
+    const { arrived, closest, gone } = walk({ x: 0, z: 0 }, { x: 12, z: 0 }, [{ x: 6, z: aside, r: 0.3 }]);
+    assert.ok(arrived);
+    assert.ok(closest[0] > 0.35, `room to spare: ${closest[0].toFixed(2)} m`);
+    assert.ok(gone < 13, `${gone.toFixed(1)} m for a 12 m walk`);
+  }
+});
+
+test('it finds its way through a thick stand of trees', () => {
+  const things = [];
+  for (let i = 0; i < 8; i++) for (let k = -4; k <= 4; k++) things.push({ x: 3 + i * 2.2, z: k * 2.2 + (i % 2) * 1.1, r: 0.3 });
+  const { arrived, closest } = walk({ x: 0, z: 0.4 }, { x: 24, z: -0.3 }, things);
+  assert.ok(arrived);
+  assert.ok(Math.min(...closest) > 0.2, `never squeezes through a trunk (${Math.min(...closest).toFixed(2)} m)`);
+});
+
+test('it can stand right behind the trunk it hides behind', () => {
+  const { arrived } = walk({ x: 0, z: 0 }, { x: 6.62, z: 0 }, [{ x: 6, z: 0, r: 0.3 }]);
+  assert.ok(arrived);
+});
+
+// A room 6 x 4 with a table across the middle, open at one end.
+const table = (x, z) => Math.abs(x) < 0.5 && z > -1.2;
+const floor = new FloorMap([-3, 3, -2, 2], table, 0.2);
+
+test('indoors it goes round the furniture', () => {
+  const from = { x: -2, z: 1 }, to = { x: 2, z: 1 }, path = floor.path(from, to);
+  assert.deepEqual(path.at(-1), to);
+  let p = from;
+  for (const q of path) {
+    assert.ok(floor.clear(p, q), `clear floor from ${JSON.stringify(p)} to ${JSON.stringify(q)}`);
+    p = q;
+  }
+  assert.deepEqual(floor.path({ x: -2, z: 1 }, { x: -1, z: 0 }), [{ x: -1, z: 0 }], 'straight there when nothing is in the way');
+});
+
+test('someone standing on the table is reached from beside it', () => {
+  const path = floor.path({ x: -2, z: 1 }, { x: 0, z: 1 }), end = path.at(-1);
+  assert.ok(floor.isOpen(end.x, end.z));
+  assert.ok(Math.hypot(end.x, end.z - 1) < 0.9);
+});
+
+test('in and out by a door: open from outside, any unboarded one from inside, and no way through a shut one', () => {
+  const door = { boarded: false, open: false };
+  const ways = new Ways({
+    nav: { box: [-3.5, 3.5, -2.5, 2.5], porch: [9, 9, 9, 9], gate: { x: 99, z: 99 }, porchIn: { x: 99, z: 99 } },
+    floor, inside: (p) => Math.abs(p.x) < 3 && Math.abs(p.z) < 2,
+    doors: [{ door, inside: { x: 1, z: 1.5 }, middle: { x: 1, z: 2.2 }, outside: { x: 1, z: 3 }, passable: (goingOut) => (goingOut ? !door.boarded : door.open) }],
+  });
+  const out = { x: 1, z: 8 }, inn = { x: 2, z: 0 };
+  assert.equal(ways.route(out, inn), null, 'shut: no way in');
+  door.open = true;
+  const way = ways.route(out, inn);
+  assert.deepEqual(way.at(-1), inn);
+  const mid = way.findIndex((p) => p.door === door);
+  assert.ok(mid > 0 && way[mid].outward === false && way[mid + 1].through);
+  door.open = false;
+  assert.equal(ways.route(inn, out).find((p) => p.door).outward, true, 'from inside it can open it');
+  door.boarded = true;
+  assert.equal(ways.route(inn, out), null, 'but not if it is nailed shut');
+});

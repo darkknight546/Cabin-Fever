@@ -4,8 +4,10 @@
 //
 // It follows on foot, the whole way. Far behind you in the dark it simply walks after you. Nearer,
 // it goes from trunk to trunk while you're not looking and stands dead still while you are. Within
-// a few metres it stops hiding and comes for you. Get back to the clearing and it lets you go. The
-// generator starting up right beside it, or a blow from the hammer, drives it off for a while.
+// a few metres it stops hiding, rises to its full height, and then it runs at you. It can't keep
+// that up for long: run, and it has to fall back and start again. Get back to the clearing and it
+// lets you go. The generator starting up right beside it, or a blow from the hammer, drives it off
+// for a while.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { Walker, flat, rand, pick, nearest } from './creature.js';
@@ -32,7 +34,9 @@ export const STILT = {
 const ARRIVES = 45;      // metres from everyone: it never appears nearer than this
 const NEAR = 20, FAR = 42; // how far from the middle of the cabin it wanders
 const CATCH = 1.2;       // metres
-const COMES = 5;         // this near, it stops hiding
+const COMES = 6;         // this near, it stops hiding
+const RISES = 1.1;       // seconds it stands over you before it runs
+const TIRES = 6.5;       // seconds it can run for
 
 const _v = new THREE.Vector3();
 
@@ -92,7 +96,10 @@ export class Stilt extends Walker {
 
   // ---------- every frame (the host's game) ----------
 
-  /** @param ctx  heads, sight, world, ears (see creature.js), ways, prey: the head it's following (or null), caught(head), near(head): it's close behind them */
+  /**
+   * @param ctx  heads, sight, world, ears (see creature.js), ways, prey: the head it's following (or
+   *   null), run: how fast it runs tonight, caught(head), near(head): it's close behind them
+   */
   update(dt, ctx) {
     this.animate(dt, ctx.heads);
     this._sounds(dt, ctx);
@@ -102,6 +109,7 @@ export class Stilt extends Walker {
     switch (this.state) {
       case 'roam': this._wander(dt, ctx, seen); break;
       case 'lurk': this._follow(dt, ctx, seen); break;
+      case 'rise': this._rise(dt, ctx); break;
       case 'charge': this._charge(dt, ctx); break;
       case 'backoff': this._backoff(dt, ctx); break;
       case 'flinch':
@@ -169,7 +177,13 @@ export class Stilt extends Walker {
     if (!prey) { this._roam(); return; }
     const d = flat(prey.pos, p);
     if (d < 26) ctx.near(prey);
-    if (d < COMES) { this.state = 'charge'; this._afresh(); return; }
+    if (d < COMES) {
+      this.state = 'rise';
+      this.timer = RISES;
+      this._afresh();
+      this.sfx.play('stilt_spotted', this.facePos(_v), { volume: 1 });
+      return;
+    }
     if (d > Math.max(24, ctx.sight + 3)) {
       // A long way behind, in the dark: it just walks, in long strides.
       this.tree = null;
@@ -193,13 +207,27 @@ export class Stilt extends Walker {
     return next.length ? pick(next) : { x: to.x, z: to.z, r: 3 };
   }
 
+  /** Out in the open, at its full height, looking down at you. */
+  _rise(dt, ctx) {
+    const prey = ctx.prey;
+    if (!prey) { this._roam(); return; }
+    this._stand(dt);
+    this.steer.face(prey.pos);
+    this.timer -= dt;
+    if (this.timer > 0) return;
+    this.state = 'charge';
+    this.timer = TIRES;
+    this._afresh();
+  }
+
   _charge(dt, ctx) {
     const prey = ctx.prey, p = this.root.position;
     if (!prey) { this._roam(); return; }
     const d = flat(prey.pos, p);
     if (d < CATCH) { ctx.caught(prey); return; }
-    if (d > 13) { this.state = 'lurk'; this.tree = null; this.hidden = false; this._afresh(); return; }
-    this._travel(dt, _v.copy(prey.pos).setY(0), 4, ctx, { stop: false, reach: 0.3 });
+    this.timer -= dt;
+    if (this.timer <= 0 || d > 14) { this.driveOff(prey.pos, rand(8, 13)); return; }
+    this._travel(dt, _v.copy(prey.pos).setY(0), ctx.run, ctx, { stop: false, reach: 0.3 });
   }
 
   // ---------- going ----------

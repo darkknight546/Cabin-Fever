@@ -6,8 +6,9 @@
 // It checks: players find each other by room code, see each other, follow the host from the
 // camp into the cabin, a guest's board and nails count for everyone, creatures move the same
 // for everyone, voices arrive and come out loud (with a volume setting), the creature can replay
-// a player's voice, a late joiner gets the night as it is, and when the host leaves the next
-// player carries the night on.
+// a player's voice, a late joiner gets the night as it is, when the host leaves the next player
+// carries the night on, a guest can get the generator going, and being caught in the dark is the
+// end of the night for everyone, until someone tries it again.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -305,7 +306,43 @@ try {
   check(crawlerGap < 0.8, `The crawler is in the same place for both (${crawlerGap.toFixed(2)} m apart, drawn a moment behind)`);
   await get(birch, () => { const d = window.__ctx.level.director; d.crawler.hide(); d.clock.night = 1; });
 
-  // Back to camp together.
+  // ---------- the power, and being caught ----------
+  const lost = () => window.__ctx.level.director.clock.state === 'lost';
+  await get(birch, () => window.__ctx.level.director._cutPower('THE POWER IS OUT'));
+  await waitFor(cedar, () => !window.__ctx.level.director.powerOn, null, 'The power goes out for Cedar too');
+  await get(cedar, () => { const L = window.__ctx.level, p = window.__ctx.player; p.teleport(L.generator.leverPos.clone().setY(0)); });
+  await waitFor(birch, (id) => { const h = window.__ctx.net.allHeads().find(x => x.id === id); return h && Math.hypot(h.pos.x, h.pos.z) > 45; }, cedarId, 'Cedar follows the wire out to the generator');
+  await get(cedar, () => window.__ctx.level.desktopUse(window.__ctx.player));
+  await waitFor(birch, () => window.__ctx.level.director.powerOn, null, "Cedar throws the lever, and the lights come on in Birch's game");
+  await waitFor(cedar, () => window.__ctx.level.director.powerOn, null, "And in Cedar's");
+  // A Hollow is in the cabin with them. With the lights on, it can't touch them.
+  await get(cedar, () => { const p = window.__ctx.player; p.teleport(window.__ctx.level.entrances.find(x => x.id === 'front-window').inside.clone()); });
+  await get(birch, () => {
+    const L = window.__ctx.level, d = L.director, h = d.attackers[0], e = L.entrances.find(x => x.id === 'left-window');
+    d.outages.restored();
+    window.__ctx.player.teleport(L.fuseSpot.clone()); // right where it's going
+    h._setOut();
+    h._comeFrom(e.inside, L.fuseSpot);
+    h._indoors(d._knows());
+  });
+  await waitFor(cedar, () => { const h = window.__ctx.level.director.attackers[0]; return h.root.visible && ['toPower', 'smash'].includes(h.state); }, null, 'A Hollow is in the cabin, going for the fuse box, and Cedar sees it');
+  await waitFor(birch, () => window.__ctx.level.director.attackers[0].state === 'smash' || !window.__ctx.level.director.powerOn, null, 'It gets there, right beside Birch');
+  check(!await get(birch, lost), "With the lights on it doesn't touch Birch");
+  await waitFor(cedar, () => !window.__ctx.level.director.powerOn, null, 'It beats the fuse box until the lights die');
+  await waitFor(birch, lost, null, 'Then it gets hold of someone, and the night is lost');
+  const defeated = () => document.body.classList.contains('defeated') && document.querySelector('#defeat [data-reason]').textContent;
+  await waitFor(cedar, defeated, null, 'Cedar gets the defeat screen as well');
+  const [whyB, whyC] = await Promise.all([get(birch, defeated), get(cedar, defeated)]);
+  check(whyB === whyC && /^A Hollow got (Birch|Cedar) in the dark\.$/.test(whyC), `It says the same to both: "${whyC}"`);
+  await cedar.waitForTimeout(1500);
+  await shot(cedar, 'cedar-defeated');
+  await get(cedar, () => document.querySelector('#defeat [data-again]').click());
+  const fresh = () => { const c = window.__ctx.level.director?.clock; return c?.state === 'running' && c.phase.id === 'day' && c.night === 1 && window.__ctx.level.group.visible && !document.body.classList.contains('defeated'); };
+  await waitFor(birch, fresh, null, 'Cedar presses Try again, and Birch is back at the start of that day');
+  await waitFor(cedar, fresh, null, 'And so is Cedar');
+
+  // Back to camp together (a moment later: one change of place at a time).
+  await birch.waitForTimeout(1600);
   await get(birch, () => window.__ctx.goLobby());
   await waitFor(cedar, () => !window.__ctx.level.director, null, 'Birch goes back to camp and Cedar comes along');
 } finally {

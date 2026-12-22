@@ -74,7 +74,7 @@ export function buildWire(b, level) {
       const t = d / len, side = 0.5 + (rnd() - 0.5) * 0.35;
       const x = ax + (bx - ax) * t + Math.cos(yaw) * side, z = az + (bz - az) * t - Math.sin(yaw) * side;
       const g = new THREE.CircleGeometry(0.42 + rnd() * 0.18, 9).rotateX(-Math.PI / 2).scale(1, 1, 1.9);
-      g.rotateY(yaw + (rnd() - 0.5) * 0.4).translate(x, 0.02 + (k++ % 5) * 0.0006, z);
+      g.rotateY(yaw + (rnd() - 0.5) * 0.4).translate(x, 0.002 + (k++ % 5) * 0.0006, z);
       b.add('dirt', projectUV(g, 1.5), null, 0.72 + rnd() * 0.1);
     }
   }
@@ -99,9 +99,9 @@ export class Generator {
     const rnd = seeded(12);
     const dirt = new THREE.CircleGeometry(3.4, 22).rotateX(-Math.PI / 2), p = dirt.attributes.position;
     for (let i = 1; i < p.count; i++) { const s = 0.75 + rnd() * 0.3; p.setXYZ(i, p.getX(i) * s, 0, p.getZ(i) * s); }
-    dirt.applyMatrix4(at([0, 0.019, 0.3]));
+    dirt.applyMatrix4(at([0, 0.002, 0.3]));
     b.add('dirt', projectUV(dirt, 1.8), null, 0.7);
-    b.add('dirt', projectUV(new THREE.CircleGeometry(0.55, 9).rotateX(-Math.PI / 2).applyMatrix4(at([-0.3, 0.026, 0.5])), 1.8), null, 0.22); // oil
+    b.add('dirt', projectUV(new THREE.CircleGeometry(0.55, 9).rotateX(-Math.PI / 2).applyMatrix4(at([-0.3, 0.008, 0.5])), 1.8), null, 0.22); // oil
     for (const x of [-1.55, 1.55]) for (const [z, h] of [[1.0, 2.28], [-0.95, 1.9]]) {
       b.add('log', log(0.055, h, { tile: 1, radial: 7, caps: false }).side, at([x, h / 2, z]), 0.65);
       level.solidPost([x, 0, z], [x, h, z], 0.055, 0.055, { matrix: G });

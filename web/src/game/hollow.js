@@ -256,10 +256,11 @@ export class Hollow extends Walker {
     return null;
   }
 
-  /** How fast it's going about it: at a run while it's still too far off in the dark to be seen. */
+  /** How fast it's going about it: at a run while it's too far off in the dark to be seen, then slower and slower. */
   _hurry(ctx) {
-    const p = this.root.position;
-    return this.apart(ctx, p.x, p.z) > ctx.sight + 2 ? Math.max(3.2, this.speed) : this.speed;
+    const p = this.root.position, near = 10;
+    const far = THREE.MathUtils.clamp((this.apart(ctx, p.x, p.z) - near) / (ctx.sight + 2 - near), 0, 1);
+    return this.speed + Math.max(0, 3.2 - this.speed) * smoothstep(far);
   }
 
   _sneak(dt, ctx, seen) {

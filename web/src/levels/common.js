@@ -40,8 +40,9 @@ function solid(color) {
 /**
  * A lit panel painted on a canvas (signs, notes, posters): draw(g, width, height) paints it.
  * Unlike textPanel it's lit by the scene, so a sign by the fire glows warm and fades into the dark.
+ * glow: how much of its own light it gives off (0 to 1), so writing can still be made out when it's dim.
  */
-export function paintedPanel(width, height, draw, { px = 512, side = THREE.FrontSide } = {}) {
+export function paintedPanel(width, height, draw, { px = 512, side = THREE.FrontSide, glow = 0 } = {}) {
   const c = document.createElement('canvas');
   c.width = px; c.height = Math.round(px * height / width);
   draw(c.getContext('2d'), c.width, c.height);
@@ -50,7 +51,7 @@ export function paintedPanel(width, height, draw, { px = 512, side = THREE.Front
   t.anisotropy = 4;
   // Subdivided so the PS1 texture warp can't bend the writing much.
   const geo = new THREE.PlaneGeometry(width, height, Math.max(1, Math.ceil(width / 0.2)), Math.max(1, Math.ceil(height / 0.2)));
-  return new THREE.Mesh(geo, PS1.material({ map: t, side }));
+  return new THREE.Mesh(geo, PS1.material({ map: t, side, ...(glow && { emissive: 0xffffff, emissiveMap: t, emissiveIntensity: glow }) }));
 }
 
 /** Wrap text to a width on a canvas; returns the lines. */

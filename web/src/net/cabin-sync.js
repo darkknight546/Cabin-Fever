@@ -1,7 +1,7 @@
 // The night in the cabin, shared. The host's game runs it (clock, creatures, boards, doors,
 // power) and sends a snapshot ten times a second; everyone else's cabin mirrors it.
 // The mirror still handles what your own hands do (holding, swinging and bolting a door,
-// hammering, slapping the breaker) and asks the host to make it real.
+// hammering, starting the generator) and asks the host to make it real.
 import * as THREE from 'three';
 import { BoxCollider } from '../collision.js';
 import { MM, packV } from './codec.js';
@@ -10,12 +10,12 @@ import { cleanNight, PHASES } from '../game/round.js';
 
 const SLOT_STATES = ['empty', 'loose', 'nailed'];
 const CLOCK_STATES = ['running', 'won', 'lost'];
-const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'ClimbIn', 'Flinch', 'Stare'];
-const CREATURE_STATES = ['away',
+export const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'ClimbIn', 'Flinch', 'Stare'];
+export const CREATURE_STATES = ['away',
   // the Hollows'
   'sneak', 'sighting', 'approach', 'peek', 'attack', 'enter', 'climb', 'inside', 'toPower', 'smash', 'hunt', 'wait', 'flinch', 'leave',
   // the Stilt's
-  'arrive', 'roam', 'lurk', 'charge', 'backoff',
+  'arrive', 'roam', 'lurk', 'rise', 'charge', 'backoff',
   // the crawler's
   'come', 'emerge', 'chase', 'toWindow', 'claw', 'climbIn', 'landed', 'toExit', 'retreat'];
 const JUMP = 1; // metres: two snapshots this far apart are a jump (the end of a climb), not a glide

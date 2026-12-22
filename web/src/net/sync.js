@@ -3,7 +3,7 @@
 //
 // One player's game, the host's, is the real one. Everyone sends where their head and hands
 // are 20 times a second, and asks the host when they want to change something (grab a board,
-// nail it, hit the breaker). The host sends back a snapshot of the world 10 times a second,
+// nail it, start the generator). The host sends back a snapshot of the world 10 times a second,
 // plus the sounds and messages its game makes.
 //
 // What you do with your own hands happens at once on your own headset (you hear your nail go

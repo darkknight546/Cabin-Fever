@@ -11,12 +11,12 @@ import { buildTent } from './tent.js';
 import { Campfire } from '../game/fire.js';
 import { Offering } from '../game/offering.js';
 import { Mirror } from '../mirror.js';
-import { NIGHTS } from '../game/round.js';
+import { NIGHTS, nightMinutes } from '../game/round.js';
 import { loadProgress } from '../game/progress.js';
 
 export const OPTIONS = {
-  full: { lengthScale: 1.0, title: 'FULL NIGHTS', sub: `${NIGHTS} nights, about 8 minutes each`, shape: 'log', how: 'throw the log into the fire' },
-  short: { lengthScale: 0.5, title: 'SHORT NIGHTS', sub: `${NIGHTS} nights, about 4 minutes each`, shape: 'sticks', how: 'throw the sticks into the fire' },
+  full: { lengthScale: 1.0, title: 'FULL NIGHTS', sub: `${NIGHTS} nights, about ${nightMinutes(1)} minutes each`, shape: 'log', how: 'throw the log into the fire' },
+  short: { lengthScale: 0.5, title: 'SHORT NIGHTS', sub: `${NIGHTS} nights, about ${nightMinutes(0.5)} minutes each`, shape: 'sticks', how: 'throw the sticks into the fire' },
   carry: { carry: true, title: 'CARRY ON', sub: 'from the night you reached', shape: 'doll', how: 'throw the doll into the fire' },
 };
 
@@ -44,8 +44,7 @@ export class LobbyLevel extends Level {
 
     const charred = tex('camp/CharredWood', 1, 1, '#2a2420');
     const mats = this.mats = {
-      ground: PS1.material({ map: tex('ForestFloor', 1, 1, null, { anisotropy: 4 }), vertexColors: true }),
-      dirt: PS1.material({ map: tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+      dirt: PS1.material({ map: tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), vertexColors: true, lift: 0.0025, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
       ash: PS1.material({ map: tex('camp/Ash', 1, 1, '#5a5652'), vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
       stone: PS1.material({ map: tex('camp/FireStone', 1, 1, '#77736c'), vertexColors: true }),
       // The fire's logs: their cracks glow (the texture is its own glow map).
@@ -130,12 +129,12 @@ export class LobbyLevel extends Level {
       const k = 0.78 + rnd() * 0.3;
       p.setXYZ(i, p.getX(i) * k, 0, p.getZ(i) * k);
     }
-    dirt.translate(FIRE.x, 0.025, FIRE.z);
+    dirt.translate(FIRE.x, 0.003, FIRE.z);
     b.add('dirt', projectUV(dirt, 2.2), null, 0.95);
     // A worn path out toward the trees behind spawn.
     for (let i = 0; i < 6; i++) {
       const g = new THREE.CircleGeometry(0.9 + rnd() * 0.4, 9).rotateX(-Math.PI / 2).scale(1, 1, 1.6);
-      g.rotateY((rnd() - 0.5) * 0.6).translate((rnd() - 0.5) * 0.6, 0.022, 4.2 + i * 1.6);
+      g.rotateY((rnd() - 0.5) * 0.6).translate((rnd() - 0.5) * 0.6, 0.002, 4.2 + i * 1.6);
       b.add('dirt', projectUV(g, 2.2), null, 0.85 + rnd() * 0.1);
     }
   }
@@ -274,10 +273,13 @@ export class LobbyLevel extends Level {
       it.setHome(new THREE.Vector3(x, h + it.radius + 0.005, z), 0.25 * Math.sign(x));
       this.items.push(it);
 
-      // A stake sign behind each stump, burnt lettering on a plank.
-      const sx = x * 1.02, sz = z - 0.42;
-      b.add('wood', box(0.05, 0.9, 0.04, 0.5), xform([sx, 0.45, sz], [0, 0, (Math.random() - 0.5) * 0.06]), 0.7);
-      this.solidBox([0.05, 0.9, 0.04], xform([sx, 0.45, sz]), { thin: true });
+      // A sign behind each stump: a plank nailed to a stake, turned to face you, with burnt lettering.
+      const sx = x * 1.02, sz = z - 0.42, face = Math.atan2(-sx, this.spawn.z - sz);
+      const S = (m) => xform([sx, 0, sz], [0, face, 0]).multiply(m);
+      b.add('wood', box(0.05, 1.0, 0.04, 0.5), S(xform([0, 0.5, 0], [0, 0, 0.02 * Math.sign(x)])), 0.7);
+      this.solidBox([0.05, 1.0, 0.04], S(xform([0, 0.5, 0])), { thin: true });
+      b.add('wood', box(0.64, 0.38, 0.022, 0.5), S(xform([0, 0.86, 0.031])), 0.55);
+      this.solidBox([0.64, 0.38, 0.03], S(xform([0, 0.86, 0.031])));
       const sign = paintedPanel(0.62, 0.36, (g, W, H) => {
         g.fillStyle = '#4a3624'; g.fillRect(0, 0, W, H);
         for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(20,12,6,${0.05 + Math.random() * 0.1})`; g.fillRect(0, Math.random() * H, W, 1 + Math.random() * 2); }
@@ -291,10 +293,8 @@ export class LobbyLevel extends Level {
         fit(opt.title, Math.round(H * 0.3), H * 0.36, '#f3e6c8', 'bold ');
         fit(opt.sub, Math.round(H * 0.17), H * 0.6, '#e0d0ae');
         fit(opt.how, Math.round(H * 0.15), H * 0.84, '#e0d0ae');
-      }, { px: 480 });
-      sign.position.set(sx, 0.86, sz + 0.03);
-      sign.rotation.y = Math.atan2(-sx, this.spawn.z - sz);
-      this.solidBox([0.62, 0.36, 0.03], xform([sx, 0.86, sz + 0.02], [0, sign.rotation.y, 0]));
+      }, { px: 480, glow: 0.22 });
+      sign.applyMatrix4(S(xform([0, 0.86, 0.046])));
       this.group.add(sign);
     }
     this._carryOn();

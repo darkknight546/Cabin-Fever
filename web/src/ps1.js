@@ -115,6 +115,7 @@ const VERT_HEAD = /* glsl */`
 uniform vec3 uHead;
 uniform float uSnap;
 uniform float uSnapScale;
+uniform float uLift;
 varying vec3 vAffineUv;
 `;
 const VERT_PROJECT = /* glsl */`
@@ -126,6 +127,7 @@ vec4 ps1World = vec4( transformed, 1.0 );
   ps1World = instanceMatrix * ps1World;
 #endif
 ps1World = modelMatrix * ps1World;
+if ( uLift > 0.0 ) ps1World.y += min( 0.025, uLift * length( ps1World.xyz - uHead ) );
 float ps1Grid = uSnap * uSnapScale;
 if ( ps1Grid > 0.0 ) {
   vec3 rel = ps1World.xyz - uHead;
@@ -188,18 +190,21 @@ if ( uSteps > 0.0 ) {
  * transparent, alphaTest, side...) plus:
  *   snapScale: multiplies the global wobble (default 1; 0 = rock steady, e.g. for UI and hands)
  *   warpScale: multiplies the global texture warp (default 1; 0 = none)
+ *   lift: for a thin layer lying on something else (dirt on the ground): how far it's raised for
+ *     each metre away it is, so the wobble never pushes it under, and up close it's still flat
+ *     to the ground your hands are on (default 0; 0.0025 is enough)
  */
 export function material(opts = {}) {
-  const { snapScale = 1, warpScale = 1, ...rest } = opts;
+  const { snapScale = 1, warpScale = 1, lift = 0, ...rest } = opts;
   const mat = new THREE.MeshLambertMaterial(rest);
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale } });
+    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale }, uLift: { value: lift } });
     shader.vertexShader = VERT_HEAD + shader.vertexShader.replace('#include <project_vertex>', VERT_PROJECT);
     shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
       .replace('#include <map_fragment>', FRAG_MAP)
       .replace('#include <dithering_fragment>', FRAG_END);
   };
-  mat.customProgramCacheKey = () => 'ps1b-' + snapScale + '-' + warpScale;
+  mat.customProgramCacheKey = () => 'ps1b-' + snapScale + '-' + warpScale + '-' + lift;
   return mat;
 }
 

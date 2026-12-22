@@ -291,6 +291,7 @@ export class Director {
     k.powerOn = this.powerOn;
     k.pace = 1.5 + 0.1 * night;                           // how fast a Hollow comes for you indoors
     k.speed = { 3: 3.0, 4: 3.4, 5: 3.8 }[night] ?? 3.0;   // ...and the crawler, out of doors
+    k.run = 3.4 + 0.2 * night;                            // ...and the Stilt, once it stops hiding
     k.strikeEvery = 2.0 * tuning(night).strike;           // its claws: a little slower than the Hollows, time to answer with the hammer
     k.prey = this.strayed === null ? null : k.heads.find((h) => idOf(h) === this.strayed) || null;
     return k;

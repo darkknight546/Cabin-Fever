@@ -11,6 +11,9 @@ export const PHASES = [
 ];
 const ORDER = PHASES.map((p) => p.id);
 
+/** How long one day and night take, in whole minutes. */
+export const nightMinutes = (lengthScale = 1) => Math.round(PHASES.reduce((sum, p) => sum + p.duration, 0) * lengthScale / 60);
+
 /** Is it dark: anything could be out there? */
 export const isNight = (phaseId) => ORDER.indexOf(phaseId) >= ORDER.indexOf('nightfall') && phaseId !== 'sunrise';
 
