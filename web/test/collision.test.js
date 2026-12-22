@@ -149,6 +149,19 @@ test('something that moves is found where it is now, and not once it is gone', (
   assert.equal(cast(w, V(40, 0, -19), V(0, 0, -1)), null);
 });
 
+test('a lid that swings is solid where it is now', () => {
+  const w = new CollisionWorld();
+  const at = (turn) => new THREE.Matrix4().compose(V(0, 0.4, 0), new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), turn), V(1, 1, 1));
+  const lid = w.add(skin(new THREE.BoxGeometry(1.3, 0.06, 0.5).translate(0, 0, -0.25), at(0))); // hinged along its back edge
+  const down = cast(w, V(0.2, 2, -0.25), V(0, -1, 0)), r = 0.05;
+  near(down.distance, 2 - 0.43 - r, 0.002);
+  lid.place(at(1.9)); // up and over
+  assert.equal(cast(w, V(0.2, 2, -0.3), V(0, -1, 0)), null, 'not where it was');
+  const back = cast(w, V(0.2, 0.7, 3), V(0, 0, -1));
+  assert.equal(back.collider, lid);
+  near(3 - back.distance, 0.16, 0.05, 'but standing up behind: z');
+});
+
 test('hands pass through what only blocks heads', () => {
   const w = new CollisionWorld();
   const c = w.add(new BoxCollider(V(0, 1, 0), V(1, 1, 0.1)));
