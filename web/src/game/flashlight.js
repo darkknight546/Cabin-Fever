@@ -368,6 +368,7 @@ export class Cable {
     this.at = Array.from({ length: POINTS }, () => new THREE.Vector3());
     this.was = this.at.map((p) => p.clone());
     this.end = new THREE.Vector3(Infinity, 0, 0);
+    this.out = new THREE.Vector3();
     this.still = 0; // seconds nothing has moved
     const geo = this.geometry = new THREE.BufferGeometry(), index = [];
     for (let i = 0; i < POINTS - 1; i++) for (let k = 0; k < SIDES; k++) {
@@ -384,22 +385,22 @@ export class Cable {
 
   /** end: where it comes out of the other thing, going along `out`. */
   update(dt, end, out) {
-    if (!Number.isFinite(this.end.x)) { // laid out for the first time: hanging straight between the two, then let settle
-      this.at.forEach((p, i) => { p.lerpVectors(this.socket, end, i / (POINTS - 1)); this.was[i].copy(p); });
-      for (let i = 0; i < 90; i++) this._step(1 / 60, end, out);
-      this._skin();
-    }
-    const moved = this.end.distanceToSquared(end) > 1e-6;
+    const first = !Number.isFinite(this.end.x);
+    if (this.end.distanceToSquared(end) > 1e-6) this.still = 0;
     this.end.copy(end);
-    if (moved) this.still = 0;
+    this.out.copy(out);
+    if (first) { // laid out for the first time: straight between the two, and let hang till it's quiet
+      this.at.forEach((p, i) => { p.lerpVectors(this.socket, this.end, i / (POINTS - 1)); this.was[i].copy(p); });
+      for (let i = 0; i < 150; i++) this._step(1 / 60);
+    }
     if (this.still > 0.5) return;
-    this.still = this._step(Math.min(dt, 1 / 45), end, out) < 0.0006 ? this.still + dt : 0;
+    this.still = this._step(Math.min(dt, 1 / 45)) < 0.0006 ? this.still + dt : 0;
     this._skin();
   }
 
   /** One step of falling, dragging and being pulled along. Returns the most any of it moved. */
-  _step(dt, end, out) {
-    const { at, was, floor, walls: [wx, wz] } = this, n = POINTS - 1;
+  _step(dt) {
+    const { at, was, end, out, floor, walls: [wx, wz] } = this, n = POINTS - 1;
     const slack = (this.socket.distanceTo(end) * 1.1 + 0.4) / n;
     let most = 0;
     for (let i = 2; i < n - 1; i++) {

@@ -42,6 +42,8 @@ export function buildWire(b, level) {
       b.add('cable', new THREE.CylinderGeometry(r, r, s.length + r, 5, 1, true), s.matrix, 0xe0661c);
     }
   };
+  // In the cabin, out of the top of the breaker box and back through the wall.
+  cable([[2.6, 1.46, -2.325], [2.6, 1.525, -2.327], [2.6, 1.57, -2.35], [2.6, 1.59, -2.44]], 0.0085);
   // Out of the wall through a junction box, down to the ground, then stake to stake.
   const [wx, wy, wz] = WIRE_START;
   b.add('paint', box(0.18, 0.22, 0.09, 1), xform([wx, wy, wz + 0.01]), 0x4a4d52);

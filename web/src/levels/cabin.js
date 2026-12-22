@@ -90,8 +90,7 @@ export class CabinLevel extends Level {
       glass: PS1.material({ color: 0xa8bcc6, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }),
       cable: PS1.material({ vertexColors: true, emissive: 0x2c1204 }), // just bright enough to pick out in the dark
       tape: PS1.material({ vertexColors: true, emissive: 0x7a4210 }),
-      pilotOn: new THREE.MeshBasicMaterial({ color: 0x3fae4a }),
-      pilotOff: new THREE.MeshBasicMaterial({ color: 0xff2a14 }),
+      pilotOff: PS1.material({ color: 0x24110c }),
     });
 
     const b = new Batch();
@@ -104,7 +103,7 @@ export class CabinLevel extends Level {
     this.addCollider(new BoxCollider(new THREE.Vector3(0, FLOOR / 2, 0), new THREE.Vector3(IN_X, FLOOR / 2, IN_Z)));
     for (const e of this.entrances) if (e.kind === 'window') { curtains(b, this, e); this._sash(b, e); }
     this._lamps(b);
-    this._breakerBox(b);
+    this._breakerBox();
     buildWire(b, this);
     this.generator = new Generator(this, b);
     b.build(this.group, mats);
@@ -578,21 +577,20 @@ export class CabinLevel extends Level {
 
   /**
    * The breaker box by the back window, its door hanging open: the lamps and the big flashlight run off
-   * it. Nothing in it ever breaks. When it's dead, so is the generator out in the woods (its cable comes
-   * in through the wall behind the box), and the note inside the door says so.
+   * it. Nothing in it ever breaks. When its little lamp is dark, the generator out in the woods has
+   * stopped (its orange cable comes in through the wall behind the box), and the note inside the door
+   * says what to do.
    */
-  _breakerBox(b) {
-    const top = BREAKERS.y + 0.28, S = solids(b, this);
-    S.box('paint', [0.03, H - 0.2 - top, 0.03], xform([BREAKERS.x, (H - 0.2 + top) / 2, -IN_Z + 0.03]), 0x3c3f42, 1); // the pipe up to the lamps
-    this.breakers = { pos: BREAKERS, pilot: null, told: 0 };
+  _breakerBox() {
+    this.breakers = { pilot: null, told: 0 };
     loadProp('breaker_box').then(({ root, parts }) => {
       if (this.gone) return;
       root.position.copy(BREAKERS);
-      parts.Door.rotation.y = 1.8;
       parts.NoteSpot.add(this._note());
       this.group.add(root);
       root.updateMatrixWorld(true);
-      for (const name of ['Body', 'Door', 'Main', 'Breakers']) this.solidGeometry(parts[name].geometry, { matrix: parts[name].matrixWorld, owner: 'breakers', thin: true });
+      for (const { geometry, matrixWorld } of [parts.Body, parts.Door]) this.solidGeometry(geometry, { matrix: matrixWorld, owner: 'breakers', thin: true });
+      this.mats.pilotOn = parts.Pilot.material;
       this.breakers.pilot = parts.Pilot;
       parts.LampSocket.getWorldPosition(this.flashlight.cable.socket);
     });
@@ -646,7 +644,7 @@ export class CabinLevel extends Level {
     for (const hm of this.hammers) hm.object.visible = false;
     this.items.push(...this.hammers);
     // The big flashlight, plugged in at the breaker box and clamped to the sill beside it.
-    this.flashlight = new Flashlight(this, new THREE.Vector3(BREAKERS.x - 0.09, BREAKERS.y - 0.28, BREAKERS.z + 0.05),
+    this.flashlight = new Flashlight(this, new THREE.Vector3(BREAKERS.x - 0.09, BREAKERS.y - 0.306, BREAKERS.z + 0.05),
       { floor: FLOOR, walls: [IN_X - 0.02, IN_Z - 0.02], blocks: FURNITURE });
     this.items.push(this.flashlight);
     for (const c of [this.flashlight.hitbox, this.flashlight.rim]) this.addCollider(c);
