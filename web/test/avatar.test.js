@@ -106,6 +106,18 @@ test('a hand further off than the arm is long stretches the arm, and the shoulde
   }
 });
 
+test('an arm held up across your face stays out of your eyes', async () => {
+  const avatar = await figure({ local: true }, V(-0.3, -0.4, -0.3), V(0.3, -0.4, -0.3));
+  for (const [x, y, z] of [[-0.2, 0.32, -0.29], [-0.24, 0.3, -0.25], [-0.2, 0.2, -0.4], [0, 0.35, -0.35], [-0.3, 0.05, -0.35], [0.1, 0.4, -0.3]]) {
+    for (const side of [1, -1]) {
+      const across = V(x * side, y, z), down = V(-0.3 * side, -0.4, -0.3);
+      reach(avatar, side > 0 ? down : across, side > 0 ? across : down);
+      const near = Math.min(...skin(avatar).flat().map((p) => p.distanceTo(EYES)));
+      assert.ok(near > 0.09, `a hand at ${x * side}, ${y}, ${z} brings the sleeve ${(near * 100).toFixed(1)} cm from your eyes`);
+    }
+  }
+});
+
 test('the elbow straightens without a snap as a hand goes out', async () => {
   const avatar = await figure({ local: true }, V(-0.2, -0.3, -0.3), V(0.2, -0.3, -0.2));
   let last = null, fastest = 0;

@@ -3,12 +3,14 @@
 // The camera is inside your hood, so all you see of yourself is your sleeves and the hands in them. A
 // sleeve runs into the rest of the cloak without a seam: cut out by whole triangles, it ends in long torn
 // points that you look straight through whenever you see the top of your arm. So the cloak is sliced
-// straight across, just off the shoulder, and the sleeve is closed with a rounded end about the joint.
+// straight across, just off the shoulder, and the sleeve is closed with a rounded end about the joint. It
+// also gets slimmer toward the shoulder, because an arm held up to a window would hide half of it.
 import * as THREE from 'three';
 
 const ARM = /^(Shoulder|UpperArm|LowerArm|Hand|Thumb|Index|Middle|Ring|Pinky)/;
 const SLICE = 0.18;   // where a sleeve is cut, as a share of the way from the shoulder to the elbow
 const ROUND = 1.15;   // cloth further out from the arm than this (x the sleeve's own radius) hangs from the body
+const SLIM = 0.62;    // how thick the sleeve is at the shoulder, against the cloak's own: it's right by your eyes
 
 const _p = new THREE.Vector3();
 
@@ -146,11 +148,20 @@ function sleeve(cut, { position, index, share, upper, from, to }) {
     }
     return rings.get(key);
   };
+  const mine = new Set(faces.flat());
   for (const [a, b] of edge) {
     const A = [a, ...ring(a)], B = [b, ...ring(b)];
+    for (const n of [...A, ...B]) mine.add(n);
     for (let k = 1; k < A.length; k++) {
       cut.index.push(B[k - 1], A[k - 1], A[k]);
       if (k < A.length - 1) cut.index.push(B[k - 1], A[k], B[k]);
     }
+  }
+
+  // Slimmer toward the shoulder, from halfway down the forearm.
+  for (const n of mine) {
+    const a = along(cut.position(n, v)), k = SLIM + (1 - SLIM) * THREE.MathUtils.smoothstep(a, 0, length * 1.5);
+    out(v, a, r);
+    cut.set('position', n, ...v.addScaledVector(r, k - 1).toArray());
   }
 }

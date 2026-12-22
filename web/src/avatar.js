@@ -36,6 +36,8 @@ const WRIST_IN_GRIP = { L: new THREE.Vector3(-0.01, 0.075, 0.015), R: new THREE.
 // a push or a climb takes a hand further still. The arms stretch up to this many times their length, so they
 // still come from the shoulders.
 const STRETCH = 1.6;
+// Your own arms keep this far from your eyes (the middle of an arm; a sleeve is about 7 cm thick round it).
+const CLEAR = 0.2;
 /**
  * How many times its length an arm gets for a hand this far off (in arm's lengths). From 0.9 on that's a
  * little more than it needs, so the elbow eases straight instead of snapping.
@@ -318,20 +320,23 @@ export class PlayerAvatar {
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(bodyQ);
     const S = chestTop.clone().addScaledVector(right, x * D.shoulderW);
     const W = WRIST_IN_GRIP[s].clone().applyQuaternion(P.quat).add(P.pos);
+    // Which way the elbow bends: back along the forearm from the hand, pulled a little down and out.
+    const forearm = new THREE.Vector3(0, 1, 0).applyQuaternion(P.quat);
+    const perp = W.clone().addScaledVector(forearm, D.lower).multiplyScalar(0.6)
+      .add(S.clone().lerp(W, 0.5).addScaledVector(UP, -0.3).addScaledVector(right, x * 0.22).addScaledVector(back, 0.12).multiplyScalar(0.4))
+      .sub(S);
+    const d = W.clone().sub(S).normalize();
+    perp.addScaledVector(d, -perp.dot(d));
+
+    if (this.local) this._clear(S, W, right, x);
     // Out of reach the arm stretches, and past that the shoulder comes forward to meet the hand.
-    const toW = W.clone().sub(S);
-    let c = toW.length();
+    d.copy(W).sub(S);
+    let c = d.length();
     const stretch = stretchFor(c / (D.upper + D.lower));
     const UPPER = D.upper * stretch, LOWER = D.lower * stretch, reach = (UPPER + LOWER) * 0.9999;
-    if (c > reach) { S.addScaledVector(toW, (c - reach) / c); c = reach; }
+    if (c > reach) { S.addScaledVector(d, (c - reach) / c); c = reach; }
     c = Math.max(c, Math.abs(UPPER - LOWER) + 0.02);
-    const d = toW.copy(W).sub(S).normalize();
-
-    // Elbow hint: back along the forearm from the hand, pulled a little down and out.
-    const forearm = new THREE.Vector3(0, 1, 0).applyQuaternion(P.quat);
-    const pole = W.clone().addScaledVector(forearm, LOWER).multiplyScalar(0.6)
-      .add(S.clone().lerp(W, 0.5).addScaledVector(UP, -0.3).addScaledVector(right, x * 0.22).addScaledVector(back, 0.12).multiplyScalar(0.4));
-    const perp = pole.sub(S);
+    d.normalize();
     perp.addScaledVector(d, -perp.dot(d));
     if (perp.lengthSq() < 1e-6) perp.set(0, -1, 0).addScaledVector(d, d.y);
     perp.normalize();
@@ -390,6 +395,23 @@ export class PlayerAvatar {
       this._turn(this.bone(`Thumb1.${s}`), TA.swing, 0.5 * k, TA.bend, 0.1 * k);
       this._curl(this.bone(`Thumb2.${s}`), TA.bend, (0.3 + 0.2 * g) * k);
       this._curl(this.bone(`Thumb3.${s}`), TA.bend, (0.25 + 0.2 * g) * k);
+    }
+  }
+
+  /**
+   * Reaching up and across, an arm would run right past your own eyes. You don't see your shoulder, so it
+   * gives way: down, out, or wherever the arm already passes.
+   */
+  _clear(S, W, right, x) {
+    const eye = this.pose.head.pos;
+    for (let i = 0; i < 2; i++) { // moving one end turns the arm, so a second time gets it right
+      const arm = _v.copy(W).sub(S);
+      const t = THREE.MathUtils.clamp(_u.copy(eye).sub(S).dot(arm) / arm.lengthSq(), 0, 1);
+      const off = arm.multiplyScalar(t).add(S).sub(eye), d = off.length();
+      if (d >= CLEAR) return;
+      off.addScaledVector(UP, -0.03).addScaledVector(right, x * 0.02).normalize();
+      // Where the arm passes close to the hand, moving the shoulder is no help.
+      S.addScaledVector(off, (CLEAR - d) * (t < 0.5 ? 1 / (1 - t) : 2 - 2 * THREE.MathUtils.smoothstep(t, 0.5, 1)));
     }
   }
 
