@@ -10,7 +10,7 @@
 // players there): the game then plays alone and points to its website.
 import { NetSession } from './session.js';
 import { P2PTransport } from './transport-p2p.js';
-import { Voice } from './voice.js';
+import { Voice, VOICE_VOLUMES } from './voice.js';
 import { RemotePlayers } from './remote-players.js';
 import { GameSync, cleanLength } from './sync.js';
 import { cleanNight } from '../game/round.js';
@@ -51,6 +51,7 @@ export class Multiplayer {
     });
     this.session = new NetSession(this.transport, { name: this.name });
     this.voice = new Voice(() => (ctx.sfx.ctx ? { ctx: ctx.sfx.ctx, master: ctx.sfx.master } : null));
+    this.voice.setVolume(this._get('cf-voice-volume') || 'normal');
     this.remotes = new RemotePlayers(ctx, { voice: this.voice });
 
     // Starting a night or going back to camp goes through the host.
@@ -85,7 +86,6 @@ export class Multiplayer {
     ctx.voice = this.voice;
     ctx.multiplayer = this;
     this._bindMenu();
-    this._loadAvatar();
     this.sync.beforeUpdate(); // pick up the level that's already running
     this.sync.inUpdate = false;
     const invite = cleanRoomCode(params.get('room'));
@@ -191,6 +191,17 @@ export class Multiplayer {
   }
 
   // ---------- what the player sees ----------
+
+  /** How loud other players' voices are for you, for the menu button. */
+  voiceVolumeText() { return `Voices: ${this.voice.volume.label}`; }
+
+  /** Next voice volume (normal, loud, very loud, quiet, normal...), kept on this device. */
+  nextVoiceVolume() {
+    const i = VOICE_VOLUMES.indexOf(this.voice.volume);
+    const v = this.voice.setVolume(VOICE_VOLUMES[(i + 1) % VOICE_VOLUMES.length].id);
+    this._set('cf-voice-volume', v.id);
+    return this.voiceVolumeText();
+  }
 
   statusText() {
     if (!this.available) return "Multiplayer works on the game's website.";
@@ -298,13 +309,6 @@ export class Multiplayer {
     const n = s.state === 'online' ? s.peerCount + 1 : 0;
     const mic = this.voice.state === 'on' ? (this.voice.muted ? 'mic muted' : 'mic on') : 'mic off';
     hud.textContent = s.room ? `Room ${s.room} · ${n === 1 ? 'just you' : n ? `${n} players` : s.state} · ${mic}` : '';
-  }
-
-  async _loadAvatar() {
-    try {
-      const m = await import('../avatar.js');
-      if (m.PlayerAvatar) this.remotes.setAvatarClass(m.PlayerAvatar);
-    } catch { /* not there yet: other players show as the stand-in figure */ }
   }
 
   _get(key) { try { return this.store?.getItem(key) || ''; } catch { return ''; } }

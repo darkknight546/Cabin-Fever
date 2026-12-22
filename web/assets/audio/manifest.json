@@ -748,5 +748,35 @@
   "category": "doors",
   "source": "door-open-door-close-set",
   "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorClose09.ogg"
+ },
+ {
+  "file": "generator/generator_loop.ogg",
+  "category": "generator",
+  "source": "engine-sounds2",
+  "original": "engine_sound_1.mp3"
+ },
+ {
+  "file": "generator/generator_start.ogg",
+  "category": "generator",
+  "source": "car-engine-start-01",
+  "original": "generic_car_startengine.wav"
+ },
+ {
+  "file": "generator/generator_stop.ogg",
+  "category": "generator",
+  "source": "machine-shutting-down",
+  "original": "MachinePowerOff.ogg"
+ },
+ {
+  "file": "generator/switch_on.ogg",
+  "category": "generator",
+  "source": "sfx-circuit-breaker",
+  "original": "switch on.wav"
+ },
+ {
+  "file": "generator/switch_off.ogg",
+  "category": "generator",
+  "source": "sfx-circuit-breaker",
+  "original": "switch off.wav"
  }
 ]

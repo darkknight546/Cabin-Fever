@@ -1,20 +1,50 @@
-// The woods around the cabin. Placement is decided here; the shapes are the art thread's
-// PS1 forest props (vertex-coloured GLBs). Each kind of prop is drawn as one InstancedMesh,
-// so a dense forest stays cheap enough for the Quest browser. Until a prop has loaded (or if
-// it can't), a simple stand-in shape of about the same size is drawn in its place.
+// The woods around a level: what forest-layout.js decided, made visible and solid.
+//
+// The shapes are the art thread's PS1 forest props (one shared photo atlas). There are far more of
+// them than a headset could draw, so each kind is one InstancedMesh that's refilled, as you move
+// and look around, with only the ones you could see: near enough to show through the fog and
+// roughly in front of you. Until a prop has loaded (or if it can't), a simple stand-in of about the
+// same size is drawn in its place.
+//
+// Everything hard is solid in exactly the shape you see: trunks with their roots and bare limbs,
+// stumps, logs and rocks use the props' own triangles, and the cliffs are solid facet by facet.
+// Needles, bushes, ferns and grass are soft: you brush through them.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as PS1 from '../ps1.js';
 import { tex } from './common.js';
-import { BoxCollider } from '../collision.js';
+import { projectUV, noiseColors } from './build.js';
+import { BoxCollider, FacetCollider, Skin, SkinCollider } from '../collision.js';
+import { layoutForest, walkingRound } from './forest-layout.js';
 
-const CLEARING_DEFAULT = 8;     // no trees closer than this to the cabin
-const FAR = 52;         // forest edge (beyond is the dark wall)
-const COLLIDE = 30;     // trunks closer than this can be climbed and hidden behind
+// ---------- the shape of each prop ----------
 
-// Props are shipped as embedded glTF JSON (text files the artifact host can serve and review),
-// with the original .glb beside them as a fallback.
+// Up the middle of each trunk, measured from the props: [x, height, z, radius]. It's what you can
+// hide behind, and what you bump into until the prop itself has loaded.
+export const TRUNKS = {
+  pine_tall: [[0, -0.2, 0, 0.33], [-0.08, 3, -0.07, 0.29], [-0.29, 10, -0.21, 0.17]],
+  pine_medium: [[0, -0.2, 0, 0.32], [0.09, 2.3, -0.09, 0.27], [0.08, 6.5, -0.1, 0.17]],
+  pine_scraggly: [[0, -0.2, 0, 0.32], [-0.06, 3, -0.01, 0.29], [-0.28, 9, -0.21, 0.18]],
+  dead_tree_a: [[0, -0.2, 0, 0.3], [-0.05, 3, -0.03, 0.235], [-0.3, 8, 0.05, 0.12]],
+  dead_tree_b: [[0, -0.2, 0, 0.3], [-0.16, 2.9, 0.05, 0.215], [-0.55, 6.3, 0.06, 0.115]],
+  dead_birch: [[-0.03, -0.2, 0, 0.315], [-0.06, 2.6, -0.02, 0.24], [-0.4, 7, 0.28, 0.14]],
+  stump: [[0.01, -0.2, 0.01, 0.47], [0, 0.74, -0.02, 0.4]],
+  log_fallen: [[-2.45, 0.3, 0.02, 0.29], [0.4, 0.33, 0, 0.315], [2.48, 0.37, 0.05, 0.3]],
+};
+const ROCKS = ['rock_small', 'rock_medium', 'boulder'];
+/** Which pieces of a prop are hard. The boughs, and the moss on the logs, are little loose sheets. */
+export const isHard = (name) => (piece) => ROCKS.includes(name) || (name in TRUNKS && piece.triangles >= 6);
+
+// How far away each kind is still drawn, in metres (trees and big things: as far as the fog lets you
+// see). Small things shrink away over the last few metres instead of popping.
+const DRAWN_TO = { rock_small: 34, bush_a: 46, bush_b: 46, fern_a: 28, fern_b: 28, grass_tuft: 26, mushrooms: 15, litter: 36 };
+const SHRINK_OVER = 4;
+
+// What counts as "in front of you": this far round from straight ahead covers a headset's view
+// into the corners, plus how far you can turn before it's worked out again.
+const WIDE = THREE.MathUtils.degToRad(68), COS_WIDE = Math.cos(WIDE), SIN_WIDE = Math.sin(WIDE);
+const TURNED = Math.cos(THREE.MathUtils.degToRad(4.5)), MOVED = 0.4;
 
 // ---------- stand-ins, the same size and orientation as the props ----------
 
@@ -26,7 +56,7 @@ function tint(geo, hex) {
   return g;
 }
 function pine(tiers, height) {
-  const parts = [tint(new THREE.CylinderGeometry(0.11, 0.2, height, 6, 2).translate(0, height / 2, 0), 0x4a3a2c)];
+  const parts = [tint(new THREE.CylinderGeometry(0.11, 0.3, height, 6, 2).translate(0, height / 2, 0), 0x4a3a2c)];
   for (let i = 0; i < tiers; i++) {
     const t = i / tiers;
     parts.push(tint(new THREE.ConeGeometry(2.2 * (1 - t * 0.8), 2.1 - t * 0.6, 7).translate(0, height * 0.32 + i * (height * 0.62 / tiers), 0), 0x2a4430));
@@ -35,9 +65,9 @@ function pine(tiers, height) {
 }
 const STANDINS = {
   pine_tall: () => pine(6, 15), pine_medium: () => pine(5, 10), pine_scraggly: () => pine(4, 11.5),
-  dead_tree_a: () => new THREE.CylinderGeometry(0.08, 0.22, 10.5, 5).translate(0, 5.25, 0),
-  dead_tree_b: () => new THREE.CylinderGeometry(0.08, 0.22, 7.6, 5).translate(0, 3.8, 0),
-  dead_birch: () => new THREE.CylinderGeometry(0.07, 0.13, 9.5, 6).translate(0, 4.75, 0),
+  dead_tree_a: () => new THREE.CylinderGeometry(0.08, 0.28, 10.5, 5).translate(0, 5.25, 0),
+  dead_tree_b: () => new THREE.CylinderGeometry(0.08, 0.28, 7.6, 5).translate(0, 3.8, 0),
+  dead_birch: () => new THREE.CylinderGeometry(0.07, 0.3, 9.5, 6).translate(0, 4.75, 0),
   bush_a: () => new THREE.IcosahedronGeometry(0.7, 0).translate(0, 0.4, 0),
   bush_b: () => new THREE.IcosahedronGeometry(1.1, 0).translate(0, 0.5, 0),
   fern_a: () => new THREE.ConeGeometry(0.6, 0.6, 5).translate(0, 0.3, 0),
@@ -47,8 +77,9 @@ const STANDINS = {
   rock_medium: () => new THREE.DodecahedronGeometry(0.9, 0).scale(1, 0.6, 1),
   boulder: () => new THREE.DodecahedronGeometry(1.6, 0).scale(1, 0.7, 1),
   log_fallen: () => new THREE.CylinderGeometry(0.32, 0.32, 5.2, 7).rotateZ(Math.PI / 2).translate(0, 0.32, 0),
-  stump: () => new THREE.CylinderGeometry(0.45, 0.6, 0.9, 7).translate(0, 0.45, 0),
+  stump: () => new THREE.CylinderGeometry(0.4, 0.47, 0.9, 7).translate(0, 0.32, 0),
   mushrooms: () => new THREE.ConeGeometry(0.12, 0.2, 6).translate(0, 0.1, 0),
+  litter: () => new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2),
 };
 const STANDIN_COLOR = {
   pine_tall: 0xffffff, pine_medium: 0xffffff, pine_scraggly: 0xffffff, dead_tree_a: 0x4a4038, dead_tree_b: 0x4a4038,
@@ -56,152 +87,286 @@ const STANDIN_COLOR = {
   rock_small: 0x6c6a66, rock_medium: 0x6c6a66, boulder: 0x5a6650, log_fallen: 0x4a4038, stump: 0x4a4038, mushrooms: 0xd9cfb8,
 };
 
-// ---------- placement ----------
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
 
-/**
- * Fill the woods around a level. opts: clearing (radius kept open), seed, exclude(x, z, pad)
- * for spots to keep clear (default: the cabin), reserve ([[x, z, radius], ...] already taken by
- * the level's own props), extra(place, climbable) to add props of your own.
- */
-export function buildForest(level, opts = {}) {
-  const CLEARING = opts.clearing ?? CLEARING_DEFAULT;
-  let seed = opts.seed ?? 7;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
-  const group = level.group;
-  const trees = []; // {x, z, r} for the creatures to hide behind
-  const taken = [...(opts.reserve || [])];
-  const free = (x, z, r) => taken.every(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) > r + tr);
-  const inCabin = (x, z, pad = 0.6) => Math.abs(x) < 3 + pad && Math.abs(z) < 2.5 + pad;
-  const exclude = opts.exclude ?? inCabin;
-  const reservedFree = (x, z, r) => (opts.reserve || []).every(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) > r + tr);
-  const spot = (min, max) => {
-    const a = rnd() * Math.PI * 2, d = min + Math.sqrt(rnd()) * (max - min);
-    return [Math.cos(a) * d, Math.sin(a) * d, d];
-  };
-
-  const lists = {}; // prop name -> {matrices, colors}
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3();
-  const place = (name, x, y, z, yaw, sc, tiltX = 0, tiltZ = 0, shade = 0.12) => {
-    const l = lists[name] ||= { matrices: [], colors: [] };
-    q.setFromEuler(e.set(tiltX, yaw, tiltZ, 'YXZ'));
-    l.matrices.push(m4.compose(p.set(x, y, z), q, s.set(sc, sc * (0.92 + rnd() * 0.16), sc)).clone());
-    const v = 1 - shade + rnd() * shade * 1.6; // slight brightness variety
-    l.colors.push(new THREE.Color(v, v * (0.97 + rnd() * 0.06), v));
-  };
-  const climbable = (x, z, r, h) => level.addCollider(new BoxCollider(new THREE.Vector3(x, h / 2, z), new THREE.Vector3(r, h / 2, r)));
-
-  // Trees: pines most of all, then dead trees and pale birches.
-  for (let i = 0; i < 260; i++) {
-    const [x, z, d] = spot(i < 25 ? CLEARING : CLEARING + 2, FAR);
-    const r = rnd();
-    const kind = r < 0.7 ? pick(['pine_tall', 'pine_medium', 'pine_medium', 'pine_scraggly'])
-      : r < 0.87 ? pick(['dead_tree_a', 'dead_tree_b']) : 'dead_birch';
-    const room = kind.startsWith('pine') ? 1.3 : 0.8;
-    if (!free(x, z, room)) continue;
-    taken.push([x, z, room]);
-    const sc = 0.8 + rnd() * 0.4;
-    const lean = kind.startsWith('dead') ? 0.08 : 0.03;
-    place(kind, x, 0, z, rnd() * 6.28, sc, (rnd() - 0.5) * lean, (rnd() - 0.5) * lean);
-    const trunk = (kind === 'dead_birch' ? 0.14 : 0.22) * sc;
-    if (d < COLLIDE) { climbable(x, z, trunk, 10); trees.push({ x, z, r: trunk }); }
-  }
-
-  // Stumps and fallen logs (both climbable).
-  for (let i = 0; i < 22; i++) {
-    const [x, z, d] = spot(6, FAR * 0.8);
-    if (!free(x, z, 0.7)) continue;
-    taken.push([x, z, 0.7]);
-    const sc = 0.7 + rnd() * 0.5;
-    place('stump', x, 0, z, rnd() * 6.28, sc);
-    if (d < COLLIDE) level.addCollider(new BoxCollider(new THREE.Vector3(x, 0.4 * sc, z), new THREE.Vector3(0.5 * sc, 0.4 * sc, 0.5 * sc)));
-  }
-  for (let i = 0; i < 16; i++) {
-    const [x, z, d] = spot(7, FAR * 0.75);
-    if (!free(x, z, 2.7)) continue;
-    taken.push([x, z, 2.7]);
-    const yaw = rnd() * Math.PI, sc = 0.8 + rnd() * 0.4;
-    place('log_fallen', x, 0, z, yaw, sc, 0, 0, 0.08);
-    if (d < COLLIDE) {
-      const qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
-      level.addCollider(new BoxCollider(new THREE.Vector3(x, 0.32 * sc, z), new THREE.Vector3(2.6 * sc, 0.32 * sc, 0.32 * sc), qq));
-    }
-  }
-
-  // Rocks: pebbles to boulders you can stand on.
-  for (let i = 0; i < 80; i++) {
-    const [x, z, d] = spot(5, FAR);
-    if (exclude(x, z, 2)) continue;
-    const r = rnd(), kind = r < 0.55 ? 'rock_small' : r < 0.85 ? 'rock_medium' : 'boulder';
-    const size = { rock_small: 0.4, rock_medium: 1, boulder: 1.8 }[kind];
-    if (!free(x, z, size * 0.8)) continue;
-    taken.push([x, z, size * 0.8]);
-    const sc = 0.7 + rnd() * 0.6;
-    place(kind, x, 0, z, rnd() * 6.28, sc, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3);
-    if (kind !== 'rock_small' && d < COLLIDE) {
-      level.addCollider(new BoxCollider(new THREE.Vector3(x, size * 0.3 * sc, z), new THREE.Vector3(size * 0.75 * sc, size * 0.35 * sc, size * 0.75 * sc)));
-    }
-  }
-
-  // Bushes in clumps, ferns and grass everywhere, mushrooms near the wood.
-  for (let i = 0; i < 75; i++) {
-    const [cx, cz] = spot(6.5, FAR);
-    for (let k = 0, n = 1 + Math.floor(rnd() * 3); k < n; k++) {
-      const x = cx + (rnd() - 0.5) * 2.5, z = cz + (rnd() - 0.5) * 2.5;
-      if (!exclude(x, z, 2) && reservedFree(x, z, 0.6)) place(pick(['bush_a', 'bush_b']), x, 0, z, rnd() * 6.28, 0.6 + rnd() * 0.6);
-    }
-  }
-  for (let i = 0; i < 520; i++) {
-    const [x, z, d] = spot(i < 90 ? 3.8 : 6.5, FAR);
-    if (exclude(x, z, 0.8) || !reservedFree(x, z, 0.2)) continue;
-    const kind = d < 8 ? 'grass_tuft' : pick(['fern_a', 'fern_b', 'grass_tuft', 'grass_tuft']);
-    place(kind, x, 0, z, rnd() * 6.28, 0.7 + rnd() * 0.7);
-  }
-  for (let i = 0; i < 70; i++) {
-    const [x, z] = spot(6, FAR * 0.7);
-    if (exclude(x, z, 0.5) || !reservedFree(x, z, 0.2)) continue;
-    place('mushrooms', x, 0, z, rnd() * 6.28, 0.8 + rnd() * 0.8);
-  }
-
-  // Leaf litter patches and a wall of dark trunks past the edge (simple shapes, no props).
-  const litterMat = PS1.material({ map: tex('ForestFloor', 1, 1), color: 0xd2bd96 }); // only a shade off the ground
-  const litter = [];
-  for (let i = 0; i < 55; i++) {
-    const [x, z] = spot(4.5, FAR);
-    if (exclude(x, z, 1)) continue;
-    const sc = 0.6 + rnd() * 1.6;
-    q.setFromEuler(e.set(0, rnd() * 6.28, 0));
-    litter.push(m4.compose(p.set(x, 0.04 + rnd() * 0.01, z), q, s.set(sc, 1, sc * (0.6 + rnd() * 0.6))).clone());
-  }
-  addInstanced(group, new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2), litterMat, litter);
-  const wall = [];
-  for (let i = 0; i < 160; i++) {
-    const a = rnd() * Math.PI * 2, d = FAR + 2 + rnd() * 8, sc = 0.9 + rnd() * 0.6;
-    q.setFromEuler(e.set(0, rnd() * 6.28, 0));
-    wall.push(m4.compose(p.set(Math.cos(a) * d, 0, Math.sin(a) * d), q, s.set(sc * 1.6, sc, sc * 1.6)).clone());
-  }
-  addInstanced(group, new THREE.ConeGeometry(1.5, 16, 5, 1).translate(0, 8, 0), PS1.material({ color: 0x0d140f }), wall);
-
-  opts.extra?.(place, climbable, level);
-
-  // Draw each prop kind: stand-in now, the real prop as soon as it loads. Every prop shares one
-  // photo atlas (bark strips, branch and leaf cards with cut-out alpha), so one material.
-  const loader = new GLTFLoader();
-  const mat = propMaterial();
-  for (const [name, l] of Object.entries(lists)) {
-    const sg = STANDINS[name]();
-    const standin = addInstanced(group, sg, PS1.material({ color: STANDIN_COLOR[name], vertexColors: !!sg.attributes.color }), l.matrices, l.colors);
-    loadProp(loader, name, (geo) => {
-      if (!standin.parent) return; // level already gone
-      addInstanced(group, geo, mat, l.matrices, l.colors);
-      group.remove(standin);
-      standin.geometry.dispose();
-    });
-  }
-  return trees;
+/** The matrix that stands one thing from the layout in its place. */
+export function placeMatrix(it, out = new THREE.Matrix4()) {
+  _q.setFromEuler(_e.set(it.tiltX, it.yaw, it.tiltZ, 'YXZ'));
+  return out.compose(_p.set(it.x, it.y, it.z), _q, _s.set(it.sx, it.sy, it.sz ?? it.sx));
 }
 
-let atlasMat = null;
+/** Every copy of one prop, and the one draw call that shows the ones you could see. */
+class Crop {
+  constructor(name, list, parent) {
+    const n = this.n = list.length;
+    this.drawnTo = DRAWN_TO[name] ?? Infinity;
+    this.x = new Float32Array(n); this.y = new Float32Array(n); this.z = new Float32Array(n);
+    this.mats = new Float32Array(n * 16);
+    this.cols = new Float32Array(n * 3);
+    this.scale = 0;
+    list.forEach((it, i) => {
+      placeMatrix(it, _m).toArray(this.mats, i * 16);
+      this.x[i] = it.x; this.y[i] = it.y; this.z[i] = it.z;
+      this.cols.set(it.shade, i * 3);
+      this.scale = Math.max(this.scale, it.sx, it.sy);
+    });
+    const mesh = this.mesh = new THREE.InstancedMesh(new THREE.BufferGeometry(), null, n);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false; // it's already only what's in view
+    mesh.count = 0;
+    mesh.name = `forest:${name}`;
+    parent.add(mesh);
+  }
+
+  setShape(geo, material) {
+    this.mesh.geometry = geo;
+    this.mesh.material = material;
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const s = geo.boundingSphere;
+    this.middle = s.center.y * this.scale;
+    this.reach = (s.radius + Math.hypot(s.center.x, s.center.z)) * this.scale;
+  }
+
+  /** Pick out the ones within `far` metres of the eye, and (dir given) roughly in front of it. */
+  refill(eye, dir, far) {
+    const { x, y, z, mats, cols, reach, middle } = this;
+    const to = this.mesh.instanceMatrix.array, toCol = this.mesh.instanceColor.array;
+    const lim = Math.min(far + reach, this.drawnTo), lim2 = lim * lim, near2 = (reach + 2) ** 2;
+    const shrinkFrom = this.drawnTo - SHRINK_OVER;
+    let n = 0;
+    for (let i = 0; i < this.n; i++) {
+      const dx = x[i] - eye.x, dz = z[i] - eye.z, d2 = dx * dx + dz * dz;
+      if (d2 > lim2) continue;
+      if (dir) {
+        const dy = y[i] + middle - eye.y, D2 = d2 + dy * dy;
+        if (D2 > near2 && dx * dir.x + dy * dir.y + dz * dir.z < Math.sqrt(D2) * COS_WIDE - reach * 1.15 * SIN_WIDE) continue;
+      }
+      const a = i * 16, b = n * 16;
+      for (let k = 0; k < 16; k++) to[b + k] = mats[a + k];
+      if (d2 > shrinkFrom * shrinkFrom) { // on its way out of sight
+        const s = Math.max(0.02, (this.drawnTo - Math.sqrt(d2)) / SHRINK_OVER);
+        for (let k = 0; k < 11; k++) to[b + k] *= s;
+      }
+      toCol[n * 3] = cols[i * 3]; toCol[n * 3 + 1] = cols[i * 3 + 1]; toCol[n * 3 + 2] = cols[i * 3 + 2];
+      n++;
+    }
+    const mesh = this.mesh;
+    mesh.count = n;
+    mesh.visible = n > 0;
+    if (!n) return;
+    for (const [attr, size] of [[mesh.instanceMatrix, 16], [mesh.instanceColor, 3]]) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, n * size);
+      attr.needsUpdate = true;
+    }
+  }
+}
+
+// ---------- the forest ----------
+
+/**
+ * Grow the woods round a level. opts: what layoutForest takes, plus
+ *   allRound  draw what's behind you too (for a level with a mirror in it)
+ *   drawTo    draw trees at least this far off, even past the fog (they show against a starry sky)
+ */
+export function buildForest(level, opts = {}) {
+  return new Forest(level, opts);
+}
+
+export class Forest {
+  constructor(level, opts = {}) {
+    this.level = level;
+    this.allRound = !!opts.allRound;
+    this.drawTo = opts.drawTo ?? 0;
+    this.layout = layoutForest(opts);
+    this.radius = this.layout.radius;
+    const { solid, trees } = walkingRound(this.layout);
+    this.trees = trees;        // [{x, z, r, bare}] trunks a creature can hide behind (bare: no needles in the way of its face)
+    this._solid = new Map();   // squares -> [{x, z, r}] what a creature walks round
+    for (const { x, z, r } of solid) this.block(x, z, r);
+    this.crops = [];
+    this._eye = new THREE.Vector3(Infinity, 0, 0);
+    this._dir = new THREE.Vector3();
+    this._far = 0;
+    this.group = new THREE.Group();
+    this.group.name = 'forest';
+    level.group.add(this.group);
+    level.bounds = this.radius + 12;
+
+    this._ground();
+    this._cliffs();
+    this._hitboxes();
+    this._props();
+  }
+
+  // ---------- what you see ----------
+
+  _ground() {
+    // Fine near the middle, where you look at it closely; coarse further out.
+    const R = this.radius + 22, at = [];
+    for (let v = -30; v <= 30; v += 2) at.push(v);
+    for (let v = 30, step = 3; v < R;) { v = Math.min(R, v + step); step = Math.min(9, step + 1); at.push(v); at.unshift(-v); }
+    const n = at.length - 1, pos = [], uv = [], idx = [];
+    for (const z of at) for (const x of at) { pos.push(x, 0, z); uv.push(x / 1.5, -z / 1.5); }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(noiseColors(geo, { scale: 0.18, amount: 0.35, base: [0.95, 0.95, 0.95] }), groundMaterial());
+    mesh.name = 'ground';
+    mesh.matrixAutoUpdate = false;
+    this.group.add(mesh);
+    this.level.addCollider(new BoxCollider(new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(R, 0.5, R)));
+  }
+
+  _cliffs() {
+    const cols = this.layout.cliffs.columns, n = cols.length;
+    const V = (p) => new THREE.Vector3(...p);
+    // The rock face: darker at its foot, mossy at its lip, with flat facets that catch the light.
+    const face = { pos: [], col: [] }, top = { pos: [], col: [] };
+    const shade = (list, row, i) => { const k = 0.62 + 0.4 * ((Math.sin(i * 12.9 + row * 78.2) * 43758.5) % 1); return list.map((c) => c * k); };
+    const quad = (out, a, b, c, d, ca, cb, cc, cd) => {
+      out.pos.push(...a, ...b, ...c, ...b, ...d, ...c);
+      out.col.push(...ca, ...cb, ...cc, ...cb, ...cd, ...cc);
+    };
+    for (let i = 0; i < n; i++) {
+      const A = cols[i], B = cols[(i + 1) % n], j = (i + 1) % n;
+      const rows = A.face.length;
+      const color = (k, col) => shade(k === 0 ? [0.4, 0.4, 0.42] : k >= rows - 1 ? [0.72, 0.84, 0.6] : [0.95, 0.95, 0.95], k, col);
+      for (let k = 0; k < rows - 1; k++) quad(face, A.face[k], B.face[k], A.face[k + 1], B.face[k + 1], color(k, i), color(k, j), color(k + 1, i), color(k + 1, j));
+      let pa = A.face[rows - 1], pb = B.face[rows - 1];
+      for (let k = 0; k < A.top.length; k++) { quad(top, pa, pb, A.top[k], B.top[k], [0.6, 0.62, 0.55], [0.6, 0.62, 0.55], [0.5, 0.5, 0.48], [0.5, 0.5, 0.48]); pa = A.top[k]; pb = B.top[k]; }
+
+      // Solid, facet by facet.
+      const inward = new THREE.Vector3(-Math.cos(A.angle), 0.2, -Math.sin(A.angle));
+      for (let k = 0; k < rows - 1; k++) {
+        const a = V(A.face[k]), b = V(B.face[k]), c = V(A.face[k + 1]), d = V(B.face[k + 1]);
+        for (const t of [[a, b, c], [b, d, c]]) this.level.addCollider(new FacetCollider(...t, inward, 2, 'cliff'));
+      }
+      // Nobody gets over the top: above the face the way is shut to your head (your hands don't
+      // feel it, so there's nothing invisible to climb).
+      const mid = V(A.face[4]).add(V(B.face[4])).multiplyScalar(0.5), chord = V(A.face[4]).distanceTo(V(B.face[4]));
+      const inner = Math.min(...[A, B].flatMap((c) => c.face.slice(3).map((p) => Math.hypot(p[0], p[2]))));
+      const ang = Math.atan2(mid.z, mid.x), out = inner + 2;
+      const lid = new BoxCollider(new THREE.Vector3(Math.cos(ang) * out, 42, Math.sin(ang) * out), new THREE.Vector3(2, 38.2, chord / 2 + 0.5),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -ang), 'edge');
+      lid.blocksHands = lid.blocksSight = false;
+      this.level.addCollider(lid);
+    }
+    const mesh = (part, mat, tile) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(part.pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(part.col, 3));
+      const m = new THREE.Mesh(projectUV(g, tile), mat);
+      m.matrixAutoUpdate = false;
+      m.name = 'cliffs';
+      this.group.add(m);
+    };
+    mesh(face, cliffMaterial(), 2.6);
+    mesh(top, groundMaterial(), 1.5);
+  }
+
+  _props() {
+    const loader = new GLTFLoader();
+    for (const [name, list] of Object.entries(this.layout.kinds)) {
+      const crop = new Crop(name, list, this.group);
+      this.crops.push(crop);
+      const standin = STANDINS[name]();
+      if (name === 'litter') { crop.setShape(standin, litterMaterial()); continue; }
+      crop.setShape(standin, PS1.material({ color: STANDIN_COLOR[name], vertexColors: !!standin.attributes.color }));
+      const hard = this._hard[name];
+      if (hard && ROCKS.includes(name)) this._reskin(name, standin);
+      loadProp(loader, name, (geo) => {
+        if (this.gone) return; // the level has already closed
+        standin.dispose();
+        crop.setShape(geo.clone(), propMaterial());
+        this._eye.x = Infinity; // draw it now
+        if (hard) this._reskin(name, geo);
+      });
+    }
+  }
+
+  // ---------- what you bump into ----------
+
+  _hitboxes() {
+    this._hard = {}; // each kind of hard prop: its skin, and every copy of it you could reach
+    for (const [name, list] of Object.entries(this.layout.kinds)) {
+      const rock = ROCKS.includes(name);
+      if (!rock && !TRUNKS[name]) continue;
+      const hard = this._hard[name] = { skin: new Skin(TRUNKS[name]), copies: [] };
+      for (const it of list) {
+        if (it.y > 0.5) continue; // up on the cliffs, out of reach
+        hard.copies.push(this.level.addCollider(new SkinCollider(hard.skin, placeMatrix(it, _m), rock ? 'rock' : 'tree')));
+      }
+    }
+  }
+
+  /** A prop's real shape: solid exactly as it's drawn. */
+  _reskin(name, geo) {
+    const { skin, copies } = this._hard[name];
+    skin.setGeometry(geo, isHard(name));
+    for (const c of copies) c.refit();
+  }
+
+  /** Something a creature has to walk round, r metres across its middle. */
+  block(x, z, r) {
+    const key = Math.floor(x / 4) * 8192 + Math.floor(z / 4), list = this._solid.get(key);
+    const it = { x, z, r };
+    if (list) list.push(it); else this._solid.set(key, [it]);
+    return it;
+  }
+
+  /** What a creature near here would have to walk round, into out. */
+  around(x, z, r, out = []) {
+    out.length = 0;
+    for (let ix = Math.floor((x - r) / 4); ix <= Math.floor((x + r) / 4); ix++) {
+      for (let iz = Math.floor((z - r) / 4); iz <= Math.floor((z + r) / 4); iz++) {
+        for (const it of this._solid.get(ix * 8192 + iz) || []) if (Math.hypot(it.x - x, it.z - z) < r + it.r) out.push(it);
+      }
+    }
+    return out;
+  }
+
+  /** How far out from the middle you can walk in this direction before the cliffs. */
+  edgeAt(x, z) {
+    return this.layout.cliffs.footAt((Math.atan2(z, x) + Math.PI * 2) % (Math.PI * 2));
+  }
+
+  // ---------- every frame ----------
+
+  /**
+   * Fill in what can be seen from here, looking along dir (null: all round). Cheap to call every
+   * frame: it only does something once you've moved or turned a little.
+   */
+  update(eye, dir, far) {
+    far = Math.max(far, this.drawTo);
+    if (this.allRound) dir = null;
+    const turned = dir ? dir.dot(this._dir) < TURNED : this._dir.lengthSq() > 0;
+    if (Math.abs(far - this._far) < 0.5 && eye.distanceToSquared(this._eye) < MOVED * MOVED && !turned) return;
+    this._eye.copy(eye); this._far = far;
+    if (dir) this._dir.copy(dir); else this._dir.set(0, 0, 0);
+    for (const c of this.crops) c.refill(eye, dir, far + 1);
+  }
+
+  dispose() {
+    this.gone = true;
+    for (const c of this.crops) c.mesh.dispose();
+  }
+}
+
+// ---------- materials and loading ----------
+
+let atlasMat = null, groundMat = null, cliffMat = null, litterMat = null;
 function propMaterial() {
   if (!atlasMat) {
     const atlas = PS1.texture(new THREE.TextureLoader().load('assets/textures/ForestAtlas.png'));
@@ -210,16 +375,18 @@ function propMaterial() {
   }
   return atlasMat;
 }
-
-function addInstanced(group, geo, mat, matrices, colors) {
-  const im = new THREE.InstancedMesh(geo, mat, matrices.length);
-  matrices.forEach((m, i) => im.setMatrixAt(i, m));
-  if (colors) colors.forEach((c, i) => im.setColorAt(i, c));
-  im.frustumCulled = false; // spread all around; culling the whole batch would pop
-  group.add(im);
-  return im;
+function groundMaterial() {
+  return groundMat ||= PS1.material({ map: tex('ForestFloor', 1, 1, null, { anisotropy: 4 }), vertexColors: true });
+}
+function cliffMaterial() {
+  return cliffMat ||= PS1.material({ map: tex('camp/FireStone', 1, 1, 'cabin/Stone'), vertexColors: true });
+}
+function litterMaterial() {
+  return litterMat ||= PS1.material({ map: tex('ForestFloor', 1, 1), color: 0xd2bd96 }); // only a shade off the ground
 }
 
+// Props are shipped as embedded glTF JSON (text files the artifact host can serve and review),
+// with the original .glb beside them as a fallback.
 const geoCache = new Map();
 function loadProp(loader, name, done, i = 0) {
   if (geoCache.has(name)) { done(geoCache.get(name)); return; }

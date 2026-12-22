@@ -94,3 +94,208 @@ export function planRoute(from, to, nav) {
   for (let i = 1; i !== 0; i = prev[i]) path.unshift(nodes[i]);
   return path;
 }
+
+// ---------- round things in the way ----------
+
+const AHEAD = 4;     // metres ahead that it starts to go round something
+const SPARE = 0.12;  // metres of room to spare as it goes round
+
+/** The angle `a`, turned by whole circles until it's within half a circle of `near`. */
+const beside = (a, near) => a - Math.round((a - near) / (Math.PI * 2)) * Math.PI * 2;
+
+/** The first thing it would walk into on its way from `from` to `aim` (`to` is where it's going in the end). */
+function inTheWay(from, aim, to, obstacles, body, skip) {
+  const dx = aim.x - from.x, dz = aim.z - from.z, len = Math.hypot(dx, dz);
+  if (len < 1e-4) return null;
+  const ux = dx / len, uz = dz / len;
+  let hit = null, first = Math.min(len, AHEAD);
+  for (const o of obstacles) {
+    if (skip?.includes(o)) continue;
+    const ox = o.x - from.x, oz = o.z - from.z;
+    // It can always stand where it stands, and get to where it's told to stand.
+    const reach = Math.min(o.r + body, Math.hypot(ox, oz) - 0.01, Math.hypot(o.x - to.x, o.z - to.z) - 0.01);
+    if (reach <= 0) continue;
+    const along = ox * ux + oz * uz, aside = oz * ux - ox * uz;
+    if (along <= 0 || Math.abs(aside) >= reach) continue;
+    const meets = along - Math.sqrt(reach * reach - aside * aside);
+    if (meets < first) { hit = o; first = meets; }
+  }
+  return hit;
+}
+
+/**
+ * Where to make for on the way to a spot, so as to go round whatever stands in between: tree trunks,
+ * rocks, and fallen logs, which are rows of round things. Whatever stands too close together to pass
+ * between is gone round as one lump, from end to end, so it never gets caught in the middle of it.
+ * Call it every frame: it hugs its way round, and holds on to the side it chose.
+ * @param from       {x, z} where it is
+ * @param to         {x, z} where it's going
+ * @param obstacles  [{x, z, r}] round things near it
+ * @param body       how much room it needs either side
+ * @param memo       {lump, side}: kept by the caller from frame to frame
+ * @param out        {x, z} to fill in and return
+ */
+export function dodge(from, to, obstacles, body, memo, out = { x: 0, z: 0 }) {
+  out.x = to.x; out.z = to.z;
+  let lump = null, way = Math.atan2(to.z - from.z, to.x - from.x);
+  for (let pass = 0; pass < 4; pass++) {
+    const hit = inTheWay(from, out, to, obstacles, body, lump);
+    if (!hit) break;
+    // The lump it's part of: how far round to either side that goes, seen from here (as angles), and
+    // what's at each end of it.
+    lump = [hit];
+    const seen = [beside(Math.atan2(hit.z - from.z, hit.x - from.x), way)];
+    let left = -Infinity, right = Infinity, atLeft = hit, atRight = hit;
+    for (let i = 0; i < lump.length; i++) {
+      const o = lump[i], away = Math.hypot(o.x - from.x, o.z - from.z), room = o.r + body + SPARE;
+      const wide = away > room ? Math.asin(room / away) : Math.PI / 2;
+      if (seen[i] + wide > left) { left = seen[i] + wide; atLeft = o; }
+      if (seen[i] - wide < right) { right = seen[i] - wide; atRight = o; }
+      for (const n of obstacles) {
+        if (Math.hypot(n.x - o.x, n.z - o.z) >= n.r + o.r + body * 2 || lump.includes(n)) continue;
+        lump.push(n);
+        seen.push(beside(Math.atan2(n.z - from.z, n.x - from.x), seen[i]));
+      }
+    }
+    if (left - right > Math.PI * 2 - 0.1) { out.x = to.x; out.z = to.z; break; } // shut in all round: straight through, then
+    // Round by the shorter side. But the first thing in its way it goes on round the way it was going
+    // already, unless the other side has become far shorter.
+    let side = left - way < way - right ? 1 : -1;
+    if (pass === 0) {
+      if (memo.lump?.some((o) => lump.includes(o)) && Math.abs(left + right - way * 2) < 1.2) side = memo.side;
+      memo.lump = lump;
+      memo.side = side;
+    }
+    const end = side > 0 ? atLeft : atRight, away = Math.hypot(end.x - from.x, end.z - from.z), room = end.r + body + SPARE;
+    const far = Math.max(0.6, Math.sqrt(Math.max(0, away * away - room * room)));
+    way = side > 0 ? left : right;
+    out.x = from.x + Math.cos(way) * far;
+    out.z = from.z + Math.sin(way) * far;
+  }
+  return out;
+}
+
+// ---------- indoors ----------
+
+/** The floor of a room as a grid of small squares, some taken up by furniture. */
+export class FloorMap {
+  /**
+   * @param {number[]} area  [x0, x1, z0, z1]
+   * @param blocked  (x, z) => is there no room to stand here?
+   * @param cell     metres a side of each square
+   */
+  constructor([x0, x1, z0, z1], blocked, cell = 0.2) {
+    this.x0 = x0; this.z0 = z0;
+    this.w = Math.max(1, Math.round((x1 - x0) / cell));
+    this.h = Math.max(1, Math.round((z1 - z0) / cell));
+    this.cw = (x1 - x0) / this.w; this.ch = (z1 - z0) / this.h;
+    this.open = new Uint8Array(this.w * this.h);
+    for (let i = 0; i < this.open.length; i++) { const p = this._at(i); this.open[i] = blocked(p.x, p.z) ? 0 : 1; }
+  }
+
+  _at(i) { return { x: this.x0 + (i % this.w + 0.5) * this.cw, z: this.z0 + (Math.floor(i / this.w) + 0.5) * this.ch }; }
+  _index(x, z) {
+    const ix = Math.floor((x - this.x0) / this.cw), iz = Math.floor((z - this.z0) / this.ch);
+    return ix < 0 || iz < 0 || ix >= this.w || iz >= this.h ? -1 : iz * this.w + ix;
+  }
+
+  isOpen(x, z) { const i = this._index(x, z); return i >= 0 && !!this.open[i]; }
+
+  /** The middle of the nearest square with room to stand (null if there's none at all). */
+  nearest(p) {
+    const here = this._index(p.x, p.z);
+    if (here >= 0 && this.open[here]) return this._at(here);
+    let best = null, bd = Infinity;
+    for (let i = 0; i < this.open.length; i++) {
+      if (!this.open[i]) continue;
+      const q = this._at(i), d = (q.x - p.x) ** 2 + (q.z - p.z) ** 2;
+      if (d < bd) { bd = d; best = q; }
+    }
+    return best;
+  }
+
+  /** Clear floor all the way from a to b? */
+  clear(a, b) {
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (Math.min(this.cw, this.ch) * 0.4)));
+    for (let i = 0; i <= n; i++) if (!this.isOpen(a.x + (b.x - a.x) * i / n, a.z + (b.z - a.z) * i / n)) return false;
+    return true;
+  }
+
+  /** The way across the floor: the points to visit in order, ending with `to` (or as near as there's room). */
+  path(from, to) {
+    const a = this.nearest(from), goal = this.nearest(to);
+    if (!a || !goal) return [{ x: to.x, z: to.z }];
+    const end = this.isOpen(to.x, to.z) ? { x: to.x, z: to.z } : goal;
+    if (this.clear(from, end)) return [end];
+    const start = this._index(a.x, a.z), stop = this._index(goal.x, goal.z);
+    const cost = new Float32Array(this.open.length).fill(Infinity), prev = new Int32Array(this.open.length).fill(-1), done = new Uint8Array(this.open.length);
+    const guess = (i) => { const p = this._at(i); return Math.hypot(p.x - goal.x, p.z - goal.z); };
+    const edge = [start];
+    cost[start] = 0;
+    while (edge.length) {
+      let k = 0;
+      for (let j = 1; j < edge.length; j++) if (cost[edge[j]] + guess(edge[j]) < cost[edge[k]] + guess(edge[k])) k = j;
+      const i = edge.splice(k, 1)[0];
+      if (i === stop) break;
+      if (done[i]) continue;
+      done[i] = 1;
+      const x = i % this.w, z = Math.floor(i / this.w);
+      const free = (dx, dz) => x + dx >= 0 && x + dx < this.w && z + dz >= 0 && z + dz < this.h && this.open[i + dx + dz * this.w];
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if ((!dx && !dz) || !free(dx, dz)) continue;
+        if (dx && dz && !(free(dx, 0) && free(0, dz))) continue; // no squeezing past a corner
+        const n = i + dx + dz * this.w, c = cost[i] + Math.hypot(dx * this.cw, dz * this.ch);
+        if (c < cost[n]) { cost[n] = c; prev[n] = i; edge.push(n); }
+      }
+    }
+    if (cost[stop] === Infinity) return [end]; // walled in: just go
+    const steps = [end];
+    for (let i = prev[stop]; i >= 0 && i !== start; i = prev[i]) steps.unshift(this._at(i));
+    // Pull it tight: skip every point it can go straight past.
+    const out = [];
+    let at = { x: from.x, z: from.z };
+    if (!this.isOpen(at.x, at.z)) { out.push(a); at = a; } // it stands somewhere cramped: into the open first
+    for (let i = 0; i < steps.length; i++) {
+      let far = i;
+      for (let j = steps.length - 1; j > i; j--) if (this.clear(at, steps[j])) { far = j; break; }
+      out.push(steps[far]);
+      at = steps[far];
+      i = far;
+    }
+    return out;
+  }
+}
+
+/** Getting about in and out of the cabin: across its floor, round its outside, through its doors. */
+export class Ways {
+  /**
+   * @param nav     see planRoute
+   * @param floor   a FloorMap of the inside
+   * @param doors   [{door: what it is, inside: {x, z}, middle: {x, z}, outside: {x, z}, passable: (goingOut) => bool}]
+   * @param inside  (p) => is this point inside the cabin?
+   */
+  constructor({ nav, floor, doors, inside }) { Object.assign(this, { nav, floor, doors, inside }); }
+
+  /**
+   * The points to visit on the way, in order, or null if there's no way in (or out). The middle of a
+   * doorway carries its door and whether that's `outward`; the point just past it is `through`.
+   */
+  route(from, to) {
+    const a = this.inside(from), b = this.inside(to);
+    if (a && b) return this.floor.path(from, to);
+    if (!a && !b) return planRoute(from, to, this.nav);
+    let best = null, shortest = Infinity;
+    for (const d of this.doors) {
+      if (!d.passable(a)) continue;
+      const [first, last] = a ? [d.inside, d.outside] : [d.outside, d.inside];
+      const way = [
+        ...(a ? this.floor.path(from, first) : planRoute(from, first, this.nav)),
+        { x: d.middle.x, z: d.middle.z, door: d.door, outward: a }, { x: last.x, z: last.z, through: true },
+        ...(b ? this.floor.path(last, to) : planRoute(last, to, this.nav))];
+      let len = 0, p = from;
+      for (const q of way) { len += dist(p, q); p = q; }
+      if (len < shortest) { shortest = len; best = way; }
+    }
+    return best;
+  }
+}

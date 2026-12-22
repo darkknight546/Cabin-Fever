@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { ArmLocomotion, defaultSettings } from './locomotion.js';
 import { textPanel } from './levels/common.js';
+import { GRAB_REACH } from './game/items.js';
 import { PlayerAvatar, PALM_IN_GRIP } from './avatar.js';
 
 // Render layers. Your own first-person arms and the panels on your head are drawn for your eyes
@@ -17,11 +18,11 @@ const _s = new THREE.Vector3(1, 1, 1);
 const ZERO = new THREE.Vector3();
 
 // How a tool sits in your fist when the build menu hands it to you (relative to the palm, in
-// WebXR grip space): the handle runs through the fist with the head up past your thumb (-Z),
-// striking forward (-Y).
+// WebXR grip space): you hold it near the end of its handle, which runs through the fist with the
+// head up past your thumb (-Z), striking forward (-Y).
 const TOOL_IN_HAND = new THREE.Matrix4()
   .makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0))
-  .setPosition(0, 0.01, -0.04);
+  .setPosition(0, 0.01, -0.1);
 
 // Where the hand's collision sphere sits in WebXR grip space: a little in front of the fist, at the palm.
 const VELOCITY_WINDOW = 0.08; // seconds of hand movement averaged into a throw
@@ -40,6 +41,7 @@ class HandState {
     this.held = null;
     this.fixture = null;           // something fixed you have hold of (a door handle): {door, handle, offset}
     this.heldOffset = new THREE.Matrix4();
+    this.shown = new THREE.Vector3(); // where the hand is drawn: a hammer that hits something stops it too
     this.velocity = new THREE.Vector3();
     this.trail = [];               // recent {t, p}, for a steady throwing velocity
     this.source = null;
@@ -55,7 +57,7 @@ export class Player {
   constructor(ctx) {
     this.ctx = ctx;
     this.rig = new THREE.Group();
-    this.camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.03, 120);
+    this.camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.03, 160);
     this.rig.add(this.camera);
     ctx.scene.add(this.rig);
 
@@ -349,7 +351,7 @@ export class Player {
     const pose = this.bodyPose;
     for (const h of this.hands) {
       const p = pose[h.name];
-      p.pos = h.position;
+      p.pos = h.shown;
       p.quat = h.quat;
       p.grip = h.held || h.fixture ? Math.max(h.grip, 0.85) : h.grip;
       p.trigger = h.held ? Math.max(h.trigger, 0.6) : h.trigger;
@@ -371,11 +373,11 @@ export class Player {
 
   _grab(h) {
     if (h.held) return;
-    let best = null, bd = Infinity;
+    let best = null, bd = GRAB_REACH; // you take hold of what your hand is touching
     for (const it of this.ctx.level.items) {
       if (it.slot || it.heldBy || !it.object.visible) continue; // hidden things (a burnt offering) can't be grabbed
       const d = it.distanceTo(h.position);
-      if (d < it.grabRadius && d < bd) { best = it; bd = d; }
+      if (d < bd) { best = it; bd = d; }
     }
     if (!best) {
       // Nothing to pick up: something fixed to take hold of instead (a door handle)?
@@ -384,6 +386,7 @@ export class Player {
     }
     best.heldBy = h.name;
     best.resting = true;
+    best.picked?.();
     h.held = best;
     best.object.updateMatrixWorld();
     _m.compose(h.position, h.quat, _s);
@@ -419,6 +422,7 @@ export class Player {
     item.heldBy = h.name;
     item.resting = true;
     item.velocity?.set(0, 0, 0);
+    item.picked?.();
     h.held = item;
     h.heldOffset.copy(TOOL_IN_HAND);
     this.buzz(h, 0.5, 50);
@@ -433,6 +437,7 @@ export class Player {
     h.held = null;
     it.heldBy = null;
     this.ctx.level.onRelease(it, velocity.clone());
+    h.loco.leaving = it.hitbox ?? null;
   }
 
   // ---------- every frame ----------
@@ -449,9 +454,11 @@ export class Player {
       while (h.trail.length > 2 && now - h.trail[1].t > VELOCITY_WINDOW) h.trail.shift();
       const a = h.trail[0], z = h.trail[h.trail.length - 1];
       if (z.t - a.t > 1e-3) h.velocity.copy(z.p).sub(a.p).divideScalar(z.t - a.t); else h.velocity.set(0, 0, 0);
+      h.shown.copy(h.position);
       if (h.held) {
         _m.compose(h.position, h.quat, _s).multiply(h.heldOffset);
         _m.decompose(h.held.object.position, h.held.object.quaternion, _v);
+        if (h.held.follow) h.shown.add(h.held.follow(this.ctx.world, dt, h.loco.isTouching || this.frozen));
       }
     }
     this.left.mesh.visible = this.right.mesh.visible = !!xr && !this.hidden;
@@ -460,7 +467,7 @@ export class Player {
 
     // Never stuck: fell off the world, or somehow out past the edge of it.
     const r = this.rig.position;
-    if (r.y < -25 || Math.abs(r.x) > 70 || Math.abs(r.z) > 70 || !Number.isFinite(r.x + r.y + r.z)) this.teleport(this.ctx.level.spawn);
+    if (r.y < -25 || Math.hypot(r.x, r.z) > (this.ctx.level?.bounds ?? 70) || !Number.isFinite(r.x + r.y + r.z)) this.teleport(this.ctx.level.spawn);
 
     // UI.
     const lines = this.ctx.level?.statusLines() || [];

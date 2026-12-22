@@ -1,11 +1,11 @@
 # Cabin Fever sound licenses
 
-Every sound here was downloaded from OpenGameArt.org on 2026-12-20. Each source page lists its license as
+Every sound here was downloaded from OpenGameArt.org on 2026-12-20 to 2026-12-22. Each source page lists its license as
 **CC0 1.0 (public domain dedication)**: https://creativecommons.org/publicdomain/zero/1.0/ .
 CC0 needs no credit, but the authors are listed so they can be credited in the game anyway.
 
 Changes made: converted to Ogg Vorbis, mixed to mono for one-shot sounds, resampled to 32 kHz (music 44.1 kHz),
-and loudness-normalised. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
+and loudness-normalised; the generator's engine was cut to a stretch that loops. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
 
 | Files | Source pack | Author | License |
 |---|---|---|---|
@@ -48,3 +48,7 @@ and loudness-normalised. Nothing was synthesised or added. Files are renamed; `m
 | `crawler/scrape_1.ogg`, `crawler/scrape_2.ogg`, `crawler/scrape_3.ogg`, `crawler/scrape_4.ogg` | [Scrapes](https://opengameart.org/content/scrapes) | AntumDeluge | CC0 |
 | `doors/bolt_lock.ogg`, `doors/bolt_unlock.ogg`, `doors/locked_jiggle.ogg` | [Door Lock Sounds](https://opengameart.org/content/door-lock-sounds) | Cough-E | CC0 |
 | `doors/door_open_1.ogg`, `doors/door_open_2.ogg`, `doors/door_open_3.ogg`, `doors/door_shut_1.ogg`, `doors/door_shut_2.ogg`, `doors/door_shut_3.ogg` | [Door Open, Door Close Set](https://opengameart.org/content/door-open-door-close-set) | qubodup | CC0 |
+| `generator/generator_loop.ogg` | [Engine sounds(2)](https://opengameart.org/content/engine-sounds2) | pauliuw | CC0 |
+| `generator/generator_start.ogg` | [Car engine start 01](https://opengameart.org/content/car-engine-start-01) | looneybits | CC0 |
+| `generator/generator_stop.ogg` | [Machine shutting down](https://opengameart.org/content/machine-shutting-down) | Cough-E | CC0 |
+| `generator/switch_on.ogg`, `generator/switch_off.ogg` | [SFX - Circuit breaker](https://opengameart.org/content/sfx-circuit-breaker) | CleytonKauffman | CC0 |

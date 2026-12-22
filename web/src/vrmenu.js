@@ -1,8 +1,8 @@
 // The in-headset menu: press Y on the left controller. It opens in front of you at chest height
-// with big buttons you slap with either hand: Resume, your mic (when voice chat is available),
-// and Back to the campfire. Playing alone, the night is paused while it's open; with others in
-// the room it goes on without you, and leaving the night takes everyone back to camp (the
-// night is shared), so the button says so.
+// with big buttons you slap with either hand: Resume, your mic and how loud other players'
+// voices are (when voice chat is available), and Back to the campfire. Playing alone, the
+// night is paused while it's open; with others in the room it goes on without you, and leaving
+// the night takes everyone back to camp (the night is shared), so the button says so.
 import * as THREE from 'three';
 import { textPanel } from './levels/common.js';
 
@@ -26,6 +26,7 @@ export class VRMenu {
     this.buttons = [];
     this.resume = this._button('Resume', () => this.close());
     this.mic = this._button('Turn on voice chat', () => this._toggleMic());
+    this.voices = this._button('Voices: normal', () => this._nextVoices());
     this.back = this._button('Back to the campfire', () => { this.close(); ctx.backToCampfire(); });
   }
 
@@ -62,21 +63,30 @@ export class VRMenu {
     this._label(this.mic, mp.micText());
   }
 
+  /** Louder or quieter voices (the headset's own volume buttons can stop working in VR during voice chat). */
+  _nextVoices() {
+    const mp = this._voice;
+    if (mp) this._label(this.voices, mp.nextVoiceVolume());
+  }
+
   /** Others are in the room with you right now. */
   get _together() { return (this.ctx.multiplayer?.session?.peerCount || 0) > 0; }
 
   /** Stack the buttons that apply under the title, and size the board to fit. */
   _layout() {
     this._label(this.back, this._together && !this.ctx.level?.isLobby ? 'Everyone back to camp' : 'Back to the campfire');
-    const shown = [this.resume, ...(this._voice ? [this.mic] : []), this.back];
-    this.mic.mesh.visible = !!this._voice;
+    const shown = [this.resume, ...(this._voice ? [this.mic, this.voices] : []), this.back];
+    this.mic.mesh.visible = this.voices.mesh.visible = !!this._voice;
     const gap = 0.14;
     const height = 0.12 + shown.length * gap;
     this.board.scale.y = height;
     const top = height / 2;
     this.title.position.set(0, top - 0.065, 0.012);
     shown.forEach((b, i) => b.mesh.position.set(0, top - 0.17 - i * gap, 0.03));
-    if (this._voice) this._label(this.mic, this._voice.micText());
+    if (this._voice) {
+      this._label(this.mic, this._voice.micText());
+      this._label(this.voices, this._voice.voiceVolumeText());
+    }
   }
 
   toggle() { if (this.isOpen) this.close(); else this.open(); }

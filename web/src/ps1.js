@@ -62,13 +62,39 @@ export function setup(renderer, scene, opts = {}) {
 }
 
 const _head = new THREE.Vector3();
+const _eye = new THREE.Vector3();
 const _t0 = performance.now();
 export function update(renderer, camera) {
-  // In VR, the XR camera's position is the centre between the eyes: both eyes share one grid.
-  const cam = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
-  cam.getWorldPosition(_head);
-  uniforms.uHead.value.copy(_head);
+  uniforms.uHead.value.copy(headPosition(renderer, camera, _head));
   uniforms.uTime.value = (performance.now() - _t0) / 1000;
+}
+
+/**
+ * The viewer's head in world space. In VR it's the point between the eyes, so both eyes share
+ * one wobble grid.
+ *
+ * Don't ask three's XR camera for this. It has no parent, so its getWorldPosition() answers in
+ * the headset's tracking space, which is the player's rig, not the world. That put the wobble's
+ * centre back at the middle of the map in VR, and the grid grew with your distance from there:
+ * 35 m out, everything near you snapped to 7 cm blocks, and other players turned to pixel
+ * mush. So the eyes' tracked poses go through the rig here, the way three does when it draws.
+ */
+export function headPosition(renderer, camera, out = new THREE.Vector3()) {
+  const xr = renderer.xr;
+  if (!xr || !xr.isPresenting) return camera.getWorldPosition(out);
+  const xrCam = xr.getCamera();
+  const eyes = xrCam.cameras || [];
+  if (eyes.length >= 2) {
+    out.setFromMatrixPosition(eyes[0].matrix).add(_eye.setFromMatrixPosition(eyes[1].matrix)).multiplyScalar(0.5);
+  } else {
+    out.setFromMatrixPosition((eyes[0] || xrCam).matrix);
+  }
+  const rig = camera.parent;
+  if (rig) {
+    rig.updateWorldMatrix(true, false);
+    out.applyMatrix4(rig.matrixWorld);
+  }
+  return out;
 }
 
 /**
@@ -89,6 +115,7 @@ const VERT_HEAD = /* glsl */`
 uniform vec3 uHead;
 uniform float uSnap;
 uniform float uSnapScale;
+uniform float uLift;
 varying vec3 vAffineUv;
 `;
 const VERT_PROJECT = /* glsl */`
@@ -100,6 +127,7 @@ vec4 ps1World = vec4( transformed, 1.0 );
   ps1World = instanceMatrix * ps1World;
 #endif
 ps1World = modelMatrix * ps1World;
+if ( uLift > 0.0 ) ps1World.y += min( 0.025, uLift * length( ps1World.xyz - uHead ) );
 float ps1Grid = uSnap * uSnapScale;
 if ( ps1Grid > 0.0 ) {
   vec3 rel = ps1World.xyz - uHead;
@@ -162,18 +190,21 @@ if ( uSteps > 0.0 ) {
  * transparent, alphaTest, side...) plus:
  *   snapScale: multiplies the global wobble (default 1; 0 = rock steady, e.g. for UI and hands)
  *   warpScale: multiplies the global texture warp (default 1; 0 = none)
+ *   lift: for a thin layer lying on something else (dirt on the ground): how far it's raised for
+ *     each metre away it is, so the wobble never pushes it under, and up close it's still flat
+ *     to the ground your hands are on (default 0; 0.0025 is enough)
  */
 export function material(opts = {}) {
-  const { snapScale = 1, warpScale = 1, ...rest } = opts;
+  const { snapScale = 1, warpScale = 1, lift = 0, ...rest } = opts;
   const mat = new THREE.MeshLambertMaterial(rest);
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale } });
+    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale }, uLift: { value: lift } });
     shader.vertexShader = VERT_HEAD + shader.vertexShader.replace('#include <project_vertex>', VERT_PROJECT);
     shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
       .replace('#include <map_fragment>', FRAG_MAP)
       .replace('#include <dithering_fragment>', FRAG_END);
   };
-  mat.customProgramCacheKey = () => 'ps1b-' + snapScale + '-' + warpScale;
+  mat.customProgramCacheKey = () => 'ps1b-' + snapScale + '-' + warpScale + '-' + lift;
   return mat;
 }
 

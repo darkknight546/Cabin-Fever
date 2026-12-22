@@ -179,6 +179,14 @@ class FakeItem {
   updateLoose() {}
 }
 
+/** Nothing is drawn here, so the other players' figures do nothing. */
+class NoFigure {
+  setPose() {}
+  setVoiceLevel() {}
+  update() {}
+  dispose() {}
+}
+
 class FakeLevel {
   constructor(kind, log) {
     this.netKind = kind;
@@ -193,7 +201,10 @@ class FakeLevel {
 
 function fakeGame(name, hub, clock) {
   const log = [];
-  const hand = (n) => ({ name: n, position: new THREE.Vector3(), quat: new THREE.Quaternion(), held: null, gripping: false, collider: null });
+  const hand = (n) => {
+    const position = new THREE.Vector3();
+    return { name: n, position, shown: position, quat: new THREE.Quaternion(), held: null, gripping: false, collider: null };
+  };
   const player = {
     left: hand('left'), right: hand('right'), desktopHeld: null,
     headPos: new THREE.Vector3(0, 1.6, 0), headDir: new THREE.Vector3(0, 0, -1), camera: new THREE.Object3D(),
@@ -205,7 +216,7 @@ function fakeGame(name, hub, clock) {
     sfx: { play: (n) => log.push(['sound', n]) }, player,
   };
   const session = new NetSession(hub.transport(), { name, now: () => clock.t });
-  const remotes = new RemotePlayers(ctx, { now: () => clock.t });
+  const remotes = new RemotePlayers(ctx, { now: () => clock.t, Avatar: NoFigure });
   const loads = [];
   const sync = new GameSync(ctx, session, { remotes, now: () => clock.t, load: (kind, o) => loads.push([kind, o]) });
   ctx.net = sync;

@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoundClock, NIGHTS, NIGHT_TUNING, cleanNight, tuning, crawlerActive } from '../src/game/round.js';
+import { RoundClock, Outages, PHASES, NIGHTS, NIGHT_TUNING, cleanNight, tuning, crawlerActive, isNight } from '../src/game/round.js';
 import { loadProgress, noteNightStarted, noteRunWon } from '../src/game/progress.js';
 import { planRoute, crossesBox, inBox } from '../src/game/nav.js';
 import { CreatureBrain } from '../src/game/brain.js';
 
 const runNight = (clock) => { while (clock.state === 'running') clock.update(1); };
 
-test('a run is five nights in a row, each starting again at dusk', () => {
+test('a run is five nights in a row, each starting again with a day', () => {
   const clock = new RoundClock(0.5);
   assert.equal(clock.night, 1);
   for (let n = 1; n <= NIGHTS; n++) {
     assert.equal(clock.night, n);
-    assert.equal(clock.phase.id, 'dusk');
+    assert.equal(clock.phase.id, 'day');
     runNight(clock);
     assert.equal(clock.state, 'won');
     if (n < NIGHTS) {
@@ -47,7 +47,31 @@ test('each night is harder than the one before', () => {
   }
 });
 
-test('the crawler only comes from night 3, and never at dusk or sunrise', () => {
+test('the day is long: longer than any part of the night, and you have it to yourself', () => {
+  const length = (id) => PHASES.find((p) => p.id === id).duration;
+  assert.ok(length('day') >= 300, 'five minutes at least');
+  for (const p of PHASES) if (p.id !== 'day') assert.ok(length('day') >= p.duration * 2, `twice as long as ${p.id}`);
+  assert.deepEqual(PHASES.filter((p) => isNight(p.id)).map((p) => p.id), ['nightfall', 'midnight', 'deepnight']);
+});
+
+test('the lights only fail once it is dark, stutter first, and stay on a while once they are back', () => {
+  for (let night = 1; night <= NIGHTS; night++) {
+    const power = new Outages(night, 1, () => 0.5);
+    for (let i = 0; i < 400; i++) assert.equal(power.update(1, i < 300 ? 'day' : 'dusk'), false, 'never by day');
+    assert.equal(power.stuttering, false);
+    let t = 0, stuttered = false;
+    const phase = tuning(night).outage;
+    while (!power.update(0.5, phase)) { t += 0.5; stuttered ||= power.stuttering; assert.ok(t < 60, `the lights go out on night ${night}`); }
+    assert.ok(stuttered, 'with a warning');
+    power.restored();
+    for (let i = 0; i < 80; i++) assert.equal(power.update(1, phase), false, 'the generator is good for more than a minute');
+  }
+  const short = new Outages(1, 0.5, () => 0.5), full = new Outages(1, 1, () => 0.5);
+  assert.ok(short.timer < full.timer, 'sooner in a short night');
+});
+
+test('the crawler only comes from night 3, and never by day, at dusk or sunrise', () => {
+  for (const n of [1, 2, 3, 4, 5]) assert.equal(crawlerActive(n, 'day'), false);
   for (const phase of ['dusk', 'nightfall', 'midnight', 'deepnight', 'sunrise']) {
     assert.equal(crawlerActive(1, phase), false);
     assert.equal(crawlerActive(2, phase), false);
