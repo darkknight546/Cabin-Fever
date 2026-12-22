@@ -87,7 +87,7 @@ const defeat = new DefeatScreen(ctx);
 ctx.onMenuButton = () => { if (switching || defeat.isOpen) return; build.close(); menu.toggle(); };
 /** B on the right controller: the build menu. B on the keyboard: straight to your hammer, in the air in front of you. */
 ctx.onBuildButton = () => {
-  if (switching || menu.isOpen || defeat.isOpen) return;
+  if (switching || menu.isOpen || defeat.isOpen || ctx.player.watching) return;
   if (renderer.xr.isPresenting) build.toggle();
   else ctx.level?.equip?.('hammer');
 };

@@ -121,6 +121,9 @@ export class Crates {
     }
   }
 
+  /** Everything still packed away, where it goes. (A guest's game is only told that it's out of sight.) */
+  tidy() { for (const c of this.list) for (const b of c.planks) if (!b.object.visible) this._stow(b); }
+
   /** Which are open, as one number (for the other players' games). */
   get mask() { return this.list.reduce((m, c, i) => m | (c.isOpen ? 1 << i : 0), 0); }
   set mask(m) { this.list.forEach((c, i) => { c.isOpen = !!(m & (1 << i)); }); }

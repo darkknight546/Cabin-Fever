@@ -246,7 +246,7 @@ export class Flashlight extends Grabbable {
     }
     if (player.desktopHeld === this) to = this.sillBy(player.headPos);
     // The cable only goes so far: not out of the cabin.
-    if (this._mine() && !level.isInside(this.object.position, 0.3)) this._tugged();
+    if (this.mine && !level.isInside(this.object.position, 0.3)) this._tugged();
 
     if (to && !this.ghost.visible) for (const h of player.hands) if (h.held === this) player.buzz(h, 0.2, 20);
     this.ghost.visible = !!to;
@@ -257,7 +257,8 @@ export class Flashlight extends Grabbable {
     if (near && text !== this.text) { this.text = text; this.label.set([text, { text: 'Pull it off to move it', font: '26px system-ui, sans-serif' }]); }
   }
 
-  _mine() { return this.heldBy === 'left' || this.heldBy === 'right' || this.heldBy === 'desktop'; }
+  /** Is it in your own hands? */
+  get mine() { return this.heldBy === 'left' || this.heldBy === 'right' || this.heldBy === 'desktop'; }
 
   /** The window you're standing by (keyboard players). */
   sillBy(head, max = 2.3) {

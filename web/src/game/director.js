@@ -50,6 +50,7 @@ const STRAYED = 12, HOME = 9; // metres from the middle of the cabin: out here t
 const VISIT_ENDS = 120;       // seconds one visit may take before the monster gives up and goes
 const BEAM = 12;              // metres off that the big flashlight is still too much for a Hollow
 const PICKS = { 3: 15, 4: 12, 5: 9 }; // seconds the crawler takes to pick a lock, by night
+const EMPTY = 10;             // seconds with nobody left alive in the room before the night is lost
 
 // The false teammate's pose, in its own space (it faces +Z, toward the cabin): head tilted a
 // little too far, one hand hanging, the other raised, palm out, waving you outside.
@@ -108,6 +109,17 @@ export class Director {
     this.warned = new Set();        // players already told something is following them tonight
     this.alarmed = -Infinity;       // when everyone was last told that one got in
     this.empty = 0;                 // seconds there has been nobody left alive
+  }
+
+  /** This game has just taken over the night from the one that ran it: from how things stand, with plans of its own. */
+  resume() {
+    const c = this.clock;
+    this.outages = new Outages(c.night, c.lengthScale);
+    this.nextVisit = Math.max(this.nextVisit, 6);
+    this.empty = 0;
+    if (c.state === 'won' && this.endTimer < 0) { if (c.lastNight) this.endTimer = 10; else this.dayTimer = 8; }
+    for (const cr of this.creatures) cr.resume();
+    this.teammate.group.visible = false;
   }
 
   get night() { return this.clock.night; }
@@ -286,6 +298,7 @@ export class Director {
         .sort((a, b) => flat(a.center, p) - flat(b.center, p))[0],
       free: (e) => !this.attackers.some((a) => a.isAt(e)),
       noteVisit: (e) => this.brain.noteVisit(e.id, this.time - e.lastWatched < 4),
+      comingIn: (e) => { this.ctx.sfx.play('board_break', e.center); this._warn(`It's coming in through the ${e.name}!`); },
       gotIn: (e) => this._gotIn(e),
       near: (head) => this._followed(head),
     };
@@ -312,7 +325,6 @@ export class Director {
 
   /** One of them is inside. That isn't the end of it. */
   _gotIn(e) {
-    this.ctx.sfx.play('board_break', e.center);
     if (this.time - this.alarmed < 8) return;
     this.alarmed = this.time;
     this.ctx.player.banner('IT GOT IN', `Through the ${e.name}. It will hunt you until sunrise.`, RED);
@@ -454,7 +466,7 @@ export class Director {
       this._schedule(dt);
       this._stiltTurn();
       this._crawlerTurn(dt);
-    } else if ((this.empty += dt) > 3) { this._lose('Everyone is dead.'); return; } // whoever was left has gone
+    } else if ((this.empty += dt) > EMPTY) { this._lose('Everyone is dead.'); return; } // whoever was left has gone
     this._power(dt);
     this._updateTeammate(dt);
     this._monsters(dt);

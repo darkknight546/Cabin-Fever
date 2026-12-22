@@ -4,7 +4,8 @@
 // The scenery (log walls, roof, porch, yard, furniture) comes from cabin-build.js, merged into a
 // handful of meshes. This file owns everything that plays: the wall colliders, the openings and
 // their board slots, the doors, the lamps, the breaker box and the big flashlight that plugs into it
-// (flashlight.js). Their power comes from the generator out in the woods (generator.js).
+// (flashlight.js). Their power comes from the generator out in the woods (generator.js). And each headset
+// sees to its own player here once they're dead (_yourself).
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { Level, tex, textPanel, paintedPanel } from './common.js';
@@ -42,6 +43,7 @@ const SWING = 1.6;      // ...and hurts a monster
 // The yard around the cabin that the woods keep clear of: x0, x1, z0, z1.
 const YARD = [-4.3, 5.3, -4.0, 4.9];
 const PLAYERS = 8;      // as many as fit in a room: each has a hammer of their own
+const DARK = 1.7;       // seconds it stays black when you die, or come back
 const BREAKERS = new THREE.Vector3(2.5, 1.17, -IN_Z); // the middle of the breaker box's back, on the back wall
 // Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1. The table, the bed, the stove.
 const FURNITURE = [[2.1, 2.84, 0.68, 0.76, -1.92, -0.58], [1.95, 2.87, 0.43, 0.6, 0.66, 2.42], [-2.75, -2.15, 0, 0.76, 1.03, 1.67]];
@@ -602,9 +604,9 @@ export class CabinLevel extends Level {
       g.fillStyle = '#cbbf98'; g.fillRect(0, 0, W, H);
       g.fillStyle = 'rgba(90,60,30,0.25)'; g.fillRect(0, 0, W, H * 0.12); g.fillRect(0, H * 0.9, W, H * 0.1);
       g.fillStyle = '#2a1812'; g.textAlign = 'center';
-      g.font = `bold ${Math.round(H * 0.19)}px "Segoe Print", "Comic Sans MS", cursive`;
+      g.font = `bold ${Math.round(H * 0.155)}px "Segoe Print", "Comic Sans MS", cursive`;
       g.fillText('LIGHTS OUT?', W / 2, H * 0.34);
-      g.font = `bold ${Math.round(H * 0.15)}px "Segoe Print", "Comic Sans MS", cursive`;
+      g.font = `bold ${Math.round(H * 0.125)}px "Segoe Print", "Comic Sans MS", cursive`;
       g.fillText('Follow the wire', W / 2, H * 0.58);
       g.fillText('to the generator', W / 2, H * 0.79);
     }, { px: 256 });
@@ -693,7 +695,7 @@ export class CabinLevel extends Level {
     light.color.setHex(flash ? 0xf2f6ff : 0xffb060);
     light.distance = flash ? 36 : 9;
     light.decay = flash ? 1.1 : 1.4;
-    if (flash) light.intensity = 95 * flash.k;
+    if (flash) light.intensity = (this.isInside(eye) ? 38 : 95) * flash.k; // (it's pointing the other way, if you're in here)
   }
 
   /**
@@ -728,15 +730,51 @@ export class CabinLevel extends Level {
     this.tell('The breakers are fine. It is the generator: follow the wire out back.');
   }
 
-  /** Something let go of. A board goes up if you were holding it to a free place on a window or door, the big flashlight onto a sill. */
-  onRelease(item, velocity) {
+  /**
+   * You, on this headset, whoever's game it is. While somebody else is still alive, being caught isn't the
+   * end: it goes black, and then you're in the cabin again, dead until morning. You can go about (doors
+   * don't stop you) and look on, but not touch anything, and nobody can see you. At sunrise you're back.
+   */
+  _yourself(dt) {
+    const { player, sfx } = this.ctx, { clock, out } = this.director;
+    const dead = clock.state === 'running' && out.has(player.id);
+    if (dead !== player.watching) {
+      player.setWatching(dead, dead ? this._letsBy() : []);
+      this.passing = clock.state === 'lost' ? 0 : DARK; // (the defeat screen has it from here)
+      if (!this.passing) return;
+      this.forYou(() => {
+        player.fadeTo(1, 0.6);
+        if (dead) sfx.play('defeat', null, { volume: 0.5 });
+      });
+      return;
+    }
+    if (!(this.passing > 0) || (this.passing -= dt) > 0) return;
+    if (!dead || !this.isInside(player.headPos)) player.teleport(this.spawn);
+    this.forYou(() => {
+      player.fadeTo(0, 1);
+      if (dead) player.banner('YOU ARE DEAD', 'You can go about and look on. You are back at sunrise, if somebody lives.', '#ff8a70');
+    });
+  }
+
+  /** What doesn't stop you while you're dead: doors, whatever is nailed across them, and the monsters. */
+  _letsBy() {
+    return [...this.entrances.map((e) => e.door?.collider), ...this.items.flatMap((it) => [it.hitbox, it.rim]),
+      ...this.director.creatures.flatMap((c) => c.hitbox)].filter(Boolean);
+  }
+
+  /**
+   * Something let go of. A board goes up if it was being held to a free place on a window or door, the big
+   * flashlight onto a sill. mine: it was in your own hands (another player's headset says itself where
+   * they clamped the flashlight).
+   */
+  onRelease(item, velocity, mine = true) {
     if (item.kind === 'board' && !item.broken) {
       const at = this._placeFor(item.object.position);
       if (at && this._placeBoard(item, at.e, at.i)) return;
     }
     if (item === this.flashlight) {
       // (On a keyboard it goes to the window you're standing by.)
-      const e = this.ctx.renderer?.xr?.isPresenting ? item.sillFor(item.object.position) : item.sillBy(this.ctx.player.headPos);
+      const e = !mine ? null : this.ctx.renderer?.xr?.isPresenting ? item.sillFor(item.object.position) : item.sillBy(this.ctx.player.headPos);
       if (e) { this._clampLamp(e); return; }
       item.comeBack();
     }
@@ -1085,13 +1123,7 @@ export class CabinLevel extends Level {
   update(dt) {
     // Multiplayer: on everyone but the host this cabin only mirrors the host's night.
     if (this.mirror) { this.mirror.update(dt); this.director.animateTeammate(dt); return; }
-    const player = this.ctx.player;
-    const heads = this.ctx.net?.allHeads() || [{ pos: player.headPos }];
-
-    // Who is watching which entrance (the creature remembers the neglected ones).
-    for (const e of this.entrances) {
-      if (heads.some(h => h.pos.distanceTo(e.center) < 3)) e.lastWatched = this.director.time;
-    }
+    this._watched();
 
     // Doors: your hands on them (handles, the bolt), then the creature's side of them.
     this._doorHands();
@@ -1126,6 +1158,13 @@ export class CabinLevel extends Level {
     this._handiwork(dt);
 
     this.director.update(dt);
+    this._yourself(dt);
+  }
+
+  /** Who is near which window and door (the monsters remember the neglected ones). */
+  _watched() {
+    const heads = this.director.living();
+    for (const e of this.entrances) if (heads.some((h) => h.pos.distanceTo(e.center) < 3)) e.lastWatched = this.director.time;
   }
 
   /** What's in your own hands, every frame, host or not: boards, hammers, the big flashlight, a crate's lid. */

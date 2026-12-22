@@ -179,8 +179,8 @@ export class Hollow extends Walker {
 
   /**
    * @param ctx  heads, sight, world, ears (see creature.js), and: powerOn, isInside(p), ways (nav.js),
-   *   doors, openDoor(e, dt), wayOut(p): the easiest window or door to break out by, strike(e), gotIn(e),
-   *   overSill(e): it's coming in across this one, noteVisit(e), entranceNear(p): one nobody else is
+   *   doors, openDoor(e, dt), wayOut(p): the easiest window or door to break out by, strike(e),
+   *   comingIn(e): the way is open and here it comes, overSill(e): across that sill, gotIn(e): and in it is, noteVisit(e), entranceNear(p): one nobody else is
    *   at, caught(head), pace: how fast it comes for you indoors
    */
   update(dt, ctx) {
@@ -365,7 +365,7 @@ export class Hollow extends Walker {
     this.gotIn = true;
     this.hits = 0;
     this._afresh();
-    ctx.gotIn(e);
+    ctx.comingIn(e);
     if (e.kind === 'window') { this._mount(e, true); return; }
     this.state = 'enter';
     this.steps = [e.center, e.inside];
@@ -373,7 +373,7 @@ export class Hollow extends Walker {
 
   _enter(dt, ctx) {
     if (this._step(dt, this.steps[0], 1.1, { stop: false })) this.steps.shift();
-    if (!this.steps.length) this._indoors();
+    if (!this.steps.length) this._indoors(ctx, this.entrance);
   }
 
   /** Up over a window sill, in or out. */
@@ -400,14 +400,15 @@ export class Hollow extends Walker {
     this.play('Idle');
     this.state = 'inside';
     if (this.leaveAfter) this.leave(this.leaveAfter);
-    else if (s.inward) this._indoors();
+    else if (s.inward) this._indoors(ctx, s.entrance);
     else if (this.gotIn) { this.timer = 0; this._pursue(); } // out after them
     else this.leave();
   }
 
   // ---------- after you ----------
 
-  _indoors() {
+  _indoors(ctx, e) {
+    ctx.gotIn(e);
     this.entrance = null;
     this.timer = GATHERS;
     this._pursue();

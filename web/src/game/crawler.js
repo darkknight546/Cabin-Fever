@@ -231,9 +231,9 @@ export class Crawler extends Walker {
   /** Is it at this door, or on its way there? */
   isAt(e) { return this.entrance === e && AT_DOOR.has(this.state); }
 
-  /** Somebody has thrown the bolt home again while it was at the lock. */
+  /** Somebody has thrown the bolt home again while it was at the lock (or before it had the door moving). */
   shutOut(e) {
-    if (this.entrance !== e || this.state !== 'pick') return;
+    if (this.entrance !== e || !['pick', 'ease'].includes(this.state)) return;
     if (++this.tries % TRIES === 0) { // enough of this one
       const other = this.doors.find((d) => d !== e);
       if (this.tries < TRIES * 2 || this.gotIn) this.next = other; else this.giveUp = true;
@@ -523,6 +523,7 @@ export class Crawler extends Walker {
     const e = this.entrance, m = e.model, end = this._length('EaseDoor') - EASES;
     this.steer.halt(dt);
     if (m.boardCount) { this._toDoor(e); return; }
+    if (m.locked) { this.shutOut(e); return; }
     if (m.openness > EASED + 0.05) { this._burst(ctx); return; } // somebody has opened it the rest of the way for it
     this.reached = Math.max(this.reached, m.openness);
     if (this.reached > 0.03 && m.openness < 0.012) { // shoved shut in its face
