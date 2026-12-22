@@ -9,17 +9,17 @@
 // lets you go. The generator starting up right beside it, or a blow from the hammer, drives it off
 // for a while.
 import * as THREE from 'three';
-import { Walker, flat, rand, pick, nearest } from './creature.js';
+import { Walker, flat, rand, pick, pickTrunk, nearest } from './creature.js';
 
 export const STILT = {
   name: 'stilt', snapScale: 0.15,
-  gaits: { Walk: 1.6 }, stride: (v) => 2.15 * (Math.max(v, 0.4) / 1.6) ** 0.45,
+  gaits: { Walk: 1.6, Run: 4.0 }, stride: (v) => 2.15 * (Math.max(v, 0.4) / 1.6) ** 0.45,
   steer: { turnTime: 0.38, maxTurn: 2.6, accelTime: 0.7, brakeTime: 0.35, decel: 2.6 },
   fades: { foot: 0.55, Peek: 0.8, Flinch: 0.15 },
   legs: [['hipL', 'kneeL', 'ankleL', 'toeL'], ['hipR', 'kneeR', 'ankleR', 'toeR']],
-  neck: ['n1', 'n2', 'headbase'], look: { side: 1.3, up: 0.7, time: 0.55 },
+  neck: ['n1', 'n2', 'headbase'], look: { side: 1.3, up: 0.7, time: 0.55 }, face: [0, 0.103, 0.1],
   feet: { lift: 0.24, speed: 1.6, slack: 0.22, heel: 0, tiptoe: true }, lean: 0.8,
-  height: 2.5, hips: 1.78, girth: 0.22, room: 0.45, step: { volume: 1, rate: 0.8 },
+  height: 2.8, hips: 1.7, girth: 0.22, room: 0.45, step: { volume: 1, rate: 0.8 },
 };
 
 const ARRIVES = 45;      // metres from everyone: it never appears nearer than this
@@ -28,6 +28,7 @@ const CATCH = 1.2;       // metres
 const COMES = 6;         // this near, it stops hiding
 const RISES = 1.1;       // seconds it stands over you before it runs
 const TIRES = 6.5;       // seconds it can run for
+const PEEK_SIDE = -0.1;  // metres off the middle of a trunk it hides behind (minus: to its right, the side it peeks round)
 
 const _v = new THREE.Vector3();
 
@@ -143,20 +144,21 @@ export class Stilt extends Walker {
     if (ctx.prey) { this.state = 'lurk'; this.tree = null; this.hidden = false; this._afresh(); return; }
     const p = this.root.position, eye = nearest(ctx.heads, p).pos;
     if (!this.tree) {
-      // Another trunk not far off, still round the clearing, and rather on ahead than back.
+      // Another trunk not far off, still round the clearing, rather on ahead than back, and rather
+      // one you'd see its face at.
       const yaw = this.root.rotation.y, out = Math.hypot(p.x, p.z);
       const near = this.trees.filter((t) => {
         const d = flat(t, p), r = Math.hypot(t.x, t.z);
         return d > 5 && d < 15 && r > NEAR && (r < FAR || r < out - 3);
       });
-      const ahead = (t) => (-(t.x - p.x) * Math.sin(yaw) - (t.z - p.z) * Math.cos(yaw)) / flat(t, p) + Math.random();
+      const ahead = (t) => (-(t.x - p.x) * Math.sin(yaw) - (t.z - p.z) * Math.cos(yaw)) / flat(t, p) + Math.random() + (t.bare ? 0.7 : 0);
       this.tree = near.sort((a, b) => ahead(b) - ahead(a))[0] || pick(this.trees);
       this.hidden = false;
     }
-    if (!this._creep(dt, this.behind(this.tree, eye, 0, this._spot), seen, ctx, 1.5, 5)) return;
+    if (!this._creep(dt, this.behind(this.tree, eye, PEEK_SIDE, this._spot), seen, ctx, 1.5, 5)) return;
     if (!this.waited) { this.waited = true; this.timer = rand(2, 7); }
     this.steer.face(eye);
-    if (this.timer < 2.5) this.play('Peek');
+    this._lookRound(2.5);
     this.timer -= dt;
     if (this.timer <= 0) { this.tree = null; this.waited = false; this.frozenFor = 0; }
   }
@@ -183,19 +185,22 @@ export class Stilt extends Walker {
       return;
     }
     if (!this.tree) this.tree = this._cover(p, prey.pos);
-    if (!this._creep(dt, this.behind(this.tree, prey.pos, 0, this._spot), seen, ctx, 2.6)) return;
-    if (!this.waited) { this.waited = true; this.timer = rand(0.8, 2.3); }
+    if (!this._creep(dt, this.behind(this.tree, prey.pos, PEEK_SIDE, this._spot), seen, ctx, 2.6)) return;
+    if (!this.waited) { this.waited = true; this.timer = this.tree.bare ? rand(1.8, 3.2) : rand(0.8, 2.3); }
     this.steer.face(prey.pos);
-    if (this.timer < 1) this.play('Peek');
+    this._lookRound(2);
     this.timer -= dt;
     if (this.timer <= 0 && !seen) { this.tree = this._cover(this.tree, prey.pos); this.waited = false; }
   }
+
+  /** Behind its trunk: for the last so many seconds there it looks round it (not round a pine: you'd never see its face). */
+  _lookRound(seconds) { this.play(this.tree.bare && this.timer < seconds ? 'Peek' : 'Idle'); }
 
   /** The next trunk toward someone: nearer to them, and not far off. None left? Straight at them. */
   _cover(from, to) {
     const here = flat(from, to);
     const next = this.trees.filter((t) => t !== from && flat(t, to) < here - 1 && flat(t, to) > 2 && flat(t, from) < 9);
-    return next.length ? pick(next) : { x: to.x, z: to.z, r: 3 };
+    return next.length ? pickTrunk(next) : { x: to.x, z: to.z, r: 3 };
   }
 
   /** Out in the open, at its full height, looking down at you. */

@@ -16,7 +16,7 @@ import * as PS1 from '../ps1.js';
 import { tex } from './common.js';
 import { projectUV, noiseColors } from './build.js';
 import { BoxCollider, FacetCollider, Skin, SkinCollider } from '../collision.js';
-import { layoutForest } from './forest-layout.js';
+import { layoutForest, walkingRound } from './forest-layout.js';
 
 // ---------- the shape of each prop ----------
 
@@ -35,7 +35,6 @@ export const TRUNKS = {
 const ROCKS = ['rock_small', 'rock_medium', 'boulder'];
 /** Which pieces of a prop are hard. The boughs, and the moss on the logs, are little loose sheets. */
 export const isHard = (name) => (piece) => ROCKS.includes(name) || (name in TRUNKS && piece.triangles >= 6);
-const ROCK_ROOM = { rock_small: 0.4, rock_medium: 1, boulder: 1.7 }; // how wide a berth to give one, walking
 
 // How far away each kind is still drawn, in metres (trees and big things: as far as the fog lets you
 // see). Small things shrink away over the last few metres instead of popping.
@@ -186,8 +185,10 @@ export class Forest {
     this.drawTo = opts.drawTo ?? 0;
     this.layout = layoutForest(opts);
     this.radius = this.layout.radius;
-    this.trees = [];           // [{x, z, r}] trunks a creature can hide behind
+    const { solid, trees } = walkingRound(this.layout);
+    this.trees = trees;        // [{x, z, r, bare}] trunks a creature can hide behind (bare: no needles in the way of its face)
     this._solid = new Map();   // squares -> [{x, z, r}] what a creature walks round
+    for (const { x, z, r } of solid) this.block(x, z, r);
     this.crops = [];
     this._eye = new THREE.Vector3(Infinity, 0, 0);
     this._dir = new THREE.Vector3();
@@ -306,13 +307,6 @@ export class Forest {
       for (const it of list) {
         if (it.y > 0.5) continue; // up on the cliffs, out of reach
         hard.copies.push(this.level.addCollider(new SkinCollider(hard.skin, placeMatrix(it, _m), rock ? 'rock' : 'tree')));
-        if (rock) this.block(it.x, it.z, ROCK_ROOM[name] * it.sx);
-        else if (name === 'log_fallen') {
-          for (let u = -2.2; u <= 2.21; u += 0.55) this.block(it.x + Math.cos(it.yaw) * u * it.sx, it.z - Math.sin(it.yaw) * u * it.sx, 0.33 * it.sx);
-        } else {
-          this.block(it.x, it.z, (name === 'stump' ? 0.5 : 0.33) * it.sx);
-          if (name !== 'stump') this.trees.push({ x: it.x, z: it.z, r: 0.3 * it.sx });
-        }
       }
     }
   }

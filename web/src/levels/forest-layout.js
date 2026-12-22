@@ -213,3 +213,29 @@ export function layoutForest(o = {}) {
 
   return { radius, seed, cliffs, kinds };
 }
+
+// ---------- for whoever walks through them ----------
+
+const ROCK_ROOM = { rock_small: 0.4, rock_medium: 1, boulder: 1.7 }; // how wide a berth to give one, walking
+
+/**
+ * What the woods are to someone walking through them. {solid: [{x, z, r}] round things to walk round
+ * (a fallen log is a row of them), trees: [{x, z, r, bare}] trunks to hide behind (bare: no needles in
+ * the way of a face that looks round it)}
+ */
+export function walkingRound(layout) {
+  const solid = [], trees = [];
+  for (const [kind, list] of Object.entries(layout.kinds)) {
+    const tree = /^(pine|dead)_/.test(kind);
+    for (const { x, y, z, yaw, sx } of list) {
+      if (y > 0.5) continue; // up on the cliffs
+      if (tree) {
+        solid.push({ x, z, r: 0.33 * sx });
+        trees.push({ x, z, r: 0.3 * sx, bare: kind.startsWith('dead') });
+      } else if (kind === 'stump') solid.push({ x, z, r: 0.5 * sx });
+      else if (kind === 'log_fallen') for (let u = -2.2; u <= 2.21; u += 0.55) solid.push({ x: x + Math.cos(yaw) * u * sx, z: z - Math.sin(yaw) * u * sx, r: 0.33 * sx });
+      else if (ROCK_ROOM[kind]) solid.push({ x, z, r: ROCK_ROOM[kind] * sx });
+    }
+  }
+  return { solid, trees };
+}

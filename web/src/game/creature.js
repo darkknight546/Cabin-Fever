@@ -24,6 +24,8 @@ const canHide = (c) => c.blocksSight; // a railing or a window bar hides nothing
 export const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const rand = (a, b) => a + Math.random() * (b - a);
 export const pick = (list) => list[Math.floor(Math.random() * list.length)];
+/** One of these trunks: a bare one if there is one, because a pine's branches hide a face that looks round it. */
+export const pickTrunk = (list) => { const bare = list.filter((t) => t.bare); return pick(bare.length ? bare : list); };
 
 /** The head nearest a point (null if there are none). */
 export function nearest(heads, p) {
@@ -85,10 +87,12 @@ export class Walker {
    *   band: the speeds it changes from one to the other at, if they don't mix (gait.js)
    *   stride: (speed) => metres its two steps cover at that speed
    *   steer: how it turns and gets going (gait.js)      legs, neck: bone names (feet.js)
+   *   face: where its face is, from the last of its neck bones (metres, in that bone's axes)
    *   feet: how it lifts its feet (feet.js)
    *   lean, recoil, lunge: how much it leans into its walk, back from a blow and into its own (radians, metres)
    *   fades, once, pingPong, standIn: how its clips are played (gait.js)
    *   height, hips, girth: its size, metres             room: what it needs either side to walk
+   *   stoop: how much further back it keeps behind a trunk, because its head hangs out ahead of it
    *   snapScale: its share of the PS1 vertex wobble (low, so its movement reads smooth)
    */
   constructor(level, sfx, kind) {
@@ -96,7 +100,7 @@ export class Walker {
     this.sfx = sfx;
     this.kind = kind;
     this.woods = level.forest;
-    this.trees = level.forest.trees; // [{x, z, r}]
+    this.trees = level.forest.trees; // [{x, z, r, bare}]
     this.root = new THREE.Group();   // where it stands, facing -Z
     this.root.visible = false;
     this.body = new THREE.Group();   // held, leaned and lowered over its feet
@@ -110,7 +114,8 @@ export class Walker {
     this.actions = {};
     this.blend = this.feet = this.head = null;
     this._near = [];
-    this._memo = { thing: null, side: 1 };
+    this._memo = { lump: null, side: 1 };
+    this._held = { x: 0, z: 0, time: 0, squeeze: 0 };
     this._shown = null;
     this._speed = 0; this._lean = 0; this._bank = 0; this._yaw = 0;
     this._since = { Flinch: 9, Strike: 9 }; // seconds since each began
@@ -229,7 +234,10 @@ export class Walker {
 
   /** Where its face is, in the world. */
   facePos(out = new THREE.Vector3()) {
-    if (this.face && this._shown) return this.face.getWorldPosition(out);
+    if (this.face && this._shown) {
+      this.face.updateWorldMatrix(true, false); // it may have moved since the last frame was drawn
+      return this.face.localToWorld(out.fromArray(this.kind.face || [0, 0, 0]));
+    }
     return out.copy(this.root.position).setY(this.root.position.y + this.kind.height);
   }
 
@@ -328,7 +336,7 @@ export class Walker {
     this._afresh();
   }
 
-  _afresh() { this._way = null; this._memo.thing = null; this.noWay = this.hidden = false; this.frozenFor = 0; }
+  _afresh() { this._way = null; this._memo.lump = null; this.noWay = this.hidden = false; this.frozenFor = 0; }
 
   /** Far enough out in the dark that it can stop being there. */
   _lostToSight(ctx) {
@@ -352,16 +360,21 @@ export class Walker {
 
   /** The spot behind a trunk, on the far side from someone. `lean` metres out to one side of it. */
   behind(tree, from, lean = 0, out = new THREE.Vector3()) {
-    const dx = tree.x - from.x, dz = tree.z - from.z, d = Math.hypot(dx, dz) || 1, r = tree.r + this.kind.girth + 0.08;
+    const { girth, stoop = 0 } = this.kind;
+    const dx = tree.x - from.x, dz = tree.z - from.z, d = Math.hypot(dx, dz) || 1, r = tree.r + girth + stoop + 0.08;
     return out.set(tree.x + dx / d * r - dz / d * lean, 0, tree.z + dz / d * r + dx / d * lean);
   }
 
   // ---------- getting about ----------
 
-  /** One frame of walking straight for a spot, but round any trunks and rocks. True once there. */
+  /** One frame of walking straight for a spot, but round any trunks, rocks and logs. True once there. */
   _step(dt, to, speed, { stop = true, reach } = {}) {
-    const p = this.root.position;
-    dodge(p, to, this.woods.around(p.x, p.z, 5, this._near), this.kind.room, this._memo, _to);
+    const p = this.root.position, held = this._held;
+    // Three seconds of getting nowhere, and it squeezes past whatever has it caught.
+    if (flat(p, held) > 0.8) { held.x = p.x; held.z = p.z; held.time = 0; }
+    else if ((held.time += dt) > 3) { held.time = 0; held.squeeze = 2; }
+    held.squeeze -= dt;
+    dodge(p, to, held.squeeze > 0 ? [] : this.woods.around(p.x, p.z, 7, this._near), this.kind.room, this._memo, _to);
     this.play('Walk');
     if (_to.x === to.x && _to.z === to.z) return this.steer.toward(dt, to, speed, { stop, reach: reach ?? (stop ? 0.1 : 0.3) });
     this.steer.toward(dt, _to, speed, { stop: false, reach: 0.05 });
@@ -402,13 +415,14 @@ export class Walker {
 
   /**
    * On toward a spot, but dead still while anyone's looking (for up to `patience` seconds in all:
-   * frozenFor). Once behind its trunk it edges round as you move. True once there.
+   * frozenFor). True once it's behind its trunk. It edges round that as you move, and it's for the
+   * caller to say how it stands there: a clip played here as well would start both over every frame.
    */
   _creep(dt, to, seen, ctx, speed, patience = Infinity) {
     const p = this.root.position, d = flat(p, to);
-    if (this.hidden && d < 0.6) {
+    if (this.hidden && d < 0.75) {
       if (d > 0.02) { const s = Math.min(d, 0.4 * dt) / d; p.x += (to.x - p.x) * s; p.z += (to.z - p.z) * s; }
-      this._stand(dt);
+      this.steer.halt(dt);
       return true;
     }
     this.hidden = false;
