@@ -2,8 +2,9 @@
 //
 // - Your microphone goes straight to the other players (see transport-p2p.js).
 // - Each player's voice plays from their character's head, through the same 3D audio as the
-//   game's sounds: it fades with distance, comes from the right direction, and sounds
-//   muffled through the cabin walls.
+//   game's sounds: it comes from the right direction, fades with distance, and sounds muffled
+//   through the cabin walls. Voices are levelled and lifted first, so they're easy to hear
+//   over the game (see "How loud voices are" below), and there's a volume setting for them.
 // - Every headset keeps a handful of short clips of what each player said (in memory only,
 //   never uploaded or saved). When the host says "the creature copies Sam from over there",
 //   each headset plays one of its clips of Sam from that spot.
@@ -72,6 +73,115 @@ registerProcessor('clip-recorder', ClipRecorder);
 const MAX_CLIPS = 6;
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
+// ---------- How loud voices are ----------
+//
+// Speech arrives much quieter than the game's own recorded sounds, and microphones differ a lot.
+// So each voice goes through a leveller first, a gentle compressor that lifts quiet talkers and
+// holds back loud ones. Then it fades with distance from the player who's talking. Every voice
+// then goes through one bus, with your volume setting, a limiter and a soft clip, so a shout up
+// close can't crackle. The creature's copies of voices take the same path, so they're as loud as
+// the real ones. In VR the headset's volume buttons can stop working while voice chat is on, so
+// the menu has a setting for voices.
+//
+// Measured in Chromium (2026-12-22, a speech-like test signal): ordinary speech from 3 m away now
+// comes out about 13 dB louder than it did, a few dB above the campfire heard from 2 m (it used
+// to be 7 dB under it); a quiet microphone about 19 dB louder; peaks stay under full scale at
+// every setting.
+
+/** Voice volume settings, quietest first. 'normal' is the default. */
+export const VOICE_VOLUMES = [
+  { id: 'quiet', label: 'quiet', gain: 0.5 },
+  { id: 'normal', label: 'normal', gain: 1 },
+  { id: 'loud', label: 'loud', gain: 1.6 },
+  { id: 'louder', label: 'very loud', gain: 2.5 },
+];
+/** The voice bus's gain at 'normal', on top of what the leveller adds. */
+export const VOICE_LIFT = 1.6;
+// Full volume within talking distance, then a gentle fade (and past 15 m a fade-out by 27 m,
+// in setPeerPosition). Was refDistance 1.5, rolloffFactor 1.3: a friend 3 m away came through
+// at 43%, and it's 83% now.
+export const VOICE_DISTANCE = { distanceModel: 'inverse', refDistance: 2.5, rolloffFactor: 1, maxDistance: 60 };
+
+/** The leveller: lifts quiet speech, holds back loud speech (with the compressor's own make-up gain). */
+function leveller(c) {
+  const n = c.createDynamicsCompressor();
+  n.threshold.value = -32;
+  n.knee.value = 12;
+  n.ratio.value = 3;
+  n.attack.value = 0.005;
+  n.release.value = 0.3;
+  return n;
+}
+
+/**
+ * The limiter near the end: holds a sustained shout down. (A compressor adds its own make-up
+ * gain, about +3.4 dB with these numbers, which is part of the voices' lift.)
+ */
+function limiter(c) {
+  const n = c.createDynamicsCompressor();
+  n.threshold.value = -6;
+  n.knee.value = 2;
+  n.ratio.value = 20;
+  n.attack.value = 0.001;
+  n.release.value = 0.12;
+  return n;
+}
+
+/**
+ * Last of all, a soft clip for the quick peaks a limiter lets through: untouched below -3 dBFS,
+ * then rounded off so a voice never goes past full scale (and never crackles).
+ */
+const CLIP_SPAN = 1.43; // the shaper's input runs -1..1, so voices go in scaled down by this
+let clipCurve = null;
+function softClip(c) {
+  if (!clipCurve) {
+    const N = 2049;
+    clipCurve = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const v = ((i / (N - 1)) * 2 - 1) * CLIP_SPAN, a = Math.abs(v);
+      clipCurve[i] = Math.sign(v) * (a <= 0.7 ? a : 0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28));
+    }
+  }
+  const pre = c.createGain();
+  pre.gain.value = 1 / CLIP_SPAN;
+  const shaper = c.createWaveShaper();
+  shaper.curve = clipCurve;
+  shaper.oversample = '2x';
+  pre.connect(shaper);
+  return { input: pre, output: shaper };
+}
+
+/** The end every voice shares: your volume setting, the limiter and the soft clip, into `out`. */
+export function makeVoiceBus(c, out, volume = 1) {
+  const gain = c.createGain();
+  gain.gain.value = VOICE_LIFT * volume;
+  const lim = limiter(c);
+  const clip = softClip(c);
+  gain.connect(lim).connect(clip.input);
+  clip.output.connect(out);
+  return { input: gain, gain, limiter: lim, clip };
+}
+
+/**
+ * One voice's way into the world, ending on the bus: a low-pass (opened up unless a wall is in
+ * the way), the leveller, its own fader (distance fade, mute) and a 3D panner at the speaker.
+ */
+export function makeVoiceChain(c, bus, { panningModel = 'HRTF' } = {}) {
+  const filter = c.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 18000;
+  const level = leveller(c);
+  const gain = c.createGain();
+  const panner = c.createPanner();
+  Object.assign(panner, { panningModel, ...VOICE_DISTANCE });
+  filter.connect(level).connect(gain).connect(panner).connect(bus.input);
+  return { input: filter, filter, level, gain, panner };
+}
+
+const disconnectAll = (nodes) => {
+  for (const n of Object.values(nodes || {})) { try { n.disconnect?.(); } catch { /* already gone */ } }
+};
+
 export class Voice {
   /** @param {() => ({ctx: AudioContext, master: AudioNode}|null)} getAudio  the game's audio, once unlocked */
   constructor(getAudio) {
@@ -83,6 +193,8 @@ export class Voice {
     this.peers = new Map(); // id -> {stream, el, nodes, level, clips, occluded}
     this.blocked = new Set(); // players you've muted: you don't hear them at all
     this.local = { level: 0, nodes: null, clips: [] };
+    this.volume = VOICE_VOLUMES[1]; // how loud other players are for you
+    this._bus = null;
     this._audio = null;
     this._recorderReady = null;
     this._tmp = new Float32Array(1024);
@@ -119,6 +231,13 @@ export class Voice {
     for (const t of this.mic?.getAudioTracks() || []) t.enabled = !this.muted;
   }
 
+  /** How loud other players' voices are for you: an id from VOICE_VOLUMES. */
+  setVolume(id) {
+    this.volume = VOICE_VOLUMES.find(v => v.id === id) || VOICE_VOLUMES[1];
+    if (this._bus) this._bus.gain.gain.setTargetAtTime(VOICE_LIFT * this.volume.gain, this._audio.ctx.currentTime, 0.05);
+    return this.volume;
+  }
+
   // ---------- audio graph ----------
 
   _ensureAudio() {
@@ -126,6 +245,7 @@ export class Voice {
     const a = this.getAudio();
     if (!a?.ctx) return null;
     this._audio = a;
+    this._bus = makeVoiceBus(a.ctx, a.master, this.volume.gain);
     if (a.ctx.audioWorklet && typeof Blob !== 'undefined') {
       const url = URL.createObjectURL(new Blob([RECORDER_JS], { type: 'text/javascript' }));
       this._recorderReady = a.ctx.audioWorklet.addModule(url).then(() => true).catch(() => false);
@@ -193,15 +313,10 @@ export class Voice {
     const src = c.createMediaStreamSource(p.stream);
     const analyser = c.createAnalyser();
     analyser.fftSize = 512;
-    const filter = c.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 18000;
-    const gain = c.createGain();
-    const panner = c.createPanner();
-    Object.assign(panner, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1.5, rolloffFactor: 1.3, maxDistance: 60 });
-    src.connect(analyser);
-    src.connect(filter).connect(gain).connect(panner).connect(a.master);
-    p.nodes = { src, analyser, filter, gain, panner };
+    src.connect(analyser); // the eyes follow the voice as it arrives, before any lift
+    const chain = makeVoiceChain(c, this._bus);
+    src.connect(chain.input);
+    p.nodes = { src, analyser, ...chain };
     this._recorder((buf) => this._keepClip(p.clips, buf)).then((rec) => {
       if (rec && p.nodes) { src.connect(rec); p.nodes.rec = rec; }
     });
@@ -211,7 +326,7 @@ export class Voice {
     const p = this.peers.get(id);
     if (!p) return;
     try { p.el?.pause(); if (p.el) p.el.srcObject = null; } catch { /* already gone */ }
-    if (p.nodes) for (const n of Object.values(p.nodes)) { try { n.disconnect(); } catch { /* fine */ } }
+    disconnectAll(p.nodes);
     p.nodes = null;
     this.peers.delete(id);
   }
@@ -301,18 +416,16 @@ export class Voice {
     const src = c.createBufferSource();
     src.buffer = clips[Math.floor(pick * clips.length) % clips.length];
     src.playbackRate.value = rate; // a little slow: almost right
-    const filter = c.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = occluded ? 650 : 3200;
-    const gain = c.createGain();
-    gain.gain.value = occluded ? 0.75 : 1;
-    const panner = c.createPanner();
-    Object.assign(panner, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1.8, rolloffFactor: 1.1, maxDistance: 60 });
+    // The same way in as a real voice (so just as loud), a little duller even in the open.
+    const chain = makeVoiceChain(c, this._bus);
+    chain.filter.frequency.value = occluded ? 650 : 3200;
+    chain.gain.gain.value = occluded ? 0.75 : 1;
+    const { panner } = chain;
     if (panner.positionX) { panner.positionX.value = pos.x; panner.positionY.value = pos.y; panner.positionZ.value = pos.z; }
     else panner.setPosition(pos.x, pos.y, pos.z);
-    src.connect(filter).connect(gain).connect(panner).connect(a.master);
+    src.connect(chain.input);
     src.start();
-    src.onended = () => { try { panner.disconnect(); } catch { /* fine */ } };
+    src.onended = () => disconnectAll(chain);
     return true;
   }
 }

@@ -62,13 +62,39 @@ export function setup(renderer, scene, opts = {}) {
 }
 
 const _head = new THREE.Vector3();
+const _eye = new THREE.Vector3();
 const _t0 = performance.now();
 export function update(renderer, camera) {
-  // In VR, the XR camera's position is the centre between the eyes: both eyes share one grid.
-  const cam = renderer.xr && renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
-  cam.getWorldPosition(_head);
-  uniforms.uHead.value.copy(_head);
+  uniforms.uHead.value.copy(headPosition(renderer, camera, _head));
   uniforms.uTime.value = (performance.now() - _t0) / 1000;
+}
+
+/**
+ * The viewer's head in world space. In VR it's the point between the eyes, so both eyes share
+ * one wobble grid.
+ *
+ * Don't ask three's XR camera for this. It has no parent, so its getWorldPosition() answers in
+ * the headset's tracking space, which is the player's rig, not the world. That put the wobble's
+ * centre back at the middle of the map in VR, and the grid grew with your distance from there:
+ * 35 m out, everything near you snapped to 7 cm blocks, and other players turned to pixel
+ * mush. So the eyes' tracked poses go through the rig here, the way three does when it draws.
+ */
+export function headPosition(renderer, camera, out = new THREE.Vector3()) {
+  const xr = renderer.xr;
+  if (!xr || !xr.isPresenting) return camera.getWorldPosition(out);
+  const xrCam = xr.getCamera();
+  const eyes = xrCam.cameras || [];
+  if (eyes.length >= 2) {
+    out.setFromMatrixPosition(eyes[0].matrix).add(_eye.setFromMatrixPosition(eyes[1].matrix)).multiplyScalar(0.5);
+  } else {
+    out.setFromMatrixPosition((eyes[0] || xrCam).matrix);
+  }
+  const rig = camera.parent;
+  if (rig) {
+    rig.updateWorldMatrix(true, false);
+    out.applyMatrix4(rig.matrixWorld);
+  }
+  return out;
 }
 
 /**

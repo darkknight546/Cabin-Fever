@@ -5,8 +5,9 @@
 //
 // It checks: players find each other by room code, see each other, follow the host from the
 // camp into the cabin, a guest's board and nails count for everyone, creatures move the same
-// for everyone, voices arrive, the creature can replay a player's voice, a late joiner gets
-// the night as it is, and when the host leaves the next player carries the night on.
+// for everyone, voices arrive and come out loud (with a volume setting), the creature can replay
+// a player's voice, a late joiner gets the night as it is, and when the host leaves the next
+// player carries the night on.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -136,6 +137,39 @@ try {
   await waitFor(birch, (id) => window.__ctx.voice.level(id) > 0.05, ashId, "Birch hears Ash's voice", 20000);
   await waitFor(birch, () => window.__ctx.voice.clipCount('self') > 0, null, 'Birch\'s headset keeps a short clip of Birch talking', 20000);
   await waitFor(ash, (id) => window.__ctx.voice.clipCount(id) > 0, birchId, "Ash's headset keeps a clip of Birch too", 20000);
+  // Birch's voice comes out of Ash's speakers, through the levelled voice bus: tap its end and listen.
+  const heard = await get(ash, async () => {
+    const v = window.__ctx.voice, c = v._audio.ctx;
+    const an = c.createAnalyser();
+    an.fftSize = 2048;
+    v._bus.clip.output.connect(an);
+    const d = new Float32Array(an.fftSize);
+    let loudest = 0;
+    for (let i = 0; i < 40; i++) {
+      await new Promise(r => setTimeout(r, 50));
+      an.getFloatTimeDomainData(d);
+      let s = 0;
+      for (const x of d) s += x * x;
+      loudest = Math.max(loudest, Math.sqrt(s / d.length));
+    }
+    v._bus.clip.output.disconnect(an);
+    return loudest;
+  });
+  check(heard > 0.02, `Birch's voice comes out of Ash's speakers (loudest ${(20 * Math.log10(heard || 1e-9)).toFixed(1)} dBFS)`);
+  // The Y menu's voice volume button (the headset's own volume buttons can stop working in VR during voice chat).
+  const menuVol = await get(ash, () => {
+    const m = window.__ctx.menu;
+    m._layout();
+    const before = m.voices.label, shown = m.voices.mesh.visible;
+    m.voices.action();
+    return { before, after: m.voices.label, shown, saved: localStorage.getItem('cf-voice-volume') };
+  });
+  check(menuVol.shown && menuVol.before === 'Voices: normal' && menuVol.after === 'Voices: loud' && menuVol.saved === 'loud',
+    `The menu's voices button turns voices up for Ash and remembers it (${menuVol.before} -> ${menuVol.after})`);
+  await ash.waitForTimeout(400);
+  const busGain = await get(ash, () => window.__ctx.voice._bus.gain.gain.value);
+  check(busGain > 2.3, `Ash's voice bus follows the setting (gain ${busGain.toFixed(2)})`);
+  await get(ash, () => { window.__ctx.voice.setVolume('normal'); localStorage.setItem('cf-voice-volume', 'normal'); });
 
   // A stranger whose own saved room code happens to be the same lands in a fresh room instead.
   const dawn = await player('Dawn', '', code);

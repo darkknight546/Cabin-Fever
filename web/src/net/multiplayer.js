@@ -10,7 +10,7 @@
 // players there): the game then plays alone and points to its website.
 import { NetSession } from './session.js';
 import { P2PTransport } from './transport-p2p.js';
-import { Voice } from './voice.js';
+import { Voice, VOICE_VOLUMES } from './voice.js';
 import { RemotePlayers } from './remote-players.js';
 import { GameSync, cleanLength } from './sync.js';
 import { cleanNight } from '../game/round.js';
@@ -51,6 +51,7 @@ export class Multiplayer {
     });
     this.session = new NetSession(this.transport, { name: this.name });
     this.voice = new Voice(() => (ctx.sfx.ctx ? { ctx: ctx.sfx.ctx, master: ctx.sfx.master } : null));
+    this.voice.setVolume(this._get('cf-voice-volume') || 'normal');
     this.remotes = new RemotePlayers(ctx, { voice: this.voice });
 
     // Starting a night or going back to camp goes through the host.
@@ -191,6 +192,17 @@ export class Multiplayer {
   }
 
   // ---------- what the player sees ----------
+
+  /** How loud other players' voices are for you, for the menu button. */
+  voiceVolumeText() { return `Voices: ${this.voice.volume.label}`; }
+
+  /** Next voice volume (normal, loud, very loud, quiet, normal...), kept on this device. */
+  nextVoiceVolume() {
+    const i = VOICE_VOLUMES.indexOf(this.voice.volume);
+    const v = this.voice.setVolume(VOICE_VOLUMES[(i + 1) % VOICE_VOLUMES.length].id);
+    this._set('cf-voice-volume', v.id);
+    return this.voiceVolumeText();
+  }
 
   statusText() {
     if (!this.available) return "Multiplayer works on the game's website.";
