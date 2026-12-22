@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { RobeCloth } from '../src/robe.js';
+import { RobeCloth, LIFT, POOL } from '../src/robe.js';
 
 const DT = 1 / 72; // a Quest 3 frame
 const ROWS = [[1.02, 0.19], [0.86, 0.21], [0.70, 0.23], [0.50, 0.26], [0.30, 0.29]]; // height, radius
@@ -64,18 +64,41 @@ test('crouched, it folds onto the ground instead of going through it, without st
   run(robe, b, 3, (t) => b.at.set(0, -0.75 * Math.min(1, t / 0.5), 0));   // the waist comes down to 0.27 m
   for (let j = 0; j < robe.N; j++) {
     for (let k = 1; k < robe.K; k++) {
-      assert.ok(robe.p[j][k].y > 0.005, 'above the ground');
+      assert.ok(robe.p[j][k].y > LIFT - 0.005, 'above the ground, clear of the dirt on it');
       const d = robe.p[j][k].distanceTo(robe.p[j][k - 1]);
       assert.ok(Math.abs(d - robe.len[j][k]) < 1e-3, 'strand keeps its length');
     }
   }
-  // the hem lies on the ground round the figure; it cannot stretch round, so the cloth above it folds
+  // the hem lies on the ground round the figure; it can only part so far, so the cloth above it folds
   const hem = rows(robe, 4);
-  assert.ok(hem.every((p) => p.y < 0.03), 'hem on the ground');
+  assert.ok(hem.every((p) => p.y < LIFT + 0.01), 'hem on the ground');
   const r = hem.reduce((m, p) => m + Math.hypot(p.x, p.z), 0) / hem.length;
-  assert.ok(r > ROWS[4][1] + 0.02 && r < ROWS[4][1] * 1.2, `lies out round the figure (${r.toFixed(2)} m)`);
+  assert.ok(r > ROWS[4][1] + 0.02 && r < ROWS[4][1] * (1.12 + POOL), `lies out round the figure (${r.toFixed(2)} m)`);
   const low = robe.p.flatMap((c) => c.slice(2));
-  assert.ok(low.filter((p) => p.y < 0.05).length > low.length / 2, 'most of the lower robe lies on the ground');
+  assert.ok(low.filter((p) => p.y < LIFT + 0.02).length > low.length / 2, 'most of the lower robe lies on the ground');
+});
+
+test('sitting with the waist on the ground, the robe pools out round the figure in one piece', () => {
+  const s = strands(), robe = RobeCloth.fromModel((n) => s[n]), b = body();
+  run(robe, b, 1);
+  run(robe, b, 3, (t) => b.at.set(0, -1.0 * Math.min(1, t / 0.5), 0));   // the waist's rest place is at the ground
+  const waist = mean(rows(robe, 0)).y;
+  assert.ok(waist >= LIFT && waist < 0.1, `the body stands on the ground (${waist.toFixed(2)} m)`);
+  for (let j = 0; j < robe.N; j++) {
+    for (let k = 1; k < robe.K; k++) {
+      const p = robe.p[j][k];
+      assert.ok(p.y > LIFT - 0.005, 'not in the ground');
+      assert.ok(p.y < waist + 0.05, 'not piled up over the body');
+      assert.ok(Math.abs(p.distanceTo(robe.p[j][k - 1]) - robe.len[j][k]) < 1e-3, 'strand keeps its length');
+    }
+  }
+  const hem = rows(robe, 4);
+  const r = hem.reduce((m, p) => m + Math.hypot(p.x, p.z), 0) / hem.length;
+  assert.ok(r > ROWS[4][1] * 1.25, `spreads out wider than it hangs (${r.toFixed(2)} m)`);
+  for (let j = 0; j < robe.N; j++) {
+    const d = hem[j].distanceTo(hem[(j + 1) % robe.N]);
+    assert.ok(d < robe.gap[4][j] * (1.12 + POOL) + 0.01, 'neighbouring strands stay together (no torn strips)');
+  }
 });
 
 test('moving, it trails behind; stopped, it swings back under the figure', () => {
