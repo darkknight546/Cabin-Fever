@@ -593,16 +593,15 @@ export class GameSync {
       const shake = it.shake || 0;
       if (shake > st.lastShake + 0.01) st.shakeSeq = (st.shakeSeq + 1) % 1000;
       st.lastShake = shake;
-      if (st.owner && it.heldBy === 'remote') {
-        const p = this.remotes.get(st.owner);
-        st.away = p?.present ? 0 : st.away + dt;
-        if (st.away > LEFT_BEHIND_S) {
-          st.owner = '';
-          it.heldBy = null;
-          it.resting = false;
-          it.velocity?.set(0, 0, 0);
-        }
-      }
+      // Whoever has it in their hand, or whose own it is (a hammer), has been gone for a while.
+      const whose = it.heldBy === 'remote' ? st.owner : it.belongs === this.myId || it.belongs === 'me' ? '' : it.belongs;
+      st.away = !whose || this.remotes.get(whose)?.present ? 0 : st.away + dt;
+      if (st.away <= LEFT_BEHIND_S) return;
+      st.owner = '';
+      if (it.belongs) { this.level.putAwayHammer(whose); return; }
+      it.heldBy = null;
+      it.resting = false;
+      it.velocity?.set(0, 0, 0);
     });
   }
 
