@@ -33,20 +33,17 @@ export const CRAWLER = {
   height: 0.95, hips: 0.74, girth: 0.22, room: 0.42,
 };
 
-const CATCH = 0.75;        // its face this close to your head (across the ground): caught
+const CATCH = 0.6;         // its face this close to your head (across the ground): caught
 const UNDER = 0.55;        // or you're right underneath it
 const CLIMB = 3.2;         // seconds through a window (the model's ClimbIn clip)
 const CLIMB_DIST = 2.3;    // entrance.outside to entrance.inside
 const LANDS = 0.45;        // seconds into Strike that the claws hit
 const INSIDE = 0.6;        // indoors it goes this much of its speed: there's room to swing at it
 const LANDED_PAUSE = 1.4;  // seconds it crouches, looking for you, after it drops in
-const HIT_RADIUS = 0.42;
 const PEEK = 1.0;          // seconds it looks in over the sill (Strike and ClimbIn start from this pose)
 const FUSE_BLOWS = 3;      // this many and the fuse box is dead
 // Where its face is, in the model's head bone (the bone sits where the skull meets the neck).
 const FACE_IN_HEAD = new THREE.Vector3(0, 0.14, 0.13);
-// Body points the hammer can hit (model bones), and how close counts.
-const HIT_BONES = [['head', HIT_RADIUS], ['neck1', HIT_RADIUS], ['spine2', HIT_RADIUS], ['pelvis', HIT_RADIUS], ['HandL', 0.3], ['HandR', 0.3]];
 const AT_WINDOW = new Set(['toWindow', 'peek', 'claw', 'climbIn', 'toExit']);
 const LOOKS_AT_YOU = new Set(['emerge', 'chase', 'hunt']);
 
@@ -195,7 +192,6 @@ export class Crawler extends Walker {
     const bone = (n) => gltf.scene.getObjectByName(n);
     this.headBone = bone('head');
     this.spine = [bone('pelvis'), bone('spine2')];
-    this.hitBones = HIT_BONES.map(([n, r]) => [bone(n), r]).filter(([b]) => b);
     const climb = this.actions.ClimbIn?.getClip().duration;
     if (climb > 0.5) this.climbTime = climb;
   }
@@ -317,14 +313,6 @@ export class Crawler extends Walker {
     if (chest) chest.getWorldPosition(_u); else _u.lerpVectors(_v, face, 0.6);
     this.hitbox[0].setEnds(_v, _u);
     this.hitbox[1].setEnds(_u, face);
-  }
-
-  /** Is a point (the hammer's head) on its body? */
-  hitTest(p) {
-    if (!this.root.visible) return false;
-    if (this.facePos(_v).distanceTo(p) < HIT_RADIUS) return true;
-    if (this.hitBones) return this.hitBones.some(([b, r]) => b.getWorldPosition(_v).distanceTo(p) < r);
-    return super.hitTest(p);
   }
 
   /** Its bony knocking as it moves, and now and then a laugh while it's near (the claws are the cabin's: level.claw). */

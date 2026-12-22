@@ -59,13 +59,17 @@ class Hand {
     this.freshTouch = false; // touched this frame after being off every surface for a while
     this.freeFor = Infinity; // seconds since it last touched anything
     this.collider = null;    // what it's holding
+    this.leaving = null;     // something it just put down: it passes through that until it's clear of it
     this.initialised = false;
   }
 }
 
+const CLEAR = 0.12; // metres from something it put down that a hand is clear of it
+
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _t = new THREE.Vector3();
+const _in = [];
 
 export class ArmLocomotion {
   constructor(world, settings = defaultSettings(), startRoot = new THREE.Vector3()) {
@@ -219,15 +223,17 @@ export class ArmLocomotion {
 
     // Free hand: sweep from where it was to where the controller is now. Meeting a floor, or a
     // wall more or less head-on, it stops there and holds; grazing a wall, it slides along it.
-    const pos = _t.copy(hand.position);
+    // Something put up over your hand (a plank) doesn't hold it: out it comes.
+    const pos = _t.copy(hand.position), through = this.world.around(pos, s.handRadius, 0.015, undefined, _in);
+    if (hand.leaving?.penetration(pos, CLEAR, _w) > 0) through.push(hand.leaving); else hand.leaving = null;
     const rest = _v.copy(target).sub(pos);
     for (let i = 0; i < 3; i++) {
       const dist = rest.length();
       if (dist < 1e-6) break;
       const dir = rest.clone().divideScalar(dist);
-      let hit = this.world.sphereCast(pos, s.handRadius, dir, dist + s.skinWidth, true);
+      let hit = this.world.sphereCast(pos, s.handRadius, dir, dist + s.skinWidth, true, undefined, through);
       if (hit?.collider.yieldTo?.(pos, _w.copy(pos).add(rest), s.handRadius)) {
-        hit = this.world.sphereCast(pos, s.handRadius, dir, dist + s.skinWidth, true);
+        hit = this.world.sphereCast(pos, s.handRadius, dir, dist + s.skinWidth, true, undefined, through);
       }
       if (!hit) { pos.add(rest); break; }
       const travel = Math.max(0, hit.distance - s.skinWidth);

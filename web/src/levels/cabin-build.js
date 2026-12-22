@@ -512,7 +512,6 @@ export function buildInterior(b, level) {
   b.add('plank', box(0.16, 0.12, 0.03, 0.5), xform([0.8, 2.24, IN_Z - 0.02]), 0.55);
   level.solidBox([0.62, 0.22, 0.12], xform([0.8, 2.36, IN_Z - 0.07]), { thin: true });
 
-  // Curtains, pulled back from every window.
   return { F };
 }
 
@@ -524,9 +523,9 @@ export function curtains(b, e) {
   const rodY = (e.top ?? e.center.y + 0.4) + 0.14;
   const rod = base.clone().setY(rodY);
   const yaw = Math.atan2(along.x, along.z);
-  b.add('paint', new THREE.CylinderGeometry(0.01, 0.01, e.width + 0.6, 5), xform(rod.toArray(), [0, yaw, Math.PI / 2]), 0x2a2a2a);
+  b.add('paint', new THREE.CylinderGeometry(0.01, 0.01, e.width + 1, 5), xform(rod.toArray(), [0, yaw, Math.PI / 2]), 0x2a2a2a);
   for (const s of [-1, 1]) {
-    const p = rod.clone().addScaledVector(along, s * (e.width / 2 + 0.2)).setY(rodY - 0.52);
+    const p = rod.clone().addScaledVector(along, s * (e.width / 2 + 0.31)).setY(rodY - 0.52); // clear of the ends of the boards
     const g = new THREE.PlaneGeometry(0.3, 1.0, 4, 1);
     const pos = g.attributes.position;
     for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin(pos.getX(i) * 40) * 0.025); // folds

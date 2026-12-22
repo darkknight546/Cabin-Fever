@@ -3,7 +3,6 @@
 // The mirror still handles what your own hands do (holding, swinging and bolting a door,
 // hammering, starting the generator) and asks the host to make it real.
 import * as THREE from 'three';
-import { BoxCollider } from '../collision.js';
 import { MM, packV } from './codec.js';
 import { SampleBuffer, lerpAngle } from './interp.js';
 import { cleanNight, PHASES } from '../game/round.js';
@@ -36,7 +35,7 @@ export function cabinSnapshot(level) {
     p: [d.powerOn ? 1 : 0, r((d.flicker || 0) * 100), r(d.endTimer * 1000), r((d.sunriseT || 0) * 1000), r(d.time * 1000)],
     en: level.entrances.map(e => [
       r(e.model.openness * 1000), e.model.breached ? 1 : 0, e.model.climb | 0, r((e.door?.rattle || 0) * 1000),
-      e.model.slots.map((s, i) => [idx(SLOT_STATES, s.state), s.nails | 0, s.hp | 0, e.boards[i] ? level.items.indexOf(e.boards[i]) : -1]),
+      e.model.slots.map((s, i) => [idx(SLOT_STATES, s.state), s.home | 0, s.hp | 0, e.boards[i] ? level.items.indexOf(e.boards[i]) : -1]),
       (e.model.locked ? 1 : 0) | (e.model.boltBroken ? 2 : 0),
     ]),
     cr: d.creatures.map(cr => [
@@ -118,21 +117,23 @@ export class CabinMirror {
       e.model.climb = climb | 0;
       if (e.door && rattle > 0) e.door.rattle = Math.max(e.door.rattle, rattle / 1000);
       if (!Array.isArray(slots)) return;
-      slots.forEach(([state, nails, hp, bi], si) => {
+      slots.forEach(([state, home, hp, bi], si) => {
         const slot = e.model.slots[si];
         if (!slot || (this.predicted.get(`${e.id}:${si}`) || 0) > now) return;
         slot.state = SLOT_STATES[state] || 'empty';
-        slot.nails = nails | 0;
+        slot.home = home & 3;
+        slot.nails = (slot.home & 1) + (slot.home >> 1);
         slot.hp = hp | 0;
         const want = bi >= 0 ? level.items[bi] || null : null;
         if (e.boards[si] !== want) {
-          if (e.boards[si]) unslot(level, e, si);
+          // (No sounds: the host's arrive separately.)
+          if (e.boards[si]) level._takeDown(e, si);
           if (want) {
-            if (want.slot) unslot(level, want.slot.entrance, want.slot.index);
-            slotBoard(level, want, e, si);
+            if (want.slot) level._takeDown(want.slot.entrance, want.slot.index);
+            want.heldBy = null;
+            level._putUp(want, e, si);
           }
-        }
-        if (want) syncNails(want, slot.nails);
+        } else if (want && want.home !== slot.home) want.setNails(slot.home);
       });
     });
 
@@ -232,43 +233,7 @@ export class CabinMirror {
     }
     // The generator out in the woods (pulling its lever asks the host).
     level._electrics(dt);
-    // Hammer: you feel and hear your own hits at once; the host makes them count.
-    const hammer = level.hammer;
-    if (hammer && (hammer.heldBy === 'left' || hammer.heldBy === 'right')) {
-      hammer.track(dt);
-      level._tryHammer(hammer);
-    }
+    // Boards and the hammer: you feel and hear your own hits at once; the host makes them count.
+    level._handiwork(dt);
   }
-}
-
-// ---------- boards in slots, without sounds (the host's sounds arrive separately) ----------
-
-export function slotBoard(level, board, e, si) {
-  e.boards[si] = board;
-  board.slot = { entrance: e, index: si };
-  board.heldBy = null;
-  board.object.position.copy(e.slots[si].pos);
-  board.object.quaternion.copy(e.slots[si].quat);
-  board.object.scale.x = e.kind === 'door' ? 1.0 : 0.95;
-  board.resting = true;
-  board.velocity.set(0, 0, 0);
-  if (board.collider) level.removeCollider(board.collider);
-  board.collider = level.addCollider(new BoxCollider(new THREE.Vector3(), new THREE.Vector3(), null, board).syncFromMesh(board.object));
-}
-
-export function unslot(level, e, si) {
-  const b = e.boards[si];
-  if (!b) return;
-  e.boards[si] = null;
-  b.slot = null;
-  b.clearNails();
-  if (b.collider) { level.removeCollider(b.collider); b.collider = null; }
-  b.object.scale.x = b.broken ? 0.55 : 1;
-}
-
-function syncNails(board, n) {
-  const want = Math.min(n, 2);
-  if (board.nails.length === want) return;
-  board.clearNails();
-  for (let i = 0; i < want; i++) board.addNail(i);
 }

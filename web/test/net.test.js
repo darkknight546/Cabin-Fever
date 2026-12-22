@@ -193,7 +193,10 @@ class FakeLevel {
 
 function fakeGame(name, hub, clock) {
   const log = [];
-  const hand = (n) => ({ name: n, position: new THREE.Vector3(), quat: new THREE.Quaternion(), held: null, gripping: false, collider: null });
+  const hand = (n) => {
+    const position = new THREE.Vector3();
+    return { name: n, position, shown: position, quat: new THREE.Quaternion(), held: null, gripping: false, collider: null };
+  };
   const player = {
     left: hand('left'), right: hand('right'), desktopHeld: null,
     headPos: new THREE.Vector3(0, 1.6, 0), headDir: new THREE.Vector3(0, 0, -1), camera: new THREE.Object3D(),

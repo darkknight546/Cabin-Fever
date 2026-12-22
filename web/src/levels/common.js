@@ -147,6 +147,9 @@ export class Level {
     return mesh;
   }
 
+  /** How high the ground is here. */
+  groundAt() { return 0; }
+
   /** Just before each frame is drawn, from where your head is: draw the woods you can see. */
   draw(eye, dir, fogFar) { this.forest?.update(eye, dir, fogFar); }
 

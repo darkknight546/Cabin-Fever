@@ -1,89 +1,205 @@
-// Things you can pick up: boards and the hammer.
+// Things you can pick up: planks and the hammer.
+//
+// What you see is what counts. Your hand takes hold of what it touches, a plank is solid in exactly
+// its own shape, and the hammer stops at whatever its head comes down on. A plank on a window has a
+// nail started in each end, sticking out: hit it there and that nail goes in.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { tex } from '../levels/common.js';
+import { BoxCollider } from '../collision.js';
 
 export const BOARD_SIZE = { w: 1.15, h: 0.16, d: 0.04 };
+/** With the middle of your palm this near to something, your fingers are on it (metres). */
+export const GRAB_REACH = 0.1;
 
-let boardMat, brokenMat, hammerHeadMat, handleMat, nailMat;
+const NAIL_X = BOARD_SIZE.w * 0.4;  // how far out from the middle of a plank its nails are
+const NAIL_REACH = 0.15;            // a blow lands on a nail this far to either side of it, along the plank
+const NAIL_OUT = 0.042, NAIL_IN = 0.005; // how far a nail's head stands off the wood, before and after
+
+let boardMat, brokenMat, steelMat, handleMat, gripMat, nailMat, nailGeo;
 function mats() {
   if (boardMat) return;
   boardMat = PS1.material({ map: tex('Planks', 1, 0.25), color: 0xd8c4a0 });
   brokenMat = PS1.material({ map: tex('Planks', 0.5, 0.25), color: 0x6e5a44 });
-  hammerHeadMat = PS1.material({ color: 0x55585e });
-  handleMat = PS1.material({ map: tex('Bark', 0.3, 1), color: 0xa08060 });
-  nailMat = PS1.material({ color: 0x222222 });
+  steelMat = PS1.material({ color: 0x6a6d72 });
+  handleMat = PS1.material({ map: tex('Bark', 0.3, 1), color: 0xc09a70 });
+  gripMat = PS1.material({ color: 0x3a2a20 });
+  nailMat = PS1.material({ color: 0xb8b2a6, emissive: 0x2c2822 }); // just bright enough to find in the dark
 }
 
 const _v = new THREE.Vector3();
+const _w = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const _d = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _near = [];
 
 export class Grabbable {
-  constructor(object3d, kind) {
+  /**
+   * @param boxes  what it's made of, in its own space: [[middle], [half its size]], ...
+   * @param feel   points along it that bump into things while it falls: [[x, y, z], ...]
+   */
+  constructor(object3d, kind, boxes = [], feel = [[0, 0, 0]]) {
     this.object = object3d;
     this.kind = kind;
-    this.heldBy = null; // 'left' | 'right' | 'desktop'
+    this.boxes = boxes;
+    this.feel = feel;
+    this.heldBy = null; // 'left' | 'right' | 'desktop' | 'remote'
     this.velocity = new THREE.Vector3();
     this.resting = true;
-    this.grabRadius = 0.18;
+    this.restHeight = 0.02; // from the middle of it down to what it's lying on
+    this.falling = 0;       // seconds since you let go of it
+    this.bumped = 0;        // how hard it just hit something, in metres a second (for the sound)
   }
 
-  /** Closest distance from a point to this item (roughly), for grabbing. */
+  /** How far a point is from touching it. */
   distanceTo(point) {
-    return this.object.position.distanceTo(point);
+    const { position, quaternion, scale } = this.object;
+    _v.copy(point).sub(position).applyQuaternion(_q.copy(quaternion).invert());
+    let best = Infinity;
+    for (const [c, h] of this.boxes) {
+      const x = Math.max(0, Math.abs(_v.x - c[0] * scale.x) - h[0] * scale.x);
+      const y = Math.max(0, Math.abs(_v.y - c[1] * scale.y) - h[1] * scale.y);
+      const z = Math.max(0, Math.abs(_v.z - c[2] * scale.z) - h[2] * scale.z);
+      best = Math.min(best, Math.hypot(x, y, z));
+    }
+    return best;
   }
 
-  /** Simple falling when dropped: gravity, land flat on the ground. */
-  updateLoose(dt, groundHeight = 0) {
-    if (this.heldBy || this.resting) return;
-    this.velocity.y -= 9.81 * dt;
-    this.object.position.addScaledVector(this.velocity, dt);
-    const rest = groundHeight + this.restHeight;
-    if (this.object.position.y <= rest) {
-      this.object.position.y = rest;
-      this.velocity.set(0, 0, 0);
-      this.resting = true;
-      // Lie flat, keeping its heading.
-      const e = new THREE.Euler().setFromQuaternion(this.object.quaternion, 'YXZ');
-      this.object.rotation.set(0, e.y, 0, 'YXZ');
-      this.onLand?.();
+  /** Lay it down on its flat side, the nearest way round. */
+  layFlat() { this.object.quaternion.copy(this._flat(_q)); }
+
+  _flat(out) {
+    _v.set(0, 0, 1).applyQuaternion(this.object.quaternion);
+    return out.setFromUnitVectors(_v, _n.set(0, _v.y < 0 ? -1 : 1, 0)).multiply(this.object.quaternion);
+  }
+
+  /**
+   * Falling, once you've let go of it: it bumps off walls and furniture, tips over as it drops and
+   * comes to rest flat on what it lands on.
+   */
+  updateLoose(dt, level) {
+    this.bumped = 0;
+    if (this.heldBy || this.resting) { this.falling = 0; return; }
+    const o = this.object, p = o.position, v = this.velocity;
+    this.falling += dt;
+    v.y -= 9.81 * dt;
+    // Over on its side.
+    this._flat(_q);
+    const tipped = o.quaternion.angleTo(_q);
+    o.quaternion.slerp(_q, 1 - Math.exp(-7 * dt));
+    let held = false;
+    const n = Math.min(12, Math.max(1, Math.ceil(v.length() * dt / 0.03)));
+    for (let i = 0; i < n; i++) {
+      p.addScaledVector(v, dt / n);
+      held = this._bump(level.world) || held;
     }
+    const ground = level.groundAt(p.x, p.z) + this.restHeight;
+    if (p.y < ground) { p.y = ground; if (v.y < 0) v.y = 0; held = true; }
+    if (held) v.multiplyScalar(Math.exp(-9 * dt)); // scraping along
+    if ((held && tipped < 0.06 && v.length() < 0.35) || this.falling > 4) {
+      this.layFlat();
+      if (this.falling > 4) p.y = ground;
+      v.set(0, 0, 0);
+      this.resting = true;
+    }
+  }
+
+  /** Push it out of anything it's in. Returns whether something is holding it up. */
+  _bump(world) {
+    const o = this.object, r = this.restHeight;
+    let held = false;
+    for (const f of this.feel) {
+      _w.set(f[0] * o.scale.x, f[1], f[2]).applyQuaternion(o.quaternion).add(o.position);
+      for (const c of world.gather(_w, _w, r, _near)) {
+        if (!c.enabled || !c.blocksHands || c.owner === this) continue;
+        const depth = c.penetration(_w, r, _d);
+        if (depth <= 0) continue;
+        o.position.addScaledVector(_d, depth);
+        _w.addScaledVector(_d, depth);
+        const into = -this.velocity.dot(_d);
+        if (into > 0) {
+          this.velocity.addScaledVector(_d, into * (into > 1.5 ? 1.25 : 1)); // a dull bounce
+          this.bumped = Math.max(this.bumped, into);
+        }
+        held ||= _d.y > 0.6;
+      }
+    }
+    return held;
   }
 }
 
 export class Board extends Grabbable {
   constructor(parent) {
     mats();
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE.w, BOARD_SIZE.h, BOARD_SIZE.d, 3, 1, 1), boardMat);
+    const { w, h, d } = BOARD_SIZE;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d, 3, 1, 1), boardMat);
     mesh.rotation.order = 'YXZ';
     parent.add(mesh);
-    super(mesh, 'board');
-    this.restHeight = BOARD_SIZE.d / 2;
-    this.grabRadius = 0.35; // long thing: grab anywhere along it
-    this.slot = null; // {entrance, index} when fixed to an entrance
+    super(mesh, 'board', [[[0, 0, 0], [w / 2, h / 2, d / 2]]],
+      [-0.52, -0.26, 0, 0.26, 0.52].flatMap((x) => [[x, 0.06, 0], [x, -0.06, 0]]));
+    this.slot = null; // {entrance, index} when it's up on a window or door
     this.nails = [];
+    this.home = 0;    // which of its nails are in: 1 the left one, 2 the right one
     this.broken = false;
-    this.onLand = () => this.layFlat();
+    /** Its hitbox: the plank itself, nothing round it. The level adds it to the world. */
+    this.hitbox = new BoxCollider(new THREE.Vector3(), new THREE.Vector3(w / 2, h / 2, d / 2), null, this);
+    this.hitbox.enabled = false;
   }
 
-  distanceTo(point) {
-    // Distance to the board's long axis, so you can grab it by either end.
-    const local = this.object.worldToLocal(_v.copy(point));
-    local.x = Math.max(0, Math.abs(local.x) - BOARD_SIZE.w / 2);
-    return local.length();
+  /**
+   * Bring the hitbox to where the plank is. Up on a window it's as solid as the wall. Lying about,
+   * only hands feel it (nobody trips over one). In someone's hand or in the air it isn't there.
+   */
+  fit() {
+    const c = this.hitbox, o = this.object, half = BOARD_SIZE.w / 2 * o.scale.x;
+    c.enabled = o.visible && !this.heldBy && (!!this.slot || this.resting);
+    c.blocksBody = c.blocksSight = !!this.slot;
+    if (!c.enabled || (c.half.x === half && c.center.equals(o.position) && c.quat.equals(o.quaternion))) return;
+    c.half.x = half;
+    c.center.copy(o.position);
+    c.quat.copy(o.quaternion);
+    c.world?.moved(c);
   }
 
-  layFlat() {
-    // Boards on the ground lie on their wide face.
-    this.object.rotation.x = -Math.PI / 2;
+  /** The nails: null for none, or which are in (0 neither: both stick out, 3 both). */
+  setNails(home) {
+    if (home === null) {
+      for (const n of this.nails) this.object.remove(n);
+      this.nails.length = this.home = 0;
+      return;
+    }
+    if (!this.nails.length) {
+      nailGeo ||= [new THREE.CylinderGeometry(0.0055, 0.004, 0.05, 5).translate(0, -0.028, 0), new THREE.CylinderGeometry(0.015, 0.013, 0.007, 7)];
+      for (const side of [-1, 1]) {
+        const n = new THREE.Group();
+        for (const g of nailGeo) n.add(new THREE.Mesh(g, nailMat));
+        n.position.x = side * NAIL_X;
+        n.rotation.set(-Math.PI / 2, 0, 0); // its head toward you: the plank's -Z faces the room
+        this.object.add(n);
+        this.nails.push(n);
+      }
+    }
+    this.home = home;
+    this.nails.forEach((n, i) => {
+      const inn = !!(home & (1 << i));
+      n.position.z = -(BOARD_SIZE.d / 2 + (inn ? NAIL_IN : NAIL_OUT));
+      n.rotation.z = inn ? 0 : (i ? -0.12 : 0.16); // started a little crooked
+    });
   }
 
-  addNail(index) {
-    const n = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.03), nailMat);
-    n.position.set(index === 0 ? -BOARD_SIZE.w * 0.4 : BOARD_SIZE.w * 0.4, 0, -BOARD_SIZE.d / 2 - 0.005);
-    this.object.add(n);
-    this.nails.push(n);
+  /** Which nail a blow landing here drives in: 0 left, 1 right, -1 neither (the middle, the edge or the back). */
+  nailAt(point, normal) {
+    _q.copy(this.object.quaternion).invert();
+    if (_n.copy(normal).applyQuaternion(_q).z > -0.5) return -1;
+    const x = _v.copy(point).sub(this.object.position).applyQuaternion(_q).x;
+    return Math.abs(Math.abs(x) - NAIL_X) < NAIL_REACH ? (x < 0 ? 0 : 1) : -1;
   }
-  clearNails() { for (const n of this.nails) this.object.remove(n); this.nails.length = 0; }
+
+  /** Where a nail's head is, in the world. */
+  nailPos(i, out = new THREE.Vector3()) {
+    return out.set(i ? NAIL_X : -NAIL_X, 0, -BOARD_SIZE.d / 2).applyQuaternion(this.object.quaternion).add(this.object.position);
+  }
 
   breakApart() {
     this.broken = true;
@@ -99,34 +215,83 @@ export class Board extends Grabbable {
   }
 }
 
+// The hammer's head, in its own space (the handle runs along Y, the face looks along +X).
+const HEAD_Y = 0.17, HEAD_R = 0.021;
+const HEAD = [0.052, 0, -0.052];   // spheres along it: the face, the middle, the claw
+const SKIN = 0.002;
+const GIVE = 0.3;                  // your hand can go on this far without it (metres), then it comes through
+
 export class Hammer extends Grabbable {
   constructor(parent) {
     mats();
-    const group = new THREE.Group();
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.34, 6), handleMat);
-    handle.position.y = 0.0;
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.04, 0.045), hammerHeadMat);
-    head.position.y = 0.17;
-    group.add(handle, head);
-    parent.add(group);
-    super(group, 'hammer');
-    this.head = head;
-    this.restHeight = 0.02;
-    this.grabRadius = 0.22;
-    this.headPos = new THREE.Vector3();
-    this.lastHeadPos = new THREE.Vector3();
-    this.headVelocity = new THREE.Vector3();
+    const g = new THREE.Group();
+    const part = (geo, mat) => g.add(new THREE.Mesh(geo, mat));
+    part(new THREE.CylinderGeometry(0.013, 0.016, 0.36, 7), handleMat);
+    part(new THREE.CylinderGeometry(0.019, 0.018, 0.13, 7).translate(0, -0.11, 0), gripMat);
+    // Face, neck, the eye the handle goes through, and the claw curving down at the back.
+    part(new THREE.CylinderGeometry(0.02, 0.022, 0.03, 8).rotateZ(-Math.PI / 2).translate(0.058, HEAD_Y, 0), steelMat);
+    part(new THREE.CylinderGeometry(0.014, 0.016, 0.035, 8).rotateZ(-Math.PI / 2).translate(0.028, HEAD_Y, 0), steelMat);
+    part(new THREE.BoxGeometry(0.036, 0.046, 0.036).translate(0, HEAD_Y, 0), steelMat);
+    for (const s of [-1, 1]) {
+      part(new THREE.BoxGeometry(0.04, 0.016, 0.013).rotateZ(0.16).translate(-0.034, HEAD_Y + 0.006, s * 0.01), steelMat);
+      part(new THREE.BoxGeometry(0.036, 0.01, 0.011).rotateZ(0.62).translate(-0.066, HEAD_Y - 0.01, s * 0.012), steelMat);
+    }
+    parent.add(g);
+    super(g, 'hammer', [[[0, 0, 0], [0.018, 0.18, 0.018]], [[-0.008, HEAD_Y, 0], [0.08, 0.023, 0.02]]],
+      [[0, -0.16, 0], [0, 0, 0], [0.05, HEAD_Y, 0], [-0.05, HEAD_Y, 0]]);
+    this.restHeight = 0.021;
+    this.headPos = new THREE.Vector3();      // the middle of its head, where it's shown
+    this.lastHeadPos = new THREE.Vector3();  // and where that was a frame ago
+    this.headVelocity = new THREE.Vector3(); // how fast your hand is swinging it
+    this.push = new THREE.Vector3();         // how far something is holding it back from your hand
+    this.blow = null;                        // what it came down on this frame: {collider, point, normal, speed}
     this.cooldown = 0;
-    this.onLand = () => this.layFlat();
+    this._hand = new THREE.Vector3();        // where your hand has the head
+    this._points = HEAD.map(() => new THREE.Vector3());
+    this._through = [];
+    this._following = this._touching = false;
   }
 
-  /** Track the head's speed for strikes. */
-  track(dt) {
-    this.lastHeadPos.copy(this.headPos);
-    this.head.getWorldPosition(this.headPos);
-    if (dt > 0) this.headVelocity.copy(this.headPos).sub(this.lastHeadPos).divideScalar(dt);
+  /** Your hand has just taken hold of it. */
+  picked() { this._following = false; this.blow = null; }
+
+  /**
+   * Your hand has just moved it. Its head goes along, but stops at whatever it comes down on and
+   * holds the hammer back there until you lift it off. Returns `push`, how far back it's held.
+   * free: nothing stops it (that hand is busy holding you up).
+   */
+  follow(world, dt, free = false) {
+    const o = this.object, to = _w.set(0, HEAD_Y, 0).applyQuaternion(o.quaternion).add(o.position), at = this.headPos;
+    if (!this._following) { this._hand.copy(to); at.copy(to); this.headVelocity.set(0, 0, 0); this._following = true; this._touching = true; }
+    if (dt > 0) this.headVelocity.lerp(_v.copy(to).sub(this._hand).divideScalar(dt), 0.7);
+    this._hand.copy(to);
+    this.lastHeadPos.copy(at);
     this.cooldown = Math.max(0, this.cooldown - dt);
-  }
+    this.blow = null;
 
-  layFlat() { this.object.rotation.set(0, this.object.rotation.y, Math.PI / 2, 'YXZ'); }
+    let hit = null;
+    if (free) at.copy(to); else {
+      HEAD.forEach((x, i) => this._points[i].set(x, 0, 0).applyQuaternion(o.quaternion));
+      const through = world.around(at, HEAD_R, 0.008, this._points, this._through); // it's in something already: out, any way
+      const rest = _v.copy(to).sub(at);
+      for (let i = 0; i < 3; i++) {
+        const dist = rest.length();
+        if (dist < 1e-6) break;
+        _d.copy(rest).divideScalar(dist);
+        const c = world.sphereCast(at, HEAD_R, _d, dist + SKIN, true, this._points, through);
+        if (!c) { at.add(rest); break; }
+        const go = Math.max(0, c.distance - SKIN);
+        at.addScaledVector(_d, go);
+        rest.addScaledVector(_d, -go);
+        hit ||= { collider: c.collider, normal: c.normal, point: at.clone().add(c.offset).addScaledVector(c.normal, -HEAD_R), speed: -this.headVelocity.dot(c.normal) };
+        rest.addScaledVector(c.normal, -rest.dot(c.normal)); // slide along it
+      }
+    }
+    this.push.copy(at).sub(to);
+    if (this.push.length() > GIVE) { at.copy(to); this.push.set(0, 0, 0); hit = null; }
+    if (hit && !this._touching) this.blow = hit;
+    this._touching = !!hit;
+    o.position.add(this.push);
+    return this.push;
+  }
 }

@@ -128,7 +128,6 @@ export class Offering extends Grabbable {
     this.halfLength = kind.halfLength;
     this.radius = kind.radius;
     this.restHeight = this.radius;
-    this.grabRadius = 0.2;
     this.home = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
     this.angular = new THREE.Vector3();
     this.idle = 0;
@@ -155,11 +154,10 @@ export class Offering extends Grabbable {
     for (const m of this.materials) m.color.copy(m.userData.base ||= m.color.clone());
   }
 
-  /** Distance from a point to the log's axis, so you can grab it anywhere along it. */
+  /** How far a point is from touching it. */
   distanceTo(point) {
     const local = this.object.worldToLocal(_v.copy(point));
-    local.x = Math.max(0, Math.abs(local.x) - this.halfLength);
-    return local.length();
+    return Math.hypot(Math.max(0, Math.abs(local.x) - this.halfLength), Math.max(0, Math.hypot(local.y, local.z) - this.radius));
   }
 
   /** Thrown or dropped. */

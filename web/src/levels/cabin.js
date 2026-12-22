@@ -22,14 +22,19 @@ import {
 } from './cabin-build.js';
 
 const FLOOR = 0.05;     // top of the cabin floor
-const WINDOW = { w: 0.9, bottom: 0.8, top: 1.72, slots: 3 };
-const DOOR = { w: 1.0, bottom: 0, top: 2.0, slots: 2 };
+const WINDOW = { w: 0.9, bottom: 0.8, top: 1.72 };
+const DOOR = { w: 1.0, bottom: 0, top: 2.0 };
 const DOOR_SWING = THREE.MathUtils.degToRad(95); // a door wide open (it swings into the cabin)
 const BOLT_TRAVEL = 0.05;  // how far the bolt slides across into its keeper
 const BOLT_REACH = 0.13;   // a hand this close to the bolt's knob works it with the trigger
 const HANDLE_REACH = 0.12; // ...and this close to a handle can take hold of it
-// Boards go on the inside face, just clear of the casing trim around the opening.
+// Boards go on the inside face, just clear of the casing trim around the opening, at these heights.
 const SLOT_DEPTH = R + 0.035 + BOARD_SIZE.d / 2 + 0.006;
+const SLOT_HEIGHTS = { window: [0.93, 1.2, 1.47], door: [0.66, 1.38] }; // a door's keep clear of its handle and bolt
+// A board you're holding goes up if its middle is this near to a free place for one.
+const UP_TO = { along: 0.5, up: 0.4, into: 0.4, out: 0.15 };
+const BLOW = 1.1;       // the hammer drives a nail coming down on it at least this fast (metres a second)
+const SWING = 1.6;      // ...and hurts a monster
 // The yard around the cabin that the woods keep clear of: x0, x1, z0, z1.
 const YARD = [-4.3, 5.3, -4.0, 4.9];
 
@@ -186,22 +191,20 @@ export class CabinLevel extends Level {
     const center = w.along === 'x'
       ? new THREE.Vector3(o.u, (o.bottom + o.top) / 2, w.fixed)
       : new THREE.Vector3(w.fixed, (o.bottom + o.top) / 2, o.u);
-    const model = new Entrance(o.id, o.kind, o.slots);
+    const model = new Entrance(o.id, o.kind, SLOT_HEIGHTS[o.kind].length);
     const e = {
       id: o.id, name: o.name, kind: o.kind, model, center, normal: w.normal.clone(), along,
       outside: center.clone().addScaledVector(w.normal, 1.0).setY(0),
       inside: center.clone().addScaledVector(w.normal, -1.3).setY(0),
       width: o.w, top: o.top, bottom: o.bottom,
-      boards: new Array(o.slots).fill(null), slots: [], lastWatched: 0,
+      boards: SLOT_HEIGHTS[o.kind].map(() => null), slots: [], lastWatched: 0,
     };
     // Where boards go: across the opening, on the inside face. Board faces point outward so
     // the nails show on the inside.
     const rotY = w.along === 'x' ? 0 : Math.PI / 2;
     const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, 0));
     if (w.normal.x + w.normal.z < 0) quat.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0)));
-    const heights = o.kind === 'door' ? [0.7, 1.4] :
-      Array.from({ length: o.slots }, (_, i) => o.bottom + (o.top - o.bottom) * (i + 0.5) / o.slots);
-    for (const y of heights) {
+    for (const y of SLOT_HEIGHTS[o.kind]) {
       e.slots.push({ pos: center.clone().setY(y).addScaledVector(w.normal, -SLOT_DEPTH), quat });
     }
     if (o.kind === 'door') this._makeDoor(b, e, o);
@@ -570,33 +573,40 @@ export class CabinLevel extends Level {
 
   _items() {
     const hammer = new Hammer(this.group);
-    hammer.object.position.set(TABLE.x - 0.1, TABLE.y + 0.02, TABLE.z - 0.05);
+    hammer.object.position.set(TABLE.x - 0.1, TABLE.y + hammer.restHeight, TABLE.z - 0.05);
     hammer.layFlat();
     this.items.push(hammer);
     this.hammer = hammer;
 
-    // A stack of boards inside, along the left wall...
-    for (let i = 0; i < 5; i++) {
+    const lay = (x, y, z, yaw) => {
       const b = new Board(this.group);
-      b.object.position.set(-2.66, FLOOR + 0.022 + i * 0.042, -1.4);
-      b.object.rotation.set(0, Math.PI / 2 + 0.1 * (i % 2), 0);
+      b.object.position.set(x, y, z);
+      b.object.rotation.set(0, yaw, 0);
       b.layFlat();
+      this.addCollider(b.hitbox);
       this.items.push(b);
-    }
+    };
+    // A stack of boards inside, along the left wall...
+    for (let i = 0; i < 5; i++) lay(-2.66, FLOOR + 0.021 + i * 0.042, -1.4, Math.PI / 2 + 0.1 * (i % 2));
     // ...and more out in the clearing for whoever goes to get them at dusk.
     const rnd = seeded(3);
     for (let i = 0, placed = 0; placed < 9 && i < 60; i++) {
       const a = placed / 9 * Math.PI * 2 + rnd() * 0.5, d = 5.2 + rnd() * 3.8;
       const x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (x > YARD[0] && x < YARD[1] && z > YARD[2] && z < YARD[3]) continue;
-      const b = new Board(this.group);
-      b.object.position.set(x, 0.03, z);
-      b.object.rotation.set(0, rnd() * 3, 0);
-      b.layFlat();
-      this.items.push(b);
+      lay(x, 0.021, z, rnd() * 3);
       placed++;
     }
+    // Hold a board up to a window or door and this shows where it'll go.
+    this.place = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE.w, BOARD_SIZE.h, BOARD_SIZE.d),
+      new THREE.MeshBasicMaterial({ color: 0xffd8a0, transparent: true, opacity: 0.22, depthWrite: false }));
+    this.place.visible = false;
+    this.group.add(this.place);
+    this._fitBoards();
   }
+
+  /** Every board's hitbox to where the board is now. */
+  _fitBoards() { for (const it of this.items) it.fit?.(); }
 
   // ---------- play ----------
 
@@ -656,20 +666,43 @@ export class CabinLevel extends Level {
     if (this.fuseBox.told > 0) return;
     this.fuseBox.told = 4;
     this.ctx.sfx.play('fuse_dead', this.fuseBox.pos);
-    const say = ['', 'Nothing here works without power. Follow the wire out back to the generator.', '#ffd9a0'];
-    if (this.ctx.net) this.ctx.net.bannerFor(null, ...say); else this.ctx.player.banner(...say); // only you touched it
+    this._tellYou('Nothing here works without power. Follow the wire out back to the generator.');
   }
 
-  /** A board let go of: snap it into a free slot if it's held up to an entrance. */
+  /** A board let go of: up it goes if you were holding it to a free place on a window or door. */
   onRelease(item, velocity) {
     if (item.kind === 'board' && !item.broken) {
-      const target = this._entranceForBoard(item.object.position, 0.75);
-      if (target) { this._placeBoard(item, target); return; }
+      const at = this._placeFor(item.object.position);
+      if (at && this._placeBoard(item, at.e, at.i)) return;
     }
     item.velocity.copy(velocity);
     item.resting = false;
   }
 
+  /** The free place a board with its middle here is being held up to: {e, i}, or null. */
+  _placeFor(pos) {
+    let best = null, bestD = Infinity;
+    for (const e of this.entrances) e.slots.forEach((slot, i) => {
+      if (e.model.slots[i].state !== 'empty') return;
+      _v.copy(pos).sub(slot.pos);
+      const along = Math.abs(_v.dot(e.along)), up = Math.abs(_v.y), into = -_v.dot(e.normal); // into the room
+      if (along > UP_TO.along || up > UP_TO.up || into > UP_TO.into || into < -UP_TO.out) return;
+      const d = up + (along + Math.abs(into)) / 2;
+      if (d < bestD) { best = { e, i }; bestD = d; }
+    });
+    return best;
+  }
+
+  /** Someone took this: whatever was lying on it comes down. */
+  _unsettle(item) {
+    const p = item.object.position;
+    for (const it of this.items) {
+      const o = it.object.position;
+      if (it !== item && it.resting && !it.slot && !it.heldBy && o.y > p.y - 0.05 && Math.hypot(o.x - p.x, o.z - p.z) < 1.2) it.resting = false;
+    }
+  }
+
+  /** The nearest window or door with room for a board (keyboard players stand by it). */
   _entranceForBoard(pos, maxDist) {
     let best = null, bestD = maxDist;
     for (const e of this.entrances) {
@@ -680,28 +713,54 @@ export class CabinLevel extends Level {
     return best;
   }
 
-  _placeBoard(board, e) {
-    const i = e.model.freeSlot();
+  /** While you hold a board up to a free place: a faint outline of it there. */
+  _showPlace() {
+    const { left, right, desktopHeld, headPos } = this.ctx.player;
+    let at = null, by = null;
+    for (const h of [left, right]) if (h.held?.kind === 'board' && !h.held.broken && (at = this._placeFor(h.held.object.position))) { by = h; break; }
+    if (!at && desktopHeld?.kind === 'board') { const e = this._entranceForBoard(headPos, 2.5); at = e && { e, i: e.model.freeSlot() }; }
+    if (at && !this.place.visible && by) this.ctx.player.buzz(by, 0.2, 20);
+    this.place.visible = !!at;
+    if (!at) return;
+    this.place.position.copy(at.e.slots[at.i].pos);
+    this.place.quaternion.copy(at.e.slots[at.i].quat);
+  }
+
+  _placeBoard(board, e, i = e.model.freeSlot()) {
     if (i < 0 || !e.model.placeBoard(i)) return false;
-    e.boards[i] = board;
-    board.slot = { entrance: e, index: i };
-    board.object.position.copy(e.slots[i].pos);
-    board.object.quaternion.copy(e.slots[i].quat);
-    board.object.scale.x = 1.0;
-    board.resting = true;
-    board.collider = this.addCollider(new BoxCollider(new THREE.Vector3(), new THREE.Vector3(), null, board).syncFromMesh(board.object));
+    this._putUp(board, e, i);
     this.ctx.sfx.play('board_place', board.object.position);
     return true;
   }
 
-  /** Knock a board off its slot. Nailed boards that break are left as useless halves. */
-  _dropBoard(e, i, broke) {
+  /** The board itself, up in its place with a nail started in each end. */
+  _putUp(board, e, i) {
+    e.boards[i] = board;
+    board.slot = { entrance: e, index: i };
+    board.object.position.copy(e.slots[i].pos);
+    board.object.quaternion.copy(e.slots[i].quat);
+    board.object.scale.x = 1;
+    board.velocity.set(0, 0, 0);
+    board.resting = true;
+    board.setNails(e.model.slots[i].home);
+    board.fit();
+  }
+
+  /** And off again (whatever happens to it next). */
+  _takeDown(e, i) {
     const b = e.boards[i];
-    if (!b) return;
+    if (!b) return null;
     e.boards[i] = null;
     b.slot = null;
-    b.clearNails();
-    if (b.collider) { this.removeCollider(b.collider); b.collider = null; }
+    b.setNails(null);
+    b.fit();
+    return b;
+  }
+
+  /** Knock a board off its slot. Nailed boards that break are left as useless halves. */
+  _dropBoard(e, i, broke) {
+    const b = this._takeDown(e, i);
+    if (!b) return;
     if (broke) b.breakApart();
     b.object.scale.x = broke ? 0.55 : 1;
     b.velocity.copy(e.normal).multiplyScalar(-1.5).add(new THREE.Vector3(0, 1, 0));
@@ -731,7 +790,7 @@ export class CabinLevel extends Level {
   _struck(e, res) {
     const sfx = this.ctx.sfx;
     if (res.type === 'boardOff') {
-      const wasNailed = e.boards[res.slot]?.nails.length >= 2;
+      const wasNailed = e.boards[res.slot]?.home === 3;
       this._dropBoard(e, res.slot, wasNailed);
       sfx.play('board_off', e.center);
       sfx.play(wasNailed ? 'board_break' : 'item_land', e.center);
@@ -779,7 +838,7 @@ export class CabinLevel extends Level {
         const a = rnd() * Math.PI * 2, d = 5.2 + rnd() * 3.8;
         const x = Math.cos(a) * d, z = Math.sin(a) * d;
         if (x > YARD[0] && x < YARD[1] && z > YARD[2] && z < YARD[3]) continue;
-        it.object.position.set(x, 0.03, z);
+        it.object.position.set(x, 0.021, z);
         break;
       }
       it.object.rotation.set(0, rnd() * 3, 0);
@@ -789,37 +848,52 @@ export class CabinLevel extends Level {
     }
   }
 
-  _tryHammer(hammer) {
-    if (hammer.cooldown > 0 || hammer.headVelocity.length() < 1.0) return;
+  /** The hammer in your hand, every frame: what its head came down on, if anything. */
+  _hammering(dt) {
+    const hammer = this.hammer, player = this.ctx.player, hand = player.hands.find((h) => h.held === hammer);
+    if (!hand) return;
     // A swing that connects with a monster staggers it, or drives it off.
-    const hit = hammer.headVelocity.length() > 1.6 ? this.director.creatures.findIndex((c) => c.hitTest(hammer.headPos)) : -1;
-    if (hit >= 0) {
-      this.hitMonster(hit);
-      hammer.cooldown = 0.5;
-      const hand = this.ctx.player.hands.find(h => h.held === hammer);
-      if (hand) this.ctx.player.buzz(hand, 1, 160);
-      return;
-    }
-    for (const e of this.entrances) {
-      for (let i = 0; i < e.boards.length; i++) {
-        const b = e.boards[i];
-        if (!b || e.model.slots[i].state !== 'loose') continue;
-        if (b.collider.penetration(hammer.headPos, 0.07, _v) > 0) {
-          this._nail(e, i);
-          hammer.cooldown = 0.22;
-          const hand = this.ctx.player.hands.find(h => h.held === hammer);
-          if (hand) this.ctx.player.buzz(hand, 1, 60);
-          return;
-        }
+    if (hammer.cooldown <= 0 && hammer.headVelocity.length() > SWING) {
+      const hit = this.director.creatures.findIndex((c) => c.hitTest(hammer.lastHeadPos, hammer.headPos));
+      if (hit >= 0) {
+        this.hitMonster(hit);
+        hammer.cooldown = 0.5;
+        player.buzz(hand, 1, 160);
+        return;
       }
     }
+    this.hinted = Math.max(0, (this.hinted ?? 0) - dt);
+    const { blow } = hammer;
+    if (!blow) return;
+    if (blow.speed < BLOW) { player.buzz(hand, 0.15, 15); return; } // only resting it there
+    const board = blow.collider.owner?.kind === 'board' ? blow.collider.owner : null;
+    if (board?.slot) {
+      const { entrance: e, index: i } = board.slot, nail = board.nailAt(blow.point, blow.normal);
+      if (nail >= 0 && !(board.home & (1 << nail))) {
+        this._nail(e, i, nail);
+        player.buzz(hand, 1, 60);
+        return;
+      }
+      if (e.model.slots[i].state === 'loose' && this.hinted <= 0) {
+        this.hinted = 20;
+        this._tellYou('Hit the ends of the board, where a nail is still sticking out.');
+      }
+    }
+    this.ctx.sfx.play('hammer_knock', blow.point, { volume: Math.min(1, 0.25 + blow.speed / 8) });
+    player.buzz(hand, Math.min(0.7, 0.2 + blow.speed / 10), 35);
   }
 
-  _nail(e, i) {
-    const b = e.boards[i];
-    const done = e.model.hammer(i);
-    b.addNail(b.nails.length);
-    this.ctx.sfx.play(done ? 'board_nailed' : 'nail_hit', b.object.position);
+  /** A hammer blow on a nail of a board (0 the left one, 1 the right one). */
+  _nail(e, i, nail) {
+    const b = e.boards[i], done = e.model.hammer(i, nail);
+    b.setNails(e.model.slots[i].home);
+    this.ctx.sfx.play(done ? 'board_nailed' : 'nail_hit', b.nailPos(nail));
+  }
+
+  /** A word for you alone. */
+  _tellYou(text) {
+    const say = ['', text, '#ffd9a0'];
+    if (this.ctx.net) this.ctx.net.bannerFor(null, ...say); else this.ctx.player.banner(...say);
   }
 
   /** Desktop stand-in for physical actions: place/nail what's in front of you. */
@@ -841,7 +915,7 @@ export class CabinLevel extends Level {
           if (d < bestD) { best = [e, i]; bestD = d; }
         }
       });
-      if (best) this._nail(...best);
+      if (best) this._nail(...best, best[0].model.nailOut(best[1]));
       return;
     }
     if (head.distanceTo(this.generator.leverPos) < 2.2) { this.director.restorePower(); return; }
@@ -905,19 +979,26 @@ export class CabinLevel extends Level {
     // Loose items fall; boards being hit shake.
     for (const it of this.items) {
       const p = it.object.position;
-      it.updateLoose(dt, this.groundAt(p.x, p.z));
+      if (it.heldBy && !it.wasHeld) this._unsettle(it);
+      it.wasHeld = !!it.heldBy;
+      it.updateLoose(dt, this);
+      if (it.bumped > 1.2) this.ctx.sfx.play('item_land', p, { volume: Math.min(0.9, it.bumped / 6) });
       if (it.shake > 0) {
         it.shake -= dt;
         p.copy(it.slot ? it.slot.entrance.slots[it.slot.index].pos : p)
           .addScaledVector(it.slot ? it.slot.entrance.normal : _v.set(0, 0, 0), -Math.sin(it.shake * 40) * 0.015);
       }
     }
-    if (this.hammer.heldBy === 'left' || this.hammer.heldBy === 'right') { // your own hands only
-      this.hammer.track(dt);
-      this._tryHammer(this.hammer);
-    }
+    this._handiwork(dt);
 
     this.director.update(dt);
+  }
+
+  /** Boards and the hammer in your own hands, every frame, host or not. */
+  _handiwork(dt) {
+    this._fitBoards();
+    this._showPlace();
+    this._hammering(dt);
   }
 
   statusLines() { return this.director.statusLines(); }

@@ -48,6 +48,7 @@ export const SOUND_FILES = {
   grab: many('wood', ['grab_1']),
   board_place: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']),
   nail_hit: many('wood', ['nail_hit_1', 'nail_hit_2']),
+  hammer_knock: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']), // the hammer on anything but a nail
   board_nailed: many('wood', ['hammer_ring_1']),
   board_crack: many('wood', ['wood_crack_1', 'wood_crack_2', 'wood_crack_3']),
   board_break: many('wood', ['wood_break_1', 'wood_break_2']),

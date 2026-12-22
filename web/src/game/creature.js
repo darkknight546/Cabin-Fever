@@ -17,6 +17,7 @@ import { dodge } from './nav.js';
 
 const { clamp } = THREE.MathUtils;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
+const _m = new THREE.Matrix4();
 const _to = { x: 0, z: 0 };
 const canHide = (c) => c.blocksSight; // a railing or a window bar hides nothing
 
@@ -29,6 +30,23 @@ export function nearest(heads, p) {
   let best = null, bd = Infinity;
   for (const h of heads) { const d = flat(h.pos, p); if (d < bd) { bd = d; best = h; } }
   return best;
+}
+
+/** What there is of a model to hit: a box round the skin each bone carries, [{bone, box}, ...]. */
+function fleshOf(model) {
+  const boxes = new Map(), v = new THREE.Vector3();
+  model.traverse((m) => {
+    if (!m.isSkinnedMesh) return;
+    const { position, skinIndex, skinWeight } = m.geometry.attributes, { bones, boneInverses } = m.skeleton;
+    for (let i = 0; i < position.count; i++) {
+      let k = 0;
+      for (let j = 1; j < 4; j++) if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, k)) k = j;
+      const b = skinIndex.getComponent(i, k);
+      if (!boxes.has(bones[b])) boxes.set(bones[b], new THREE.Box3());
+      boxes.get(bones[b]).expandByPoint(v.fromBufferAttribute(position, i).applyMatrix4(m.bindMatrix).applyMatrix4(boneInverses[b]));
+    }
+  });
+  return [...boxes].map(([bone, box]) => ({ bone, box }));
 }
 
 export class Walker {
@@ -103,6 +121,7 @@ export class Walker {
     if (neck.length) this.head = new HeadTurn(this.root, neck, kind.look);
     this.face = neck[neck.length - 1] || null;
     this.pose = new BonePose([...(this.feet ? legs.flatMap((l) => [l.hip, l.knee, l.foot, ...l.toe]).filter(Boolean) : []), ...neck]);
+    this.flesh = fleshOf(m);
     this.body.remove(this.placeholder);
     this.body.add(m);
     const mixer = new THREE.AnimationMixer(m);
@@ -196,8 +215,20 @@ export class Walker {
     return out.copy(this.root.position).setY(this.root.position.y + this.kind.height);
   }
 
-  /** Is a point (the hammer's head) on its body? */
-  hitTest(p) { return this.root.visible && this.hitbox.some((c) => c.penetration(p, 0.12, _v) > 0); }
+  /** Did something this big (a hammer's head) touch its body on the way from one point to another? */
+  hitTest(from, to, size = 0.08) {
+    if (!this.root.visible) return false;
+    if (!this.flesh) return this.hitbox.some((c) => c.penetration(to, size, _v) > 0); // its body hasn't loaded yet
+    const steps = Math.max(1, Math.ceil(from.distanceTo(to) / 0.04));
+    return this.flesh.some(({ bone, box }) => {
+      const s = _u.setFromMatrixColumn(bone.matrixWorld, 0).length();
+      _m.copy(bone.matrixWorld).invert();
+      _v.copy(from).applyMatrix4(_m);
+      _w.copy(to).applyMatrix4(_m);
+      for (let i = 0; i <= steps; i++) if (box.distanceToPoint(_u.lerpVectors(_v, _w, i / steps)) * s < size) return true;
+      return false;
+    });
+  }
 
   // ---------- sounds (worked out for your own ears, on everyone's game) ----------
 

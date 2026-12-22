@@ -678,6 +678,19 @@ export class CollisionWorld {
     return out;
   }
 
+  /** What a sphere at point (or one of its offsets) is in, deeper than `depth`, into out. */
+  around(point, radius, depth, offsets = ONE_SPHERE, out = []) {
+    let wide = 0;
+    for (const o of offsets) wide = Math.max(wide, o.length());
+    let n = 0;
+    const list = this.gather(point, point, radius + wide, out);
+    for (const c of list) {
+      if (c.enabled && offsets.some((o) => c.penetration(_low.copy(point).add(o), radius, _n) > depth)) list[n++] = c;
+    }
+    list.length = n;
+    return list;
+  }
+
   /** First of `list` (moving into it) overlapped by a sphere at point (or one of its offsets), or null. */
   _overlap(list, point, radius, dir, outNormal, offsets) {
     let best = null, bestDepth = 0;
@@ -698,8 +711,9 @@ export class CollisionWorld {
    * within maxDistance, or null. Surfaces the sphere is moving away from are ignored, so a
    * hand resting on the floor can always be lifted off it.
    * `offsets` sweeps several together, that far from the origin: a whole body, the head of a hammer.
+   * `through` lists hitboxes that don't stop it.
    */
-  sphereCast(origin, radius, dir, maxDistance, forHands = false, offsets = ONE_SPHERE) {
+  sphereCast(origin, radius, dir, maxDistance, forHands = false, offsets = ONE_SPHERE, through = null) {
     // One ball round all of them, to see what's near.
     _low.copy(offsets[0]).add(offsets[offsets.length - 1]).multiplyScalar(0.5);
     let wide = 0;
@@ -707,7 +721,7 @@ export class CollisionWorld {
     _low.add(origin);
     const list = this.gather(_low, _p.copy(dir).multiplyScalar(maxDistance).add(_low), radius + wide, this._near);
     let n = 0;
-    for (const c of list) if (c.enabled && (forHands ? c.blocksHands : c.blocksBody)) list[n++] = c;
+    for (const c of list) if (c.enabled && (forHands ? c.blocksHands : c.blocksBody) && !through?.includes(c)) list[n++] = c;
     list.length = n;
     if (!n) return null;
 

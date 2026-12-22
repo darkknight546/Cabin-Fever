@@ -490,7 +490,7 @@ export class LobbyLevel extends Level {
     this.glass.update(dt);
     const fire = { position: FIRE, radius: 0.6, height: 0.95 };
     for (const it of this.items) {
-      if (it.kind !== 'offering') { it.updateLoose?.(dt, 0); continue; }
+      if (it.kind !== 'offering') { it.updateLoose(dt, this); continue; }
       const res = it.step(dt, this.world, fire, this.ctx.sfx);
       if (res === 'burn') {
         this.ctx.sfx.play('fire_catch', FIRE.clone().setY(0.4), { volume: 0.8 });
