@@ -49,7 +49,7 @@ const RED = '#ff5040', WARM = '#ffd9a0';
 const STRAYED = 12, HOME = 9; // metres from the middle of the cabin: out here the Stilt follows you, back here it lets you go
 const VISIT_ENDS = 120;       // seconds one visit may take before the monster gives up and goes
 const BEAM = 12;              // metres off that the big flashlight is still too much for a Hollow
-const PICKS = { 3: 15, 4: 12, 5: 9 }; // seconds the crawler takes to pick a lock, by night
+const PICKS = { 3: 4, 4: 3, 5: 2 }; // times the crawler goes at a lock before it gives, 4 s each, by night
 const EMPTY = 10;             // seconds with nobody left alive in the room before the night is lost
 
 // The false teammate's pose, in its own space (it faces +Z, toward the cabin): head tilted a
@@ -314,7 +314,7 @@ export class Director {
     k.speed = { 3: 3.0, 4: 3.4, 5: 3.8 }[night] ?? 3.0;   // ...and the crawler, out of doors
     k.run = 3.4 + 0.2 * night;                            // ...and the Stilt, once it stops hiding
     k.strikeEvery = 2.0 * tuning(night).strike;           // its claws: a little slower than the Hollows, time to answer with the hammer
-    k.picks = PICKS[night] ?? PICKS[3];                   // ...and how long a lock keeps it
+    k.picks = PICKS[night] ?? PICKS[3];                   // ...and how often it goes at a lock
     k.prey = this.strayed === null ? null : k.heads.find((h) => idOf(h) === this.strayed) || null;
     return k;
   }

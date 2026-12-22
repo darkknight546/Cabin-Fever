@@ -3,11 +3,12 @@
 // stops when it's near enough for you to see it looking at you, and then it comes, fast.
 //
 // If everyone is inside it goes for a door, never a window. It claws off whatever is nailed across it,
-// rears up against it and picks the lock. The bolt creeps back while it does: throw it home again and it
-// has to start over. Once the bolt is back (or if it never was across) it eases the door open, slowly,
-// just a little way, and looks in. Then it bursts in. Shove the door shut in time and it has to begin
-// again. Once it has been in, it's after you, lights or no lights, until it gets light. One good hit
-// with the hammer drives it off for a while. The big flashlight doesn't bother it.
+// rears up against it and picks the lock: scrape, scrape, and now and then its ear to the wood. The bolt
+// creeps back with every scrape: throw it home again and it has to start over. Once the bolt is back (or
+// if it never was across) it eases the door open, slowly, just a little way, and looks in. Then it bursts
+// in. Shove the door shut in time and it has to begin again. Once it has been in, it's after you, lights
+// or no lights, until it gets light. One good hit with the hammer drives it off for a while. The big
+// flashlight doesn't bother it.
 //
 // The director says when it comes out (hunt / raid); this file decides how it moves.
 // The model (assets/models/crawler.json, from the art thread) faces -Z with its origin on the
@@ -16,7 +17,8 @@
 // door, from where its right hand is at the lock (AT_LOCK): RearUp, PickLock (a loop), Rattle (the lock
 // has shut on it), EaseDoor (pushing it open), Shut (it was shoved shut in its face) and BurstIn (through
 // it: its travel is baked in). They run into each other: RearUp, Rattle and Shut end the way PickLock
-// begins, EaseDoor begins there, and BurstIn begins where EaseDoor ends and ends in Idle.
+// begins, Rattle and EaseDoor begin there, and BurstIn begins where EaseDoor ends and ends in Idle. They
+// turn its head themselves.
 import * as THREE from 'three';
 import { segmentBlocked } from '../collision.js';
 import { smoothstep } from './gait.js';
@@ -31,10 +33,9 @@ export const CRAWLER = {
   gaits: { Walk: 1.2, Run: 3.4 }, band: [2.2, 2.6],
   steer: { turnTime: 0.2, maxTurn: 5.5, accelTime: 0.35, brakeTime: 0.22, decel: 6 },
   // Seconds each clip takes to blend in ('foot': standing and crawling). BurstIn has its travel baked
-  // in, so it cuts in and out (a blend would slide it back).
-  fades: { foot: 0.35, Stare: 0.45, Strike: 0.12, Flinch: 0.08, RearUp: 0.15, PickLock: 0.15, Rattle: 0.1, EaseDoor: 0.25, Shut: 0.08, BurstIn: 0 },
+  // in, so it cuts out of that (a blend would slide it back).
+  fades: { foot: 0.35, Stare: 0.45, Strike: 0.12, Flinch: 0.08, RearUp: 0.2, PickLock: 0.1, Rattle: 0.1, EaseDoor: 0.15, Shut: 0.12, BurstIn: [0.08, 0] },
   once: ['Strike', 'Flinch', 'RearUp', 'Rattle', 'EaseDoor', 'Shut', 'BurstIn'], pingPong: ['Stare'],
-  standIn: { Flinch: 'Idle', Stare: 'Idle', RearUp: 'Idle', PickLock: 'Idle', Rattle: 'Idle', EaseDoor: 'Idle', Shut: 'Idle', BurstIn: 'Idle' },
   legs: [], neck: ['neck1', 'head'], look: { side: 0.6, up: 0.4, time: 0.3 },
   lean: 0.15, recoil: 0, lunge: 0,
   height: 0.95, hips: 0.74, girth: 0.22, room: 0.42,
@@ -52,16 +53,34 @@ const GIVES_UP = 45;       // seconds it chases someone outdoors for, if it hasn
 const AT_LOCK = { side: 0.2, back: 0.75 };        // where it stands: the lock is this far to its right and this far ahead
 const THROUGH = { side: -0.17, on: 2.0 };         // where BurstIn puts it down, from there
 const CLAWS = 0.15;        // metres further back it stands to claw at what's nailed across it
-const LENGTHS = { RearUp: 1.6, Rattle: 1.0, EaseDoor: 4.0, Shut: 1.2, BurstIn: 1.1 };
+const LENGTHS = { RearUp: 2.0, PickLock: 4.0, Rattle: 1.2, EaseDoor: 4.0, Shut: 1.5, BurstIn: 1.1 };
+const RAKES = [0.3, 0.62, 0.95, 1.27, 3.22, 3.5, 3.78]; // when, in PickLock, it rakes at the lock: the bolt gives a little each time
+const LISTENS = [1.4, 3.1]; // ...and has both hands flat on the door and its ear to it: it can't go straight from that to something else
+const HURRY = 5;           // so it gets back to the lock this many times as fast
 const EASED = 28 / 95;     // how far it eases the door open (0 shut .. 1 wide)
 const EASES = 3.6;         // ...in this long
-const SWING = [0.1, 0.3];  // and when, in BurstIn, the door flies the rest of the way
+const LOOKS_IN = 0.9;      // seconds it looks in at you, before it comes
+const SHUT_BY = 0.2;       // when, in Shut, the door is shut
+const SWING = [0.1, 0.3];  // and when, in BurstIn, it flies open the rest of the way
 const STRAINS = 4;         // seconds a hand against the door holds it off
+const FORCES = 12;         // then it pushes it open this many times as fast as it meant to
 const TRIES = 2;           // times you can lock it out before it tries the other door, and as many again before it goes
+
+// What goes with its clips at a door, and when: at the lock, at the handle, a hand on the wood.
+const scrape = (c, d) => c.sfx.play('lock_pick', d.lock, { rate: rand(0.94, 1.08) });
+const tug = (c, d) => { d.rattle = Math.max(d.rattle, 0.22); c.sfx.play('lock_rattle', d.lock, { volume: 0.3, rate: rand(0.95, 1.1) }); };
+const pat = (c, d) => c.sfx.play('crawler_step', d.lock, { volume: 0.9, rate: rand(0.75, 0.9) });
+const CUES = {
+  RearUp: [[0.55, pat], [0.76, pat], [1.5, pat]],
+  PickLock: [...RAKES.map((t) => [t, scrape]), [0.48, tug], [1.1, tug], [1.9, pat], [3.4, tug]],
+  Rattle: [[0.16, (c, d) => { d.rattle = 0.8; c.sfx.play('lock_rattle', d.lock, { volume: 1.2 }); }], [0.3, (c, d) => c.sfx.play('door_slap', d.lock)]],
+  Shut: [[1.1, pat], [1.3, pat]],
+  BurstIn: [[SWING[0], (c, d) => c.sfx.play('door_slam', d.lock, { volume: 1.3 })]],
+};
 // Where its face is, in the model's head bone (the bone sits where the skull meets the neck).
 const FACE_IN_HEAD = new THREE.Vector3(0, 0.165, 0.113);
-const AT_DOOR = new Set(['toDoor', 'barge', 'claw', 'square', 'rear', 'pick', 'rattle', 'ease', 'shut', 'burst']);
-const UPRIGHT = new Set(['rear', 'pick', 'rattle', 'ease', 'shut']); // up against the door
+const AT_DOOR = new Set(['toDoor', 'barge', 'claw', 'square', 'rear', 'pick', 'rattle', 'ease', 'force', 'shut', 'burst']);
+const UPRIGHT = new Set(['rear', 'pick', 'rattle', 'ease', 'force', 'shut']); // up against the door
 const LOOKS_AT_YOU = new Set(['emerge', 'chase', 'hunt']);
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
@@ -78,6 +97,9 @@ export class Crawler extends Walker {
     this.entrance = null;    // the door it's at, or making for
     this.gotIn = false;      // it has been inside: now it hunts until it gets light
     this.burstT = -1;        // 0..1 through BurstIn, -1 when it isn't in it
+    this.burstFrom = 0;      // how far open the door was when that began
+    this.clipT = 0;          // seconds into the clip it's in (less than nothing: it hasn't quite begun)
+    this.then = null;        // the clip that begins once it has its hands back at the lock
     this.strikeIn = -1;
     this.tries = 0;          // times it has been locked out again
   }
@@ -95,17 +117,34 @@ export class Crawler extends Walker {
   // ---------- its body (everyone's game) ----------
 
   play(name, again = false) {
-    if (name !== this._wanted || again) this.burstT = name === 'BurstIn' ? 0 : -1;
+    if (name !== this._wanted || again) {
+      this.burstT = name === 'BurstIn' ? 0 : -1;
+      if (name === 'BurstIn') this.burstFrom = this._doorHere().model.openness;
+      const lock = this._wanted === 'PickLock' && (name === 'Rattle' || name === 'EaseDoor') ? this.clipT % this._length('PickLock') : 0;
+      this.clipT = lock > LISTENS[0] && lock < LISTENS[1] ? -(LISTENS[1] - lock) / HURRY : name === 'Shut' ? SHUT_BY : 0;
+    }
     super.play(name, again);
   }
 
+  /** Its next clip begins, once it has its hands back at the lock (see play). */
+  _start(name) {
+    const { PickLock, Shut } = this.actions;
+    this.then = this.clipT < 0 && this.blend?.active === 'PickLock' ? name : null;
+    if (PickLock) PickLock.timeScale = this.then ? HURRY : 1;
+    if (this.then) return;
+    super._start(name);
+    if (name === 'Shut' && Shut) Shut.time = SHUT_BY; // (the door already is)
+  }
+
   animate(dt, heads) {
+    this.clipT += dt;
+    if (this.then && this.clipT >= 0) this._start(this.then);
     // Its hand is on the door, so where it is in EaseDoor is wherever the door has got to.
-    const ease = this._wanted === 'EaseDoor' && this.actions.EaseDoor;
+    const ease = this._wanted === 'EaseDoor' && !this.then && this.actions.EaseDoor;
     if (ease) {
       const t = easedFor(this._doorHere().model.openness), end = this._length('EaseDoor');
       ease.timeScale = 0;
-      ease.time = t < EASES - 0.05 ? t : Math.min(end, Math.max(t, ease.time + dt)); // open as far as it goes: it holds it there
+      ease.time = t < EASES - 0.05 ? Math.max(0, t + 0.04 * Math.sin(this.clipT * 5)) : Math.min(end, Math.max(t, ease.time + dt)); // open as far as it goes: it holds it there
     }
     super.animate(dt, heads);
     if (this.burstT >= 0) this._swing();
@@ -117,7 +156,7 @@ export class Crawler extends Walker {
   /** The door flies open in front of it. */
   _swing() {
     const t = this.burstT * this._length('BurstIn'), k = THREE.MathUtils.clamp((t - SWING[0]) / (SWING[1] - SWING[0]), 0, 1);
-    const e = this._doorHere(), open = EASED + (1 - EASED) * k * k;
+    const e = this._doorHere(), open = this.burstFrom + (1 - this.burstFrom) * smoothstep(k);
     if (k > 0 && t < SWING[1] + 0.2 && open > e.model.openness) this.level.forceDoor(e, open);
   }
 
@@ -239,7 +278,6 @@ export class Crawler extends Walker {
       if (this.tries < TRIES * 2 || this.gotIn) this.next = other; else this.giveUp = true;
     }
     this._clip('rattle', 'Rattle');
-    this.sfx.play('lock_rattle', e.door.lock, { volume: 1.2 });
   }
 
   /** It takes its hands off the lock: the bolt drops back where it was. */
@@ -251,12 +289,13 @@ export class Crawler extends Walker {
    * @param ctx {heads, sight, world, ears (see creature.js), isInside(p), ways, doors, free(e): nobody
    *   else at that door, clawAt(e) -> true once nothing is nailed across it, pickingAt(e): it has begun on
    *   that lock, unlocked(e): and got it, moveDoor(e, open), gotIn(e), caught(head), speed: how fast it
-   *   chases tonight, strikeEvery, picks: seconds it takes to pick a lock tonight}
+   *   chases tonight, strikeEvery, picks: times it goes through PickLock to pick a lock tonight}
    */
   update(dt, ctx) {
     this.animate(dt, ctx.heads);
     this._sounds(dt, ctx);
     if (!this.busy) return;
+    this._cues(dt);
     const heads = ctx.heads, p = this.root.position;
     const outside = heads.filter((h) => !ctx.isInside(h.pos)), inside = heads.filter((h) => ctx.isInside(h.pos));
     const target = heads.find((h) => h.id === this.targetId) || null;
@@ -281,6 +320,10 @@ export class Crawler extends Walker {
         break;
       case 'pick': this._pick(dt, ctx); break;
       case 'ease': this._ease(dt, ctx); break;
+      case 'force': // no hand can hold it now
+        this.steer.halt(dt);
+        if (!this._further(dt * FORCES, ctx)) this._burst(ctx);
+        break;
       case 'burst':
         if (this.burstT < 1) break;
         this._land();
@@ -475,8 +518,17 @@ export class Crawler extends Walker {
   /** One of its clips, from the start, and this state until it's over. */
   _clip(state, name) {
     this.state = state;
-    this.timer = this._length(name);
     this.play(name, true);
+    this.timer = this._length(name) - this.clipT;
+  }
+
+  /** The sounds its hands make at the door, and the door shaking under them. (The other players' games hear of them from the host's.) */
+  _cues(dt) {
+    const cues = CUES[this._wanted], door = this.entrance?.door;
+    if (!cues || !door) return;
+    const to = this.clipT, from = to - dt, loop = this._wanted === 'PickLock' ? this._length('PickLock') : Infinity;
+    const base = loop < Infinity ? Math.floor(Math.max(0, to) / loop) * loop : 0;
+    for (const [t, does] of cues) if (t > from - base && t <= to - base) does(this, door);
   }
 
   /** Up against the door: what now? */
@@ -489,25 +541,26 @@ export class Crawler extends Walker {
     if (m.boardCount) { this._toDoor(e); return; } // somebody has put one up
     if (!m.locked) { this._startEasing(); return; }
     this.state = 'pick';
-    this.scratch = 0.2;
+    this.clicked = false;
     e.door.picked = 0.001;
     this.play('PickLock');
     ctx.pickingAt(e);
   }
 
-  /** Working at the lock: the bolt creeps back. (Throw it home again and it has to start over: shutOut.) */
+  /** Working at the lock: the bolt gives a little with every rake. (Throw it home again and it has to start over: shutOut.) */
   _pick(dt, ctx) {
-    const e = this.entrance, { door, model: m } = e;
+    const e = this.entrance, { door, model: m } = e, loop = this._length('PickLock'), round = Math.floor(this.clipT / loop);
     this.steer.halt(dt);
-    if (!m.locked || m.boardCount) { this._letGo(); this._atLock(ctx); return; }
-    if ((this.scratch -= dt) <= 0) {
-      this.scratch = rand(1.1, 2.0);
-      this.sfx.play('lock_pick', door.lock, { volume: 1, rate: rand(0.92, 1.1) });
+    if (this.clicked) { // that was the last one: its hands come back, and then the door
+      if (m.locked) this.shutOut(e); else if (round >= ctx.picks || m.boardCount) this._atLock(ctx);
+      return;
     }
-    door.picked = Math.min(1, door.picked + dt / ctx.picks);
-    if (door.picked < 1) return;
+    if (!m.locked || m.boardCount) { this._letGo(); this._atLock(ctx); return; }
+    const raked = round * RAKES.length + RAKES.filter((t) => t <= this.clipT - round * loop).length, all = ctx.picks * RAKES.length;
+    door.picked = Math.max(door.picked, Math.min(1, raked / all));
+    if (raked < all) return;
+    this.clicked = true;
     ctx.unlocked(e);
-    this._startEasing();
   }
 
   _startEasing() {
@@ -520,7 +573,7 @@ export class Crawler extends Walker {
 
   /** Easing it open, slowly, a little way. Then in it comes. */
   _ease(dt, ctx) {
-    const e = this.entrance, m = e.model, end = this._length('EaseDoor') - EASES;
+    const e = this.entrance, m = e.model;
     this.steer.halt(dt);
     if (m.boardCount) { this._toDoor(e); return; }
     if (m.locked) { this.shutOut(e); return; }
@@ -537,14 +590,23 @@ export class Crawler extends Walker {
     }
     if (m.held) { // a hand against it: it leans on it, and leans harder
       this.strain += dt;
-      if (this.strain > STRAINS) this._burst(ctx);
+      if (this.strain > STRAINS) this.state = 'force';
       else if (this.strain % 1.3 < dt) { e.door.rattle = 0.7; this.sfx.play('door_push', e.center, { volume: 0.7 }); }
       return;
     }
-    const t = easedFor(m.openness) + dt;
-    if (t < EASES) ctx.moveDoor(e, Math.max(easedOpen(t), m.openness + 1e-4));
-    else if ((this.stood += dt) >= end) this._burst(ctx);
+    if (!this._further(dt, ctx) && (this.stood += dt) >= LOOKS_IN) this._burst(ctx);
   }
+
+  /** The door a little further open. False once it's as far as it eases it. */
+  _further(dt, ctx) {
+    const e = this.entrance, { openness } = e.model, t = easedFor(openness) + dt;
+    if (t >= EASES) return false;
+    ctx.moveDoor(e, Math.max(easedOpen(t), openness + 1e-4));
+    return true;
+  }
+
+  /** Is it throwing this door open, whoever has hold of it? */
+  breaksIn(e) { return (this.state === 'force' || this.state === 'burst') && this._doorHere() === e; }
 
   _burst(ctx) {
     const e = this.entrance;
@@ -552,7 +614,6 @@ export class Crawler extends Walker {
     this.steer.reset();
     this.play('BurstIn', true);
     this.sfx.play('crawler_laugh', e.center, { volume: 1.2 });
-    this.sfx.play('door_slam', e.center, { volume: 1.3 });
     ctx.gotIn(e);
   }
 

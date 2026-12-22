@@ -169,8 +169,10 @@ export class Walker {
     this._wanted = name;
     this.seq = (this.seq + 1) % 1000;
     if (name in this._since) this._since[name] = 0;
-    this.blend?.play(name, true);
+    this._start(name);
   }
+
+  _start(name) { this.blend?.play(name, true); }
 
   /** @param heads  every player's head: {pos}. It looks at the nearest. */
   animate(dt, heads = []) {

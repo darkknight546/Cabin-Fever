@@ -764,7 +764,7 @@ export class GameSync {
     for (const item of list.slice(0, 4)) {
       if (!Array.isArray(item)) continue;
       const e = this.level.entrances?.[item[0] | 0];
-      if (!e?.door) continue;
+      if (!e?.door || this.level.director.crawler?.breaksIn(e)) continue;
       const open = Math.min(1, Math.max(0, num(item[1], 0) / 1000));
       if (open > e.model.openness + 1e-3 && !e.model.canOpen) continue; // bolted or boarded here
       this.level._setDoorOpen(e, open, false);

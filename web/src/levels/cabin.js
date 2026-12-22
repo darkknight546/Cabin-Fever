@@ -304,7 +304,7 @@ export class CabinLevel extends Level {
       hinge: pivot.position.clone(), u0: e.along.clone().multiplyScalar(dir), w: e.normal.clone().negate(),
       y0, y1: y0 + ph, reach: w - 0.03,
       boltT: 0, moved: 0, creak: 0, jiggle: 0, refused: 0, near: false, heldLocal: false, labelText: '', ajar: false,
-      picked: 0, // how far the crawler has got with the bolt: 0 it's home, 1 it's drawn back
+      picked: 0, pickedTo: 0, jerk: 0, // how far the crawler has got with the bolt: 0 it's home, 1 it's drawn back
       lock: pivot.position.clone().addScaledVector(e.along, dir * LOCK.along).addScaledVector(e.normal, pd / 2).setY(LOCK.y),
     };
     this._syncDoor(e);
@@ -438,7 +438,7 @@ export class CabinLevel extends Level {
       if (e.kind !== 'door') continue;
       const d = e.door;
       for (const handle of [d.handle, d.handleOut]) {
-        if (h.position.distanceTo(handle.getWorldPosition(_k)) > HANDLE_REACH) continue;
+        if (h.position.distanceTo(handle.getWorldPosition(_k)) > HANDLE_REACH || this.director.crawler.breaksIn(e)) continue;
         h.fixture = { door: e, handle, offset: this._doorPolar(e, h.position).phi - e.model.openness * DOOR_SWING };
         d.collider.blocksHands = false; // the hand moving it mustn't also bump into it
         return true;
@@ -467,6 +467,7 @@ export class CabinLevel extends Level {
       let held = !!e.desktopHeld, near = false;
       const knob = d.knob.getWorldPosition(_k).clone();
       for (const h of player.hands) {
+        if (h.fixture?.door === e && this.director.crawler.breaksIn(e)) { this.releaseFixture(h); player.buzz(h, 1, 250); } // torn out of your hand
         if (h.fixture?.door === e) {
           held = true;
           const a = m.openness * DOOR_SWING;
@@ -500,11 +501,14 @@ export class CabinLevel extends Level {
     d.creak = Math.max(0, d.creak - dt);
     d.refused = Math.max(0, d.refused - dt);
     d.moved = Math.max(0, d.moved - dt * 0.2);
-    // While it's being picked the bolt creeps back out of its keeper, in little jerks.
+    // While it's being picked the bolt creeps back out of its keeper: a jerk with every scrape, and it slips forward a little again.
     const picking = m.locked && d.picked > 0;
+    if (picking && d.picked > d.pickedTo) d.jerk = 1;
+    d.pickedTo = picking ? d.picked : 0;
+    d.jerk *= Math.exp(-7 * dt);
     d.pickT = picking ? (d.pickT ?? 0) + dt : 0;
-    const across = picking ? 1 - 0.8 * d.picked - 0.05 * Math.max(0, Math.sin(d.pickT * 11)) * (d.pickT % 1.9 < 0.8 ? 1 : 0) : m.locked ? 1 : 0;
-    d.boltT += (across - d.boltT) * Math.min(1, dt * 18);
+    const across = picking ? 1 - 0.75 * d.picked - 0.09 * d.jerk : m.locked ? 1 : 0;
+    d.boltT += (across - d.boltT) * Math.min(1, dt * 25);
     d.knobMat.emissive.setHex(picking ? (d.pickT % 0.6 < 0.3 ? 0x8a2a10 : 0x3a1408) : d.near ? 0x5a3c12 : 0x000000);
     d.label.visible = d.near;
     if (d.near) {

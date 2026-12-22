@@ -17,7 +17,7 @@ export const CREATURE_STATES = ['away',
   // the Stilt's
   'arrive', 'roam', 'lurk', 'rise', 'charge', 'backoff',
   // the crawler's
-  'come', 'emerge', 'chase', 'toDoor', 'barge', 'claw', 'square', 'rear', 'pick', 'rattle', 'ease', 'shut', 'burst', 'landed', 'retreat'];
+  'come', 'emerge', 'chase', 'toDoor', 'barge', 'claw', 'square', 'rear', 'pick', 'rattle', 'ease', 'force', 'shut', 'burst', 'landed', 'retreat'];
 const JUMP = 1; // metres: two snapshots this far apart are a jump (the end of a climb), not a glide
 const PREDICT_MS = 900; // a slot you just changed yourself is left alone this long, until the host catches up
 const r = Math.round;

@@ -43,7 +43,7 @@ function night() {
   const me = { id: 'me', pos: V(0, 0.7, 0), dir: V(0, 0, -1) };
   const ctx = {
     heads: [me], sight: 26, world, ears: me.pos, powerOn: true, prey: null, isInside, doors,
-    run: 3.6, pace: 1.6, speed: 3.2, strikeEvery: 2, picks: 6,
+    run: 3.6, pace: 1.6, speed: 3.2, strikeEvery: 2, picks: 2,
     strike: () => { e.model.breached = true; }, clawAt: (d) => { d.model.removeBoard(d.model.slots.findIndex((x) => x.state !== 'empty')); return !d.model.boardCount; },
     wayOut: () => e, entranceNear: () => e, free: () => true,
     openDoor: (d, dt) => { d.model.openness = Math.min(1, d.model.openness + dt); return true; }, moveDoor: (d, open) => { d.model.openness = open; },
@@ -353,13 +353,13 @@ function raid({ level, sfx, ctx, me }, door, seconds, each) {
 }
 
 test('the crawler goes to a door, picks the lock, eases it open a little way, and bursts in', () => {
-  const n = night(), { ctx, me, doors: [, front] } = n, times = {}, opened = [];
+  const n = night(), { ctx, me, doors: [, front] } = n, times = {}, opened = [], bolt = [];
   front.model.locked = true;
   let t = 0, stood = null;
   const { states } = raid(n, front, 120, (c) => {
     t += DT;
     times[c.state] ??= t;
-    if (c.state === 'pick') stood ??= c.root.position.clone();
+    if (c.state === 'pick') { stood ??= c.root.position.clone(); if (front.model.locked && front.door.picked !== bolt.at(-1)) bolt.push(front.door.picked); }
     if (c.state === 'ease') opened.push(front.model.openness);
     if (c.state === 'landed') front.model.openness = 1;
     return false;
@@ -367,7 +367,10 @@ test('the crawler goes to a door, picks the lock, eases it open a little way, an
   assert.deepEqual(states, ['toDoor', 'square', 'rear', 'pick', 'ease', 'burst', 'landed', 'hunt', 'landed']); // (and done with somebody)
   assert.ok(Math.abs(stood.x - (front.door.lock.x - 0.2)) < 0.01 && Math.abs(stood.z - (front.door.lock.z + 0.75)) < 0.01, `its hand is at the lock (${stood.x.toFixed(2)}, ${stood.z.toFixed(2)})`);
   assert.equal(ctx.warned, 1, 'you are told');
-  assert.ok(Math.abs(times.ease - times.pick - ctx.picks) < 0.1, `the lock takes it ${(times.ease - times.pick).toFixed(1)} s`);
+  assert.ok(Math.abs(times.ease - times.pick - 4 * ctx.picks) < 0.05, `the lock takes it ${(times.ease - times.pick).toFixed(1)} s`);
+  assert.equal(bolt.length, 7 * ctx.picks, 'and the bolt gives a little with every scrape');
+  for (let i = 1; i < bolt.length; i++) assert.ok(bolt[i] > bolt[i - 1] && bolt[i] < 1);
+  assert.equal(n.heard.filter((s) => s === 'lock_pick').length, 7 * ctx.picks);
   assert.equal(front.model.locked, false);
   assert.ok(times.burst - times.ease > 4, `then slowly, ${(times.burst - times.ease).toFixed(1)} s of it`);
   for (let i = 1; i < opened.length; i++) assert.ok(opened[i] >= opened[i - 1] && opened[i] - opened[i - 1] < 0.004, 'smoothly');
@@ -404,9 +407,11 @@ test('a door that is not bolted it just eases open; shove it shut and it has to 
     const m = front.model;
     if (c.state === 'ease' && m.openness > 0.2 && !shut) { m.openness = 0; shut++; }
     else if (c.state === 'ease' && shut && m.openness > 0.1) { m.held = true; held += DT; assert.ok(m.openness < 0.12, 'it gets no further'); }
+    assert.equal(c.breaksIn(front), ['force', 'burst'].includes(c.state));
+    if (c.state === 'burst') assert.ok(m.openness > 0.29, 'it pushes it as far as it would have, before it comes through');
     return c.state === 'landed';
   });
-  assert.deepEqual(states, ['toDoor', 'square', 'rear', 'ease', 'shut', 'ease', 'burst', 'landed']);
+  assert.deepEqual(states, ['toDoor', 'square', 'rear', 'ease', 'shut', 'ease', 'force', 'burst', 'landed']);
   assert.ok(held > 3.5 && held < 4.5, `your hand holds it ${held.toFixed(1)} s`);
   assert.ok(!ctx.warned, 'no lock to pick');
 });
@@ -442,6 +447,37 @@ test('somebody outside is easier: it leaves the door for them', () => {
   assert.deepEqual(states.slice(0, 5), ['toDoor', 'square', 'rear', 'pick', 'chase']);
   assert.equal(front.door.picked, 0, 'the bolt drops back where it was');
   assert.equal(ctx.dead, me);
+});
+
+test('the bolt drawn back, and thrown again before its hands are off the lock', () => {
+  const n = night(), { doors: [, front] } = n;
+  front.model.locked = true;
+  let done = false;
+  const { states } = raid(n, front, 60, (c) => {
+    if (c.state === 'pick' && !front.model.locked) { front.model.locked = done = true; }
+    return done && c.state === 'pick' && c.clipT < 1;
+  });
+  assert.deepEqual(states, ['toDoor', 'square', 'rear', 'pick', 'rattle', 'pick']);
+});
+
+test('with its ear to the door it gets its hands back to the lock before it does anything else', () => {
+  const begun = [], { level, sfx } = night(), crawler = new Crawler(level, sfx), clip = (duration) => ({ timeScale: 1, time: 0, getClip: () => ({ duration }) });
+  crawler.actions = { PickLock: clip(4), Rattle: clip(1.2), Flinch: clip(0.5) };
+  crawler.blend = { active: 'foot', play(name) { this.active = name; begun.push([name, +t.toFixed(2)]); }, update() {}, moving: () => 0 };
+  crawler.root.visible = true;
+  let t = 0;
+  const wait = (seconds) => { for (const to = t + seconds; t < to; t += DT) crawler.animate(DT); };
+  for (const [after, hurries, name] of [[0.8, false, 'Rattle'], [2, true, 'Rattle'], [2, false, 'Flinch'], [3.4, false, 'Rattle']]) {
+    begun.length = t = 0;
+    crawler.play('PickLock', true);
+    wait(after);
+    crawler.play(name, true);
+    assert.equal(crawler.actions.PickLock.timeScale > 1, hurries);
+    wait(0.5);
+    assert.equal(begun[1][0], name);
+    assert.ok(hurries ? begun[1][1] > after + 0.1 && begun[1][1] < after + 0.35 : begun[1][1] < after + 0.03, `${name} after ${after} s: it begins at ${begun[1][1]} s`);
+    assert.equal(crawler.actions.PickLock.timeScale, 1);
+  }
 });
 
 test('how far a door has been eased tells how long that took, and the other way round', () => {
