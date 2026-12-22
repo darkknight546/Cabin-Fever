@@ -948,7 +948,9 @@ export class CabinLevel extends Level {
 
   /** What there is to see and hear of that. */
   showFlash() {
-    this.ctx.sfx.play('lamp_flash', this.flashlight.object.position, { volume: 1.4 });
+    const { sfx } = this.ctx, at = this.flashlight.object.position;
+    sfx.play('lamp_flash', at, { volume: 1.4 });
+    sfx.play('lamp_charge', at, { volume: 0.5, rate: 0.34 }); // (a camera's flash charging up, slowed to the size of this one)
     this.flashlight.goOff();
   }
 

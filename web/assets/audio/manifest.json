@@ -778,5 +778,113 @@
   "category": "generator",
   "source": "sfx-circuit-breaker",
   "original": "switch off.wav"
+ },
+ {
+  "file": "doors/lock_pick_1.ogg",
+  "category": "doors",
+  "source": "lockpicking-sound",
+  "original": "lockpicking.wav"
+ },
+ {
+  "file": "doors/lock_pick_2.ogg",
+  "category": "doors",
+  "source": "lockpicking-sound",
+  "original": "lockpicking.wav"
+ },
+ {
+  "file": "doors/lock_pick_3.ogg",
+  "category": "doors",
+  "source": "lockpicking-sound",
+  "original": "lockpicking.wav"
+ },
+ {
+  "file": "doors/lock_pick_4.ogg",
+  "category": "doors",
+  "source": "lockpicking-sound",
+  "original": "lockpicking.wav"
+ },
+ {
+  "file": "doors/lock_pick_5.ogg",
+  "category": "doors",
+  "source": "lockpicking-sound",
+  "original": "lockpicking.wav"
+ },
+ {
+  "file": "doors/lock_pick_6.ogg",
+  "category": "doors",
+  "source": "lockpicking-sound",
+  "original": "lockpicking.wav"
+ },
+ {
+  "file": "doors/lock_rattle_1.ogg",
+  "category": "doors",
+  "source": "freesound-513392",
+  "original": "Rattling Locked Door.wav"
+ },
+ {
+  "file": "doors/lock_rattle_2.ogg",
+  "category": "doors",
+  "source": "freesound-513392",
+  "original": "Rattling Locked Door.wav"
+ },
+ {
+  "file": "doors/lock_tug_1.ogg",
+  "category": "doors",
+  "source": "freesound-513392",
+  "original": "Rattling Locked Door.wav"
+ },
+ {
+  "file": "doors/lock_tug_2.ogg",
+  "category": "doors",
+  "source": "freesound-513392",
+  "original": "Rattling Locked Door.wav"
+ },
+ {
+  "file": "doors/lock_tug_3.ogg",
+  "category": "doors",
+  "source": "freesound-513392",
+  "original": "Rattling Locked Door.wav"
+ },
+ {
+  "file": "doors/door_slap_1.ogg",
+  "category": "doors",
+  "source": "freesound-250539",
+  "original": "Door pounding - increasing intensity"
+ },
+ {
+  "file": "doors/door_slap_2.ogg",
+  "category": "doors",
+  "source": "freesound-250539",
+  "original": "Door pounding - increasing intensity"
+ },
+ {
+  "file": "doors/door_slap_3.ogg",
+  "category": "doors",
+  "source": "freesound-250539",
+  "original": "Door pounding - increasing intensity"
+ },
+ {
+  "file": "lamp/flash.ogg",
+  "category": "lamp",
+  "source": "freesound-232130",
+  "original": "Vintage Camera Flash Powder and Shutter"
+ },
+ {
+  "file": "lamp/charge.ogg",
+  "category": "lamp",
+  "source": "freesound-353044",
+  "original": "Camera shutter and flash combined"
+ },
+ {
+  "file": "wood/crate_open_1.ogg",
+  "category": "wood",
+  "source": "freesound-771164",
+  "original": "Treasure Chest Open"
+ },
+ {
+  "file": "wood/crate_open_2.ogg",
+  "category": "wood",
+  "source": "freesound-573654",
+  "original": "Wooden Chest Open.wav"
  }
 ]

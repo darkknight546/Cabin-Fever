@@ -1,4 +1,4 @@
-// Sound. Every sound is a CC0 recording from OpenGameArt (see assets/audio/LICENSES.md);
+// Sound. Every sound is a CC0 recording from OpenGameArt or Freesound (see assets/audio/LICENSES.md);
 // nothing is generated. The game calls sfx.play('hook', position); each hook picks one of
 // its recordings at random. Hooks with no recordings stay silent.
 //
@@ -62,22 +62,25 @@ export const SOUND_FILES = {
   door_unlock: many('doors', ['bolt_unlock']),
   door_locked: many('doors', ['locked_jiggle']),
   power_on: many('wood', ['metal_clank_1']),
-  // The crawler at a lock, and somebody throwing the bolt on it again
-  lock_pick: many('doors', ['locked_jiggle']),
-  lock_rattle: many('doors', ['locked_jiggle']),
+  // The crawler at a lock: a scrape of its nails in it, a tug at the handle. And locked out again: it shakes the door and beats on it
+  lock_pick: many('doors', ['lock_pick_1', 'lock_pick_2', 'lock_pick_3', 'lock_pick_4', 'lock_pick_5', 'lock_pick_6']),
+  lock_tug: many('doors', ['lock_tug_1', 'lock_tug_2', 'lock_tug_3']),
+  lock_rattle: many('doors', ['lock_rattle_1', 'lock_rattle_2']),
+  door_slap: many('doors', ['door_slap_1', 'door_slap_2', 'door_slap_3']),
   // The generator out in the woods, its lever, and the breaker box in the cabin with no power
   generator: many('generator', ['generator_loop']),
   generator_start: many('generator', ['generator_start']),
   generator_stop: many('generator', ['generator_stop']),
   generator_lever: many('generator', ['switch_on']),
   breaker_dead: many('generator', ['switch_off']),
-  // The big flashlight: going off, onto a sill, and its trigger when it can't
-  lamp_flash: many('fire', ['flare_ignite']),
+  // The big flashlight: going off, charging up again, onto a sill, and its trigger when it can't
+  lamp_flash: many('lamp', ['flash']),
+  lamp_charge: many('lamp', ['charge']),
   lamp_clamp: many('wood', ['metal_clank_1']),
   lamp_dead: many('generator', ['switch_off']),
   // Your hammer when you call for it, and the lid of a supply crate
   hammer_out: many('wood', ['metal_clank_1']),
-  crate_open: many('wood', ['door_creak_2']),
+  crate_open: many('wood', ['crate_open_1', 'crate_open_2']),
 };
 
 // Loaded first, in the background, so the first ones aren't silent.
@@ -85,8 +88,8 @@ const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'crea
   'stilt_spotted', 'hollow_hurt', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
-  'door_unlock', 'door_locked', 'lock_pick', 'lock_rattle', 'generator_start', 'generator_stop', 'generator_lever', 'breaker_dead',
-  'lamp_flash', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat'];
+  'door_unlock', 'door_locked', 'lock_pick', 'lock_tug', 'lock_rattle', 'door_slap', 'generator_start', 'generator_stop', 'generator_lever', 'breaker_dead',
+  'lamp_flash', 'lamp_charge', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat'];
 
 export class Sfx {
   constructor(listenerObject) {

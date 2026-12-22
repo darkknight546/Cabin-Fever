@@ -68,7 +68,7 @@ const TRIES = 2;           // times you can lock it out before it tries the othe
 
 // What goes with its clips at a door, and when: at the lock, at the handle, a hand on the wood.
 const scrape = (c, d) => c.sfx.play('lock_pick', d.lock, { rate: rand(0.94, 1.08) });
-const tug = (c, d) => { d.rattle = Math.max(d.rattle, 0.22); c.sfx.play('lock_rattle', d.lock, { volume: 0.3, rate: rand(0.95, 1.1) }); };
+const tug = (c, d) => { d.rattle = Math.max(d.rattle, 0.22); c.sfx.play('lock_tug', d.lock, { volume: 0.4, rate: rand(0.95, 1.1) }); };
 const pat = (c, d) => c.sfx.play('crawler_step', d.lock, { volume: 0.9, rate: rand(0.75, 0.9) });
 const CUES = {
   RearUp: [[0.55, pat], [0.76, pat], [1.5, pat]],

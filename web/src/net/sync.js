@@ -34,7 +34,7 @@ export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat'
 // to everyone else.
 export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed',
   'hammer_knock', 'door_open', 'door_shut', 'door_swing', 'door_lock', 'door_unlock', 'door_locked',
-  'lamp_clamp', 'lamp_flash', 'crate_open']);
+  'lamp_clamp', 'lamp_flash', 'lamp_charge', 'crate_open']);
 const DOOR_SEND_MS = 70; // a door you're swinging is sent to the host this often
 
 const rand = (a, b) => a + Math.random() * (b - a);
