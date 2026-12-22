@@ -12,6 +12,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const _v = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _near = [];
 const GRAVITY = 9.81;
 
 function barkMats() {
@@ -194,10 +195,10 @@ export class Offering extends Grabbable {
         this.burning = 0;
         return 'burn';
       }
-      // Bounce off whatever it hits (the ground is a big box in the collision world).
+      // Bounce off whatever it hits, the ground too. The stones round the fire don't keep it out.
       let hit = false;
-      for (const c of world.colliders) {
-        if (!c.enabled) continue;
+      for (const c of world.gather(p, p, this.radius, _near)) {
+        if (!c.enabled || c.owner === 'fire-ring') continue;
         const depth = c.penetration(p, this.radius, _n);
         if (depth <= 0) continue;
         p.addScaledVector(_n, depth);

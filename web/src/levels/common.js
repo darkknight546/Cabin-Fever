@@ -2,7 +2,7 @@
 // canvas textures (grid, text).
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
-import { BoxCollider, PostCollider, HullCollider } from '../collision.js';
+import { BoxCollider, PostCollider, HullCollider, hullOfGeometry } from '../collision.js';
 
 const _pos = new THREE.Vector3();
 const _rot = new THREE.Quaternion();
@@ -116,6 +116,13 @@ export class Level {
   solidHull(points, { matrix = null, owner = null, thin = false } = {}) {
     const pts = points.map((p) => { const v = p.isVector3 ? p.clone() : new THREE.Vector3(...p); return matrix ? v.applyMatrix4(matrix) : v; });
     const c = new HullCollider(pts, owner);
+    c.blocksSight = !thin;
+    return this.addCollider(c);
+  }
+
+  /** A solid lump the shape of some geometry, already in place (a boulder). */
+  solidGeometry(geo, { owner = null, thin = false } = {}) {
+    const c = new HullCollider(hullOfGeometry(geo), owner);
     c.blocksSight = !thin;
     return this.addCollider(c);
   }
