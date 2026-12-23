@@ -104,8 +104,8 @@ export class RoomBoard {
   update(dt) {
     if (!this.mp.available) return;
     for (const h of this.mp.ctx.player.hands) {
-      const o = h.collider?.owner;
-      if (o?.board === this && h.touchedThisFrame) this._press(o.roomKey, h);
+      const o = h.met?.owner;
+      if (o?.board === this) this._press(o.roomKey, h);
     }
     for (const k of this.keys) {
       k.cool = Math.max(0, k.cool - dt);

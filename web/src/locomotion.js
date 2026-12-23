@@ -69,6 +69,8 @@ class Hand {
     this.freshTouch = false; // touched this frame after being off every surface for a while
     this.freeFor = Infinity; // seconds since it last touched anything
     this.collider = null;    // what it's holding
+    this.met = null;         // what it came up against this frame and wasn't against before: something it holds, or something slight that it only brushes
+    this.brushes = new Map(); // the slight things it was up against a moment ago, and how many seconds ago
     this.leaving = null;     // something it just put down: it passes through that until it's clear of it
     this.through = null;     // something it goes right through for now: a door it has by the handle, or is pushing at
     this.initialised = false;
@@ -132,7 +134,9 @@ export class ArmLocomotion {
     const wasGripping = this.isGripping;
     for (const h of [this.left, this.right]) {
       h.touchedThisFrame = h.freshTouch = false;
+      h.met = null;
       h.freeFor += dt;
+      for (const [c, ago] of h.brushes) if (ago + dt > s.freshTouchAfter) h.brushes.delete(c); else h.brushes.set(c, ago + dt);
     }
 
     // 1. Your real head moving can't push your body into a wall, or down into the ground.
@@ -270,14 +274,19 @@ export class ArmLocomotion {
       rest.addScaledVector(dir, -travel);
       const ledge = hit.normal.y >= s.floorNormalY;
       if (!ledge && this._hooked(hit, pos, headWorld)) { through.push(hand.leaving = hit.collider); continue; }
-      if (mayHold && (ledge || (!hit.collider.slight && -dir.dot(hit.normal) > s.grazeAngle))) {
+      const c = hit.collider, meets = mayHold && (ledge || -dir.dot(hit.normal) > s.grazeAngle);
+      if (meets && (ledge || !c.slight)) {
         hand.isTouching = true;
         hand.touchedThisFrame = true;
         hand.freshTouch = hand.freeFor > s.freshTouchAfter;
         hand.freeFor = 0;
         hand.surfaceNormal.copy(hit.normal);
-        hand.collider = hit.collider;
+        hand.collider = hand.met = c;
         break;
+      }
+      if (meets) { // it doesn't hold on to that, but it has touched it (a key, a switch)
+        if (!hand.brushes.has(c)) hand.met = c;
+        hand.brushes.set(c, 0);
       }
       rest.addScaledVector(hit.normal, -rest.dot(hit.normal)); // slide along it
     }
@@ -305,6 +314,7 @@ export class ArmLocomotion {
     if (this.world.around(target, s.handRadius, 0, undefined, _near).some((c) => c.blocksHands && !through.includes(c))) return false;
     const dir = _to.copy(target).sub(headWorld), dist = dir.length();
     if (dist > 1e-3 && this.world.sphereCast(headWorld, s.handRadius * 0.6, dir.divideScalar(dist), dist, true, undefined, through)) return false;
+    if (hand.isTouching) hand.met = null;
     this.release(hand);
     hand.position.copy(target);
     hand.touchedThisFrame = hand.freshTouch = false;

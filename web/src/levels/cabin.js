@@ -833,7 +833,7 @@ export class CabinLevel extends Level {
     this.breakers.told = Math.max(0, this.breakers.told - dt);
 
     for (const h of player.hands) {
-      if (h.touchedThisFrame && !on && !player.watching && h.collider?.owner === 'breakers') this._breakersAreFine();
+      if (!on && !player.watching && h.met?.owner === 'breakers') this._breakersAreFine();
     }
   }
 
@@ -1113,6 +1113,7 @@ export class CabinLevel extends Level {
       player.buzz(hand, 0.5, 40);
     }
     const { board, nail, e } = job, was = board.drawn[nail], out = -_v.copy(hand.position).sub(job.from).dot(e.normal);
+    if (out < 0) { job.from.copy(hand.position); job.had = was; } // (in again, for another pull)
     const k = Math.max(was, Math.min(job.had + out / CLAW.pull, was + dt / CLAW.takes));
     if (k > was) {
       board.drawNail(nail, k);

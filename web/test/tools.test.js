@@ -13,6 +13,7 @@ globalThis.document = {
 const { Torch, brightness, LASTS, STROKE } = await import('../src/game/torch.js');
 const { ShockSwitch, RECHARGE } = await import('../src/game/shock.js');
 const { Unstuck, HOLD } = await import('../src/unstuck.js');
+const { wrapped } = await import('../src/levels/common.js');
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), DT = 1 / 72;
 
@@ -81,7 +82,7 @@ function wired({ grips = false, power = true } = {}) {
     id: 'front-door', center: V(0.8, 1.05, 2.5), normal: V(0, 0, 1), width: 1, model: { openness: 0 },
     door: { dir: 1, lock: V(1.17, 1.26, 2.43), handle: at(1.17, 1.0, 2.36), handleOut: at(1.17, 1.0, 2.53), knob: at(1.17, 1.26, 2.38) },
   };
-  const heard = [], told = [], fired = [], hand = { position: V(0, 1, 0), triggerDown: false, touchedThisFrame: false, collider: null };
+  const heard = [], told = [], fired = [], hand = { position: V(0, 1, 0), triggerDown: false, met: null };
   const level = {
     group: new THREE.Group(), mats: {}, power, director: { crawler: { root: { visible: true }, alongIt: () => [V(1, 1, 3), V(1, 1.3, 3.1)] } },
     solidBox: (size, m, o) => Object.assign(new THREE.Object3D(), o), tell: (text) => told.push(text), isInside: (p) => Math.abs(p.z) < 2.4,
@@ -115,14 +116,14 @@ test('touch it, or pull the trigger by it, and the current goes through the lock
   assert.ok(!s.live, 'with nothing in its way it fizzles out');
   run(0.5);
   assert.equal(s.drain, 0, 'and the lamps are back up');
-  Object.assign(hand, { touchedThisFrame: true, collider: { owner: s } });
+  hand.met = { owner: s };
   run(1 / 60);
   assert.equal(fired.length, 1, 'too soon');
   assert.equal(heard.at(-1), 'shock_dead');
-  Object.assign(hand, { touchedThisFrame: false, collider: null });
+  hand.met = null;
   run(RECHARGE);
   assert.ok(s.ready);
-  Object.assign(hand, { touchedThisFrame: true, collider: { owner: s } });
+  hand.met = { owner: s };
   run(1 / 60);
   assert.equal(fired.length, 2, 'touching it does it as well');
 });
@@ -189,4 +190,14 @@ test('held for twenty seconds, the button puts you in the middle of the cabin; l
   t.mock.timers.tick(1000);
   assert.equal(went.length, 1);
   assert.ok(!u.offered && !hold(HOLD + 1), 'by the campfire there is no such button');
+});
+
+test('a long message comes in lines that fit in front of your eyes, with no word lost or cut', () => {
+  for (const text of ['Boards on a window stay up. The claw is for the doors.', 'That one is in. To get it out again, turn the hammer round (trigger) and pull with the claw.',
+    'Something is picking the lock on the front door! Flick the switch beside it.', 'You are dead until sunrise. Watch over the others.', 'Short.']) {
+    const lines = wrapped(text), longest = Math.max(...lines.map((l) => l.length));
+    assert.equal(lines.join(' '), text);
+    assert.ok(longest <= 54, `${longest} characters`);
+    assert.ok(longest - Math.min(...lines.map((l) => l.length)) < 18, 'about the same length');
+  }
 });

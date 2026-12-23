@@ -43,7 +43,8 @@ class HandState {
     this.strain = 0;  // seconds till you feel the door you're pushing at again (cabin.js)
   }
   get collider() { return this.loco?.isTouching ? this.loco.collider : null; }
-  get touchedThisFrame() { return !!this.loco?.touchedThisFrame; }
+  /** What it has just come up against, if anything, whether that holds it or not. */
+  get met() { return this.loco?.met ?? null; }
   /** Touched something after being off every surface for a moment (not a hand sliding along). */
   get freshTouch() { return !!this.loco?.freshTouch; }
 }

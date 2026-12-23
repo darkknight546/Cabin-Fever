@@ -8,6 +8,7 @@ import { CollisionWorld, BoxCollider } from '../src/collision.js';
 // The textures are loaded through the page; there isn't one here.
 globalThis.document ??= { createElementNS: () => ({ addEventListener() {}, removeEventListener() {} }) };
 const { Board, Hammer, BOARD_SIZE, GRAB_REACH } = await import('../src/game/items.js');
+const { strawDoll, DOLL, DOLL_BOXES } = await import('../src/game/straw-doll.js');
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const half = V(BOARD_SIZE.w / 2, BOARD_SIZE.h / 2, BOARD_SIZE.d / 2);
@@ -168,4 +169,53 @@ test('a dropped plank lands flat on what is under it, and never sinks in', () =>
   world.add(on.b.hitbox);
   on.b.fit();
   near(drop(V(0, 1.4, 0), [0, 0.4, 0]).b.object.position.y, 0.8 + 0.06, 0.008, 'one on another');
+});
+
+test('turned round, the hammer has its claw where its face was; a nail it has hooked keeps it there till you go too far', () => {
+  const world = new CollisionWorld(), h = new Hammer(new THREE.Group()), o = h.object, tip = V(0, 0, 0), place = (x) => { o.position.set(x, 1, 0); return h.follow(world, 1 / 72).clone(); };
+  h.picked();
+  const faces = V(1, 0, 0).transformDirection(h.grip);
+  h.turn();
+  assert.ok(h.clawFirst && V(-1, 0, 0).transformDirection(h.grip).distanceTo(faces) < 1e-6);
+  h.picked();
+  assert.ok(!h.clawFirst, 'you always take it up face first');
+  place(0);
+  h.hooked = h.clawTip(tip).clone();
+  for (const x of [0.05, 0.15, 0.28]) {
+    near(place(x).x, -x, 1e-6, 'held back');
+    near(h.clawTip(tip).distanceTo(h.hooked), 0, 1e-6, 'the claw stays under the nail');
+    assert.equal(h.blow, null);
+  }
+  place(0.31);
+  assert.equal(h.hooked, null, 'it slips off');
+  near(o.position.x, 0.31, 1e-6, 'and is back in your hand');
+});
+
+test('a nail comes out of the plank bit by bit, and sits as it should the next time', () => {
+  const b = nailedUp(new CollisionWorld(), 3), out = (i) => -half.z - b.nailPos(i).z;
+  near(out(0), 0.005, 1e-6, 'driven home');
+  let was = out(1);
+  for (const k of [0.25, 0.5, 1]) { b.drawNail(1, k); assert.ok(out(1) > was + 0.008); was = out(1); }
+  near(out(0), 0.005, 1e-6, 'the other one is as it was');
+  b.setNails(1);
+  assert.deepEqual(b.drawn, [0, 0]);
+  near(out(1), 0.042, 1e-6, 'started in its hole, for the hammer');
+});
+
+test('the straw doll is the right way up: head, arms out, two legs, a red thread at its neck, and as big as it feels', () => {
+  const g = strawDoll(), pos = g.attributes.position, col = g.attributes.color, ends = [Infinity, -Infinity], arms = [], thread = [];
+  let between = 0, outside = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    ends[0] = Math.min(ends[0], x); ends[1] = Math.max(ends[1], x);
+    if (Math.abs(z) > 0.15) arms.push(x);
+    if (x < -0.15 && Math.abs(z) < 0.02) between++;
+    if (col.getX(i) > 0.3 && col.getX(i) > 4 * col.getY(i)) thread.push(x);
+    if (!DOLL_BOXES.some(([c, h]) => Math.abs(x - c[0]) < h[0] + 0.035 && Math.abs(y - c[1]) < h[1] + 0.035 && Math.abs(z - c[2]) < h[2] + 0.035)) outside++;
+  }
+  near(ends[1] - ends[0], DOLL.halfLength * 2, 0.07, 'its length');
+  assert.ok(arms.length > 100 && Math.min(...arms) > -0.03 && Math.max(...arms) < 0.09, 'its arms are up below its head');
+  assert.ok(between < 40, 'and its legs apart at the other end (a loose straw or two between them)');
+  assert.ok(thread.length > 50 && thread.some((x) => x > 0.09 && x < 0.16), 'the thread is round its neck');
+  assert.ok(outside < pos.count * 0.03, `${outside} of ${pos.count} corners stick out of what you can take hold of`);
 });

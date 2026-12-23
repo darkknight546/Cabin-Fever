@@ -367,6 +367,24 @@ test('a hand goes round something slight instead of pushing off it, but still st
   assert.ok(loco.right.isTouching && moved > 0.1, 'leaning on the end of it lifts you');
 });
 
+test('it feels something slight all the same: once each time it touches that, however long it stays there', () => {
+  const w = floorWorld(), keys = [0, 0.16].map((x) => w.add(new BoxCollider(V(x, 1, 0.5), V(0.07, 0.055, 0.025)))), loco = new ArmLocomotion(w, defaultSettings(), V(0, -0.6, 0));
+  loco.settings.gravity.set(0, 0, 0);
+  const met = [], go = (from, to, frames) => { for (let i = 1; i <= frames; i++) { loco.step(DT, V(0, 1.6, 0), V(-0.3, 1.2, 0.1), from.clone().lerp(to, i / frames)); if (loco.right.met) met.push(keys.indexOf(loco.right.met)); } };
+  const off = V(0, 1.6, 0.3), on = V(0.01, 1.61, 0.46), over = V(0.17, 1.61, 0.46);
+  go(off, off, 5);
+  go(off, on, 10);
+  go(on, on, 60);
+  assert.deepEqual(met, [0]);
+  assert.ok(!loco.right.isTouching && loco.right.position.z < 0.43, 'without holding on to it, or going through it');
+  go(on, off, 10);
+  go(off, off, 15);
+  go(off, on, 10);
+  assert.deepEqual(met, [0, 0], 'again');
+  go(on, over, 20);
+  assert.deepEqual(met, [0, 0, 1], 'and the one beside it, sliding across');
+});
+
 test('but you can still pull yourself along by the far side of a wall, and hang from a sill', () => {
   const w = floorWorld();
   w.add(new BoxCollider(V(1.0, 0.6, 0.5), V(0.6, 0.6, 0.13))); // a wall that ends beside you

@@ -56,3 +56,13 @@ test('on a flat screen, the wobble is centred on the camera', () => {
   PS1.update({ xr: { isPresenting: false } }, camera);
   near(PS1.uniforms.uHead.value, new THREE.Vector3(20, 0.95, -5), 'uHead');
 });
+
+test("the house and the woods still have their hand in three's own lights", () => {
+  // They're written into three's shader by looking for its words. If a new version of it words them differently,
+  // the woods at night would be as bright as anywhere.
+  assert.equal(PS1.LIGHTS.match(/directionalLight\.color \* ps1Sky\(\)/g)?.length, 1);
+  assert.equal(PS1.LIGHTS.match(/irradiance \* ps1Sky\(\) \+ ps1Spill\(\)/g)?.length, 1);
+  const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+  PS1.material().onBeforeCompile(shader);
+  assert.ok(shader.fragmentShader.includes(PS1.LIGHTS) && shader.fragmentShader.includes('ps1Faces = (') && shader.uniforms.uShade === PS1.uniforms.uShade);
+});
