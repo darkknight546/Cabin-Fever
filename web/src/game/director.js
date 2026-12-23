@@ -149,15 +149,15 @@ export class Director {
 
   _makeTeammate() {
     // Looks just like another player, the same hooded figure with eyes in the dark of the hood,
-    // out by the trees and waving you outside. It isn't one: it never blinks, its head hangs
-    // a little to one side, and it's a little too tall.
+    // out by the trees and waving you outside. It isn't one: its eyes never blink or stir, its head
+    // hangs a little to one side, and it's a little too tall.
     const g = new THREE.Group();
     g.visible = false;
     this.level.group.add(g);
     const figure = new PlayerAvatar(g);
     figure.root.scale.setScalar(1.07);
-    figure.nextBlink = Infinity;
-    figure.setVoiceLevel(0.15);
+    figure.steady = true;
+    figure.setVoice({ level: 0.15 });
     const hand = new THREE.Object3D(); // its y runs the wave (the network mirrors just this)
     hand.position.y = 0.55;
     g.add(hand);

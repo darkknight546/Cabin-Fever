@@ -1155,6 +1155,16 @@ export class CabinLevel extends Level {
         return;
       }
     }
+    // One that connects with somebody else does nothing to them, but their eyes say that it hurt.
+    if (hammer.cooldown <= 0 && hammer.headVelocity.length() > BLOW) {
+      const who = this.ctx.net?.remotes.touchedBy(hammer.lastHeadPos, hammer.headPos, 0.03);
+      if (who) {
+        this.ctx.net.bonk(who);
+        hammer.cooldown = 0.4;
+        player.buzz(hand, 0.7, 70);
+        return;
+      }
+    }
     const { blow } = hammer;
     if (!blow) return;
     if (blow.speed < BLOW) { player.buzz(hand, 0.15, 15); return; } // only resting it there
@@ -1210,6 +1220,8 @@ export class CabinLevel extends Level {
     if (held?.kind === 'hammer') {
       const hit = this.director.creatures.findIndex((c) => c.root.visible && c.facePos().distanceTo(head) < 2.4);
       if (hit >= 0) { this.hitMonster(hit); return; }
+      const who = this.ctx.net?.remotes.touchedBy(head, _v.copy(head).addScaledVector(player.headDir, 1.5), 0.1);
+      if (who) { this.ctx.net.bonk(who); return; }
       let best = null, bestD = 2.2;
       for (const e of this.entrances) e.boards.forEach((b, i) => {
         if (b && e.model.slots[i].state === 'loose') {

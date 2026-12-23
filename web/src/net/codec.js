@@ -4,6 +4,8 @@
 // Everything is sent as small JSON: positions in millimetres and quaternions times 10000,
 // rounded to integers. A player's pose is about 200 bytes; the host's world snapshot about 1 KB.
 
+import { MOODS } from './tone.js';
+
 export const MM = 1000;   // metres -> millimetres
 export const QS = 10000;  // quaternion component scale
 
@@ -37,7 +39,7 @@ const MAX_PUSH = 2.6; // both hands of one player on a door (SHOVE in levels/cab
 /**
  * A player's pose for one moment.
  * @param {object} p {t, lv: level key, head: {pos, quat}, left/right: {pos, quat, grip, trigger},
- *                    voice: 0..1, vr: bool, held: [{i, a, pos, quat}], doors: [[entranceId, push]], torch: 0..1, lever: 0..1}
+ *                    voice: 0..1, mood: one of MOODS (tone.js), strength: 0..1, tone: -1..1, vr: bool, held: [{i, a, pos, quat}], doors: [[entranceId, push]], torch: 0..1, lever: 0..1}
  *   held: items in their hands: item index, anchor (0 left hand, 1 right hand, 2 head) and
  *   the item's position and rotation relative to that anchor, so it moves exactly with it.
  *   doors: the ones they're pushing shut, and how hard. torch: how much is left in their own flashlight.
@@ -53,6 +55,8 @@ export function packPose(p) {
     R: hand(p.right),
     v: r(clamp01(p.voice) * 100),
   };
+  const mood = Math.max(0, MOODS.indexOf(p.mood)), tone = r(Math.max(-1, Math.min(1, p.tone || 0)) * 100);
+  if (mood || tone) out.x = [mood, r(clamp01(p.strength) * 100), tone];
   if (p.vr) out.vr = 1;
   if (p.held?.length) out.hi = p.held.map(it => [it.i, it.a | 0, ...packPQ(it.pos, it.quat)]);
   if (p.doors?.length) out.d = p.doors.map(([id, push]) => [id, r(push * 100)]);
@@ -64,6 +68,7 @@ export function packPose(p) {
 export function unpackPose(o) {
   if (!o || !Array.isArray(o.h) || !Array.isArray(o.L) || !Array.isArray(o.R)) return null;
   const hand = (a) => ({ ...unpackPQ(a), grip: (a[7] || 0) / 100, trigger: (a[8] || 0) / 100 });
+  const x = Array.isArray(o.x) ? o.x : [];
   return {
     t: +o.t || 0,
     lv: typeof o.lv === 'string' ? o.lv : '',
@@ -71,6 +76,9 @@ export function unpackPose(o) {
     left: hand(o.L),
     right: hand(o.R),
     voice: (o.v || 0) / 100,
+    mood: MOODS[x[0]] ?? MOODS[0],
+    strength: clamp01(x[1] / 100),
+    tone: Math.max(-1, Math.min(1, x[2] / 100 || 0)),
     vr: !!o.vr,
     held: Array.isArray(o.hi) ? o.hi.filter(a => Array.isArray(a) && a.length >= 9)
       .map(a => ({ i: a[0] | 0, a: a[1] | 0, ...unpackPQ(a, 2) })) : [],

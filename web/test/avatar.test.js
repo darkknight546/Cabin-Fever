@@ -90,6 +90,20 @@ test('a hand further off than the arm is long stretches the arm, and the shoulde
   }
 });
 
+test("a hammer's head finds somebody's hood, body and arms, and nothing beside them", async () => {
+  const avatar = await figure({}, V(-0.35, -0.3, -0.35), V(0.45, -0.1, -0.3));
+  const swing = (at, way = V(0, -0.3, 0)) => avatar.hitTest(at.clone().add(EYES).sub(way), at.clone().add(EYES).add(way));
+  const elbow = place(avatar, 'LowerArm.R').sub(EYES), chest = place(avatar, 'Chest').sub(EYES);
+  for (const [at, way, what] of [[V(0, 0.16, 0.05), V(0, -0.06, 0), 'the top of the hood'], [V(0.14, 0, 0.05), V(-0.06, 0, 0), 'the side of it'], [chest, V(0, 0, -0.4), 'the chest'], [elbow, V(0, -0.2, 0), 'an elbow']]) {
+    assert.ok(swing(at, way), `${what} at ${at.toArray().map((x) => x.toFixed(2))}`);
+  }
+  for (const [at, way, what] of [[V(0, 0.4, 0), V(0.3, 0, 0), 'over the head'], [V(0, 0, -0.45), V(0.3, 0, 0), 'in front of the face'], [V(-0.6, -0.1, 0), V(0, -0.2, 0), 'beside it']]) {
+    assert.ok(!swing(at, way), what);
+  }
+  avatar.visible = false;
+  assert.ok(!swing(chest), 'nobody there');
+});
+
 test('an arm held up across your face stays out of your eyes', async () => {
   const avatar = await figure({ local: true }, V(-0.3, -0.4, -0.3), V(0.3, -0.4, -0.3));
   for (const [x, y, z] of [[-0.2, 0.32, -0.29], [-0.24, 0.3, -0.25], [-0.2, 0.2, -0.4], [0, 0.35, -0.35], [-0.3, 0.05, -0.35], [0.1, 0.4, -0.3]]) {

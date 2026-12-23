@@ -500,7 +500,7 @@ export class GameSync {
     const torch = this.level.own?.torch.find((t) => t.power > 0 && (t.belongs === this.myId || t.belongs === 'me'));
     this.session.send('po', packPose({
       t: now, lv: this.levelKey, head, left: hand(p.left), right: hand(p.right),
-      voice: this.voice?.localLevel() || 0, vr: !!this.ctx.renderer?.xr?.isPresenting,
+      voice: this.voice?.localLevel() || 0, ...this.voice?.tone.now, vr: !!this.ctx.renderer?.xr?.isPresenting,
       held, doors: this.mirror?.localDoors, torch: torch?.power, lever: this.level.generator?.lever.mine,
     }));
   }
@@ -761,6 +761,7 @@ export class GameSync {
       if (cabin && Number.isInteger(d.ct)) level.openCrate(d.ct);
       if (flash) level.showFlash();
       if (zapped?.shock?.charge > 0.9) level.fireSwitch(zapped);
+      if (cabin && typeof d.hp === 'string' && d.hp !== from && this.near(from, d.hp)) this.bonk(d.hp);
     } finally { this.origin = null; }
     // These everyone sees and hears, the player who asked included.
     const was = this.inUpdate;
@@ -845,6 +846,26 @@ export class GameSync {
   _hostPry([ei, si, nail]) {
     const e = this.level.entrances?.[ei];
     if (e?.kind === 'door' && e.boards[si] && (nail === 0 || nail === 1)) this.level._pry(e, si, nail);
+  }
+
+  /** Are these two close enough to each other to reach across with a hammer? */
+  near(a, b) {
+    const at = (id) => (id === this.myId ? this.ctx.player.headPos : this.remotes.get(id)?.present ? this.remotes.get(id).headPos : null);
+    return !!at(a) && !!at(b) && at(a).distanceTo(at(b)) < 3;
+  }
+
+  /** Somebody's been hit with a hammer. It does them no harm: on every headset, their eyes show how much it hurt. */
+  bonk(id) {
+    if (this.level.director?.out.has(id)) return;
+    this._bonked(id);
+    if (this.isClient) this.request({ hp: id }); else this._queueFx({ k: 'h', w: id });
+  }
+  _bonked(id) {
+    const me = id === this.myId, p = this.remotes.get(id);
+    if (!me && !p?.present) return;
+    p?.avatar.hurt();
+    if (me) for (const h of this.ctx.player.hands) this.ctx.player.buzz(h, 0.4, 60);
+    this._play('bonk', me ? this.ctx.player.headPos : p.headPos, { rate: 1.35 + 0.25 * Math.random() });
   }
 
   // ---------- sounds and messages ----------
@@ -940,6 +961,7 @@ export class GameSync {
       case 'z': this._feelStrike(fx.e); break;
       case 'l': this.level.flashlight?.goOff(); break;
       case 'e': this.level.entrances?.[fx.e]?.shock?.goOff(!!fx.c); break;
+      case 'h': this._bonked(text(fx.w, 64)); break;
     }
   }
 

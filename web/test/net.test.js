@@ -25,7 +25,7 @@ test('a pose survives packing to millimetres and back', () => {
     head: { pos: { x: 1.2345, y: 1.6, z: -2.5 }, quat: q },
     left: { pos: { x: 0.1, y: 1, z: 0.2 }, quat: q, grip: 1, trigger: 0.5 },
     right: { pos: { x: -0.1, y: 0.9, z: 0.3 }, quat: q, grip: 0, trigger: 0 },
-    voice: 0.42, vr: true,
+    voice: 0.42, mood: 'scared', strength: 0.875, tone: -0.3, vr: true,
     held: [{ i: 3, a: 1, pos: { x: 0, y: 0.05, z: -0.1 }, quat: { x: 0, y: 0, z: 0, w: 1 } }],
     doors: [['front-door', 1.234], ['back-door', 99]], torch: 0.456,
   };
@@ -36,6 +36,7 @@ test('a pose survives packing to millimetres and back', () => {
   assert.equal(out.left.grip, 1);
   assert.equal(out.left.trigger, 0.5);
   assert.equal(out.voice, 0.42);
+  assert.deepEqual([out.mood, out.strength, out.tone], ['scared', 0.88, -0.3]);
   assert.equal(out.vr, true);
   assert.deepEqual(out.doors, [['front-door', 1.23], ['back-door', 2.6]], 'nobody pushes harder than with both hands');
   assert.equal(out.torch, 0.46);
@@ -53,6 +54,10 @@ test('a broken pose is rejected', () => {
     const out = unpackPose({ ...whole, d, f });
     for (const [id, push] of out.doors) assert.ok(typeof id === 'string' && push >= 0 && push <= 2.6, JSON.stringify(out.doors));
     assert.equal(out.torch, 0);
+  }
+  for (const x of ['x', [99, 'a', {}], [-1, -5, 900], [null], 3, undefined]) {
+    const { mood, strength, tone } = unpackPose({ ...whole, x });
+    assert.ok(mood === 'neutral' && strength === 0 && tone >= -1 && tone <= 1, `${JSON.stringify(x)}: ${mood}, ${strength}, ${tone}`);
   }
 });
 
@@ -191,7 +196,9 @@ class FakeItem {
 /** Nothing is drawn here, so the other players' figures do nothing. */
 class NoFigure {
   setPose() {}
-  setVoiceLevel() {}
+  setVoice() {}
+  hitTest() { return false; }
+  hurt() { this.hurts = (this.hurts ?? 0) + 1; }
   update() {}
   dispose() {}
 }
@@ -326,7 +333,7 @@ async function twoGames() {
     }
   };
   await step(3);
-  return { host, guest, clock, step };
+  return { host, guest, hub, clock, step };
 }
 
 test('the guest follows the host into the same place', async () => {
@@ -593,6 +600,61 @@ test('the switch by a door: whoever flicks it sees at once what comes of it, and
   g.entrances[1].shock.since = 0.2; // (but not when it has only just gone off here)
   await step(3);
   assert.equal(g.entrances[1].shock.charge, 0.5);
+});
+
+test('a hammer on somebody else does nothing, but on every headset their eyes say it hurt', async () => {
+  const { host, guest, h, g, hub, clock, step, myId } = await twoInTheCabin(), hostId = host.session.id;
+  const third = fakeGame('Third', hub, clock);
+  third.frame();
+  await third.session.join('2468');
+  startNight(third, {});
+  const all = async (n) => { for (let i = 0; i < n; i++) { third.frame(); await step(1); } await new Promise((r) => setTimeout(r, 200)); };
+  await all(6);
+  const hurts = (game, id) => game.sync.remotes.get(id)?.avatar.hurts ?? 0, bonks = (game) => game.log.filter(([k, n]) => k === 'sound' && n === 'bonk').length;
+  h.asked.length = 0;
+  // The guest catches the host.
+  guest.sync.bonk(hostId);
+  assert.deepEqual([hurts(guest, hostId), bonks(guest)], [1, 1], 'at once, for the one who did it');
+  await all(4);
+  assert.deepEqual([hurts(third, hostId), bonks(third)], [1, 1], 'the others see it');
+  assert.equal(bonks(host), 1, 'the one it was hears it');
+  assert.deepEqual([hurts(guest, hostId), bonks(guest)], [1, 1], 'and only once');
+  // The host catches the guest.
+  host.sync.bonk(myId);
+  await all(4);
+  assert.deepEqual([hurts(host, myId), hurts(third, myId), bonks(guest)], [1, 1, 2]);
+  assert.deepEqual(h.news, [], 'the game goes on as if nothing had happened');
+  // Not from the other end of the woods, nor yourself, nor the dead, nor somebody who isn't there.
+  guest.player.headPos.set(30, 1, -40);
+  await all(8);
+  guest.sync.request({ hp: hostId });
+  await all(2);
+  guest.player.headPos.set(0, 1.6, 0);
+  await all(8);
+  guest.sync.request({ hp: myId });
+  guest.sync.request({ hp: 'nobody' });
+  guest.sync.request({ hp: 7 });
+  h.director.out.add(third.session.id);
+  guest.sync.request({ hp: third.session.id });
+  await all(3);
+  assert.deepEqual([bonks(host), bonks(third)], [2, 2]);
+});
+
+test('somebody a monster has got stays there for a moment, crosses for eyes, and is gone', async () => {
+  const { guest, g, step, host } = await twoInTheCabin(), id = host.session.id, seen = guest.sync.remotes.get(id), poses = [];
+  await step(4);
+  seen.avatar.setPose = (p) => poses.push(p);
+  assert.ok(seen.avatar.visible && !seen.avatar.dead);
+  g.director.out.add(id);
+  g.mirror.apply = () => {};
+  await step(4);
+  assert.ok(seen.avatar.visible && seen.avatar.dead, 'crosses');
+  assert.deepEqual(poses, [], 'where it was caught');
+  await step(40);
+  assert.equal(seen.avatar.visible, false);
+  g.director.out.clear();
+  await step(2);
+  assert.ok(seen.avatar.visible && !seen.avatar.dead, 'back in the morning');
 });
 
 test("a nail comes out for the one who pulls it at once, and only ever out of a door's boards", async () => {

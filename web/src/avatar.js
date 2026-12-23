@@ -6,12 +6,12 @@
 // One class draws both you and the other players:
 //   new PlayerAvatar(parent, { local: true })   your own arms and hands only (the camera is inside
 //                                               the hood, so the rest is cut away)
-//   new PlayerAvatar(parent)                    another player: the whole figure, with eyes in the
-//                                               dark of the hood that glow and widen while they talk
+//   new PlayerAvatar(parent)                    another player: the whole figure, with two fireflies
+//                                               for eyes in the dark of the hood (eyes.js)
 //   new PlayerAvatar(parent, { layer: 3 })      drawn only by cameras that see that layer (the
 //                                               mirror at the campfire shows you this way)
 // Each frame: setPose({ head: {pos, quat}, left: {pos, quat, grip, trigger, thumb, touching},
-// right: {...} }) with world-space poses, setVoiceLevel(0..1), update(dt). A hand's pos is the
+// right: {...} }) with world-space poses, setVoice({level, mood, ...}), update(dt). A hand's pos is the
 // game's hand point, the middle of the palm (what player.js and the network use); its quat is
 // the WebXR grip orientation.
 //
@@ -23,6 +23,7 @@
 import * as THREE from 'three';
 import { loadModel } from './models.js';
 import * as PS1 from './ps1.js';
+import { Eyes } from './eyes.js';
 import { RobeCloth } from './robe.js';
 import { sleeves } from './sleeves.js';
 
@@ -58,6 +59,10 @@ function basis(y, z, out) {
   return out.setFromRotationMatrix(_m);
 }
 
+// How thick it is round the lines from bone to bone, metres (for hitTest).
+const BODY = [['Head', 'eyes', 0.14], ['Hips', 'Neck', 0.16],
+  ...SIDES.flatMap((s) => [[`UpperArm.${s}`, `LowerArm.${s}`, 0.05], [`LowerArm.${s}`, `Hand.${s}`, 0.045]])];
+const _line = new THREE.Line3();
 const approach = (v, target, rate, dt) => v + (target - v) * Math.min(1, rate * dt);
 
 export class PlayerAvatar {
@@ -70,9 +75,9 @@ export class PlayerAvatar {
     this.root = new THREE.Group();
     this.root.name = local ? 'avatar-local' : 'avatar';
     parent.add(this.root);
-    this.voice = 0;
-    this.voiceShown = 0;
-    this.blink = 0; this.nextBlink = 2 + Math.random() * 3;
+    this.voice = { level: 0, mood: 'neutral', strength: 0, tone: 0 };
+    this.steady = false; // true: its eyes glow without a flicker, and never blink
+    this.dead = false;   // it has been caught
     this.bodyYaw = null;
     this.pose = {
       head: { pos: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion() },
@@ -128,13 +133,15 @@ export class PlayerAvatar {
   _dress(model) {
     PS1.convert(model, this.local ? { snapScale: 0 } : {});
     const bones = {};
-    let eyesMesh = null;
+    let eyesMesh = null, wings = null;
     const skinned = [];
     model.traverse((o) => {
       if (o.isBone) { bones[o.name] = o; if (o.userData.name) bones[o.userData.name] = o; }
       if (o.isMesh) {
         o.frustumCulled = false;
-        if ((o.userData.name || o.name).startsWith('Eyes') || o.material?.name === 'Eyes') eyesMesh = o;
+        const name = o.userData.name || o.name;
+        if (name.startsWith('Eyes')) eyesMesh = o;
+        else if (name.startsWith('Wings')) wings = o;
         else skinned.push(o);
       }
     });
@@ -165,15 +172,19 @@ export class PlayerAvatar {
 
     if (this.local) {
       // First person: only the sleeves and hands.
-      if (eyesMesh) eyesMesh.visible = false;
+      for (const m of [eyesMesh, wings]) if (m) m.visible = false;
       for (const mesh of skinned) {
         const arms = sleeves(mesh);
         if (arms) mesh.geometry = arms; else mesh.visible = false;
       }
     } else if (eyesMesh) {
-      const dict = eyesMesh.morphTargetDictionary || {};
-      this.eyes = { mesh: eyesMesh, wide: dict.Wide, narrow: dict.Narrow, mat: eyesMesh.material };
-      eyesMesh.material.emissiveIntensity = 0.6;
+      const between = new THREE.Group(); // where the eyes are, going with the head
+      between.position.copy(eyes);
+      this.root.add(between);
+      this.root.updateWorldMatrix(true, true);
+      this.bone('Head').attach(between);
+      this.eyes = new Eyes(eyesMesh, between, wings);
+      this.eyes.steady = this.steady;
     }
     if (this.layer !== null) this.root.traverse((o) => o.layers.set(this.layer));
   }
@@ -193,7 +204,26 @@ export class PlayerAvatar {
     }
   }
 
-  setVoiceLevel(v) { this.voice = Math.max(0, Math.min(1, v || 0)); }
+  /** What's in its voice just now: {level: 0..1, mood: one of MOODS (net/tone.js), strength: 0..1, tone: -1..1}. */
+  setVoice(v) { Object.assign(this.voice, v); }
+
+  /** Somebody has hit it with a hammer. It hurts, for a moment, and that's all. */
+  hurt() { this.eyes?.hurt(); }
+
+  /** Did something this big (a hammer's head) touch it, its hood, body or arms, on the way from one point to another? */
+  hitTest(from, to, size = 0.03) {
+    if (!this.bones || !this.root.visible) return false;
+    const steps = Math.max(1, Math.ceil(from.distanceTo(to) / 0.04));
+    return BODY.some(([a, b, thick]) => {
+      _line.set(this._spot(a, _v), this._spot(b, _w));
+      for (let i = 0; i <= steps; i++) {
+        const p = _u.lerpVectors(from, to, i / steps);
+        if (_line.closestPointToPoint(p, true, _s).distanceTo(p) < thick + size) return true;
+      }
+      return false;
+    });
+  }
+  _spot(name, out) { return (name === 'eyes' && this.eyes ? this.eyes.at : this.bone(name === 'eyes' ? 'Head' : name)).getWorldPosition(out); }
 
   // ---------- per frame ----------
 
@@ -224,7 +254,7 @@ export class PlayerAvatar {
       }
     }
     for (const s of SIDES) this._arm(s, chestTop, bodyQ, dt);
-    if (!this.local) this._face(dt);
+    this.eyes?.update(dt, this.voice, this.dead);
   }
 
   /**
@@ -471,23 +501,6 @@ export class PlayerAvatar {
     _v.copy(restAxis).applyQuaternion(_q.copy(bone.userData.restWorldQuat).invert());
     bone.quaternion.copy(bone.userData.restLocal).multiply(_q.setFromAxisAngle(_v, angle));
     bone.updateMatrixWorld(true);
-  }
-
-  _face(dt) {
-    // The eyes glow brighter and open wider while they speak; a slow blink now and then.
-    this.voiceShown = approach(this.voiceShown, this.voice, this.voice > this.voiceShown ? 25 : 6, dt);
-    this.nextBlink -= dt;
-    if (this.nextBlink <= 0) { this.blink = 0.15; this.nextBlink = 2.5 + Math.random() * 4; }
-    this.blink = Math.max(0, this.blink - dt);
-    const e = this.eyes;
-    if (!e) return;
-    const v = this.voiceShown;
-    const inf = e.mesh.morphTargetInfluences;
-    if (inf) {
-      if (e.wide !== undefined) inf[e.wide] = v;
-      if (e.narrow !== undefined) inf[e.narrow] = this.blink > 0 ? 1 : 0;
-    }
-    e.mat.emissiveIntensity = 0.6 + v * 1.2;
   }
 
   dispose() {

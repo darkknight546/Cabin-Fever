@@ -61,6 +61,7 @@ export const SOUND_FILES = {
   board_place: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']),
   nail_hit: many('wood', ['nail_hit_1', 'nail_hit_2']),
   hammer_knock: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']), // the hammer on anything but a nail
+  bonk: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']), // ...on somebody's hood
   nail_pry: many('wood', ['nail_pry_1', 'nail_pry_2', 'nail_pry_3', 'nail_pry_4']), // ...and its claw under one: it squeaks its way out
   nail_out: many('wood', ['nail_out_1', 'nail_out_2']),
   board_nailed: many('wood', ['hammer_ring_1']),
