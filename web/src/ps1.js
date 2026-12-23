@@ -20,6 +20,8 @@
 //  - Crunchy textures up close (nearest), smooth at a distance (trilinear mipmaps), so far
 //    textures don't sparkle when you move your head.
 //  - Linear fog to a flat colour, using three's own scene.fog.
+//  - One house in the middle of the map: less of the sky's light gets inside it, hardly any gets in among
+//    the trees at night, and some of its own falls out onto what's round it (uHouse, uShade, uSpill).
 import * as THREE from 'three';
 
 // Shared by every PS1 material; change these live (e.g. PS1.uniforms.uSnap.value = 0).
@@ -36,7 +38,22 @@ export const uniforms = {
   uSteps: { value: 31.0 },                 // colour levels per channel - 1 (31 = PS1 15-bit; 0 = off)
   uDither: { value: 1.0 },                 // 0..1 ordered-dither strength
   uGrain: { value: 0.0 },                  // 0..0.1 animated film grain (try 0.035 on desktop; subtle in VR)
+  // The house: half its width, half its depth, how high its ceiling is. How much of the light of the sky (the
+  // hemisphere and directional lights) there is inside it, and out in the woods. And what shines out of it.
+  uHouse: { value: new THREE.Vector3() },
+  uShade: { value: new THREE.Vector2(1, 1) },
+  uSpill: { value: new THREE.Color(0, 0, 0) },
 };
+
+/** No house and no woods: as light everywhere as the lights say. */
+export function openSky() {
+  uniforms.uHouse.value.set(0, 0, 0);
+  uniforms.uShade.value.set(1, 1);
+  uniforms.uSpill.value.setRGB(0, 0, 0);
+}
+/** Metres out from the house that it starts to get dark, and that it's as dark as it gets. */
+export const EDGE = [5, 13];
+const SPILLS = 9; // and how far the light from inside reaches
 
 export const settings = {
   fogColor: 0x05070a,
@@ -117,6 +134,7 @@ uniform float uSnap;
 uniform float uSnapScale;
 uniform float uLift;
 varying vec3 vAffineUv;
+varying vec3 vPs1World;
 `;
 const VERT_PROJECT = /* glsl */`
 vec4 ps1World = vec4( transformed, 1.0 );
@@ -127,6 +145,7 @@ vec4 ps1World = vec4( transformed, 1.0 );
   ps1World = instanceMatrix * ps1World;
 #endif
 ps1World = modelMatrix * ps1World;
+vPs1World = ps1World.xyz;
 if ( uLift > 0.0 ) ps1World.y += min( 0.025, uLift * length( ps1World.xyz - uHead ) );
 float ps1Grid = uSnap * uSnapScale;
 if ( ps1Grid > 0.0 ) {
@@ -150,7 +169,24 @@ uniform float uDither;
 uniform float uGrain;
 uniform float uTime;
 uniform float uWarpScale;
+uniform vec3 uHouse;
+uniform vec2 uShade;
+uniform vec3 uSpill;
 varying vec3 vAffineUv;
+varying vec3 vPs1World;
+// Metres out from the house (-1 in it).
+float ps1Out() {
+  vec2 q = abs( vPs1World.xz ) - uHouse.xy;
+  return max( q.x, q.y ) < 0.0 && vPs1World.y < uHouse.z ? -1.0 : length( max( q, 0.0 ) );
+}
+float ps1Sky() {
+  float d = ps1Out();
+  return d < 0.0 ? uShade.x : mix( 1.0, uShade.y, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, d ) );
+}
+vec3 ps1Spill() {
+  float d = ps1Out(), near = max( 0.0, 1.0 - d / ${SPILLS.toFixed(1)} );
+  return d < 0.0 ? vec3( 0.0 ) : uSpill * near * near * smoothstep( 3.4, 1.2, vPs1World.y );
+}
 float ps1Bayer( vec2 p ) {
   // 4x4 ordered dither, returns -0.5..0.5
   ivec2 q = ivec2( mod( p, 4.0 ) );
@@ -173,6 +209,10 @@ const FRAG_MAP = /* glsl */`
   diffuseColor *= ps1Texel;
 #endif
 `;
+/** three's own lights, with what the house and the woods do to them. */
+export const LIGHTS = THREE.ShaderChunk.lights_pars_begin
+  .replace('light.color = directionalLight.color;', 'light.color = directionalLight.color * ps1Sky();')
+  .replace(/(hemiDiffuseWeight \);\s*)return irradiance;/, '$1return irradiance * ps1Sky() + ps1Spill();');
 const FRAG_END = /* glsl */`
 #include <dithering_fragment>
 if ( uGrain > 0.0 ) {
@@ -202,9 +242,10 @@ export function material(opts = {}) {
     shader.vertexShader = VERT_HEAD + shader.vertexShader.replace('#include <project_vertex>', VERT_PROJECT);
     shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
       .replace('#include <map_fragment>', FRAG_MAP)
+      .replace('#include <lights_pars_begin>', LIGHTS)
       .replace('#include <dithering_fragment>', FRAG_END);
   };
-  mat.customProgramCacheKey = () => 'ps1b-' + snapScale + '-' + warpScale + '-' + lift;
+  mat.customProgramCacheKey = () => 'ps1c-' + snapScale + '-' + warpScale + '-' + lift;
   return mat;
 }
 

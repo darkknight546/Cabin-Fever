@@ -2,7 +2,8 @@
 //
 // What you see is what counts. Your hand takes hold of what it touches, a plank is solid in exactly
 // its own shape, and the hammer stops at whatever its head comes down on. A plank on a window has a
-// nail started in each end, sticking out: hit it there and that nail goes in.
+// nail started in each end, sticking out: hit it there with the hammer's face and that nail goes in. The
+// other end of its head is the claw: get that under a nail and lever, and out it comes (cabin.js).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as PS1 from '../ps1.js';
@@ -16,6 +17,7 @@ export const GRAB_REACH = 0.1;
 const NAIL_X = BOARD_SIZE.w * 0.4;  // how far out from the middle of a plank its nails are
 const NAIL_REACH = 0.15;            // a blow lands on a nail this far to either side of it, along the plank
 const NAIL_OUT = 0.042, NAIL_IN = 0.005; // how far a nail's head stands off the wood, before and after
+const DRAWN = 0.05;                 // ...and when the claw has drawn it right out
 
 let boardMat, brokenMat, handleMat, metalMat, nailMat, nailGeo, hammerGeo;
 function mats() {
@@ -148,6 +150,7 @@ export class Board extends Grabbable {
       [-0.52, -0.26, 0, 0.26, 0.52].flatMap((x) => [[x, 0.06, 0], [x, -0.06, 0]]));
     this.nails = [];
     this.home = 0;    // which of its nails are in: 1 the left one, 2 the right one
+    this.drawn = [0, 0]; // and how far each has been pulled out again
     this.broken = false;
     /** Its hitbox: the plank itself, nothing round it. The level adds it to the world. */
     this.hitbox = new BoxCollider(new THREE.Vector3(), new THREE.Vector3(w / 2, h / 2, d / 2), null, this);
@@ -188,11 +191,20 @@ export class Board extends Grabbable {
       }
     }
     this.home = home;
+    this.drawn = [0, 0];
     this.nails.forEach((n, i) => {
       const inn = !!(home & (1 << i));
       n.position.z = -(BOARD_SIZE.d / 2 + (inn ? NAIL_IN : NAIL_OUT));
       n.rotation.z = inn ? 0 : (i ? -0.12 : 0.16); // started a little crooked
     });
+  }
+
+  /** One of its nails on its way out again under a hammer's claw: 0 it's as it was, 1 it's out. */
+  drawNail(i, k) {
+    const n = this.nails[i], from = this.home & (1 << i) ? NAIL_IN : NAIL_OUT;
+    n.position.z = -(BOARD_SIZE.d / 2 + from + (DRAWN - from) * k);
+    n.rotation.z = (i ? -0.2 : 0.2) * k;
+    this.drawn[i] = k;
   }
 
   /** Which nail a blow landing here drives in: 0 left, 1 right, -1 neither (the middle, the edge or the back). */
@@ -205,7 +217,7 @@ export class Board extends Grabbable {
 
   /** Where a nail's head is, in the world. */
   nailPos(i, out = new THREE.Vector3()) {
-    return out.set(i ? NAIL_X : -NAIL_X, 0, -BOARD_SIZE.d / 2).applyQuaternion(this.object.quaternion).add(this.object.position);
+    return out.set(i ? NAIL_X : -NAIL_X, 0, this.nails[i]?.position.z ?? -BOARD_SIZE.d / 2).applyQuaternion(this.object.quaternion).add(this.object.position);
   }
 
   breakApart() {
@@ -225,9 +237,11 @@ export class Board extends Grabbable {
 // The hammer's head, in its own space (the handle runs along Y, the face looks along +X).
 const HEAD_Y = 0.17, HEAD_R = 0.021;
 const HEAD = [0.052, 0, -0.052];   // spheres along it: the face, the middle, the claw
-/** How a hammer sits in a fist: held near the end of its handle, the head on the thumb's side, its face away from you. */
+const CLAW = new THREE.Vector3(-0.081, HEAD_Y - 0.0205, 0); // the claw's tip
+/** How a hammer sits in a fist: held near the end of its handle, the head on the thumb's side, its face away from you. Or turned round, claw first. */
 const IN_HAND = new THREE.Matrix4()
   .makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0)).setPosition(0, 0.01, -0.1);
+const CLAW_FIRST = IN_HAND.clone().multiply(new THREE.Matrix4().makeRotationY(Math.PI));
 const SKIN = 0.002;
 const GIVE = 0.3;                  // your hand can go on this far without it (metres), then it comes through
 
@@ -271,7 +285,9 @@ export class Hammer extends Grabbable {
     this.lastHeadPos = new THREE.Vector3();  // and where that was a frame ago
     this.headVelocity = new THREE.Vector3(); // how fast your hand is swinging it
     this.push = new THREE.Vector3();         // how far something is holding it back from your hand
-    this.blow = null;                        // what it came down on this frame: {collider, point, normal, speed}
+    this.blow = null;                        // what it came down on this frame: {collider, point, normal, speed, claw: with that end?}
+    this.hooked = null;                      // where its claw is caught under a nail: that end of it stays there
+    this.job = null;                         // ...and which nail that is (cabin.js, _claw)
     this.cooldown = 0;
     this._hand = new THREE.Vector3();        // where your hand has the head
     this._points = HEAD.map(() => new THREE.Vector3());
@@ -294,7 +310,19 @@ export class Hammer extends Grabbable {
   }
 
   /** Your hand has just taken hold of it. */
-  picked() { this._following = false; this.blow = null; }
+  picked() {
+    this._following = false;
+    this.blow = this.hooked = this.job = null;
+    this.grip = IN_HAND;
+  }
+
+  /** Round it goes in your hand: claw first, or face first again. */
+  turn() { this.grip = this.clawFirst ? IN_HAND : CLAW_FIRST; }
+  get clawFirst() { return this.grip === CLAW_FIRST; }
+
+  /** Where the tip of its claw is, and which way that points. */
+  clawTip(out) { return out.copy(CLAW).applyQuaternion(this.object.quaternion).add(this.object.position); }
+  clawWay(out) { return out.set(-1, 0, 0).applyQuaternion(this.object.quaternion); }
 
   /**
    * Your hand has just moved it. Its head goes along, but stops at whatever it comes down on and
@@ -309,6 +337,15 @@ export class Hammer extends Grabbable {
     this.lastHeadPos.copy(at);
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.blow = null;
+    if (this.hooked) {
+      this.push.copy(this.hooked).sub(this.clawTip(_v));
+      if (this.push.length() < GIVE) {
+        at.copy(to).add(this.push);
+        o.position.add(this.push);
+        return this.push;
+      }
+      this.hooked = null; // it slips off
+    }
 
     let hit = null;
     if (free) at.copy(to); else {
@@ -324,7 +361,10 @@ export class Hammer extends Grabbable {
         const go = Math.max(0, c.distance - SKIN);
         at.addScaledVector(_d, go);
         rest.addScaledVector(_d, -go);
-        hit ||= { collider: c.collider, normal: c.normal, point: at.clone().add(c.offset).addScaledVector(c.normal, -HEAD_R), speed: -this.headVelocity.dot(c.normal) };
+        hit ||= {
+          collider: c.collider, normal: c.normal, point: at.clone().add(c.offset).addScaledVector(c.normal, -HEAD_R),
+          speed: -this.headVelocity.dot(c.normal), claw: c.offset === this._points[2],
+        };
         rest.addScaledVector(c.normal, -rest.dot(c.normal)); // slide along it
       }
     }

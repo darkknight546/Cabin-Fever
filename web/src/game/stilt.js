@@ -75,7 +75,7 @@ export class Stilt extends Walker {
     this.timer = 0.9;
     this.steer.reset();
     this.play('Flinch', true);
-    this.sfx.play('stilt_near', this.facePos(_v), { volume: 1.4, rate: 1.25 });
+    this.say('stilt_hurt', { volume: 1.4, rate: 1.25 });
     return true;
   }
 
@@ -174,7 +174,7 @@ export class Stilt extends Walker {
       this.state = 'rise';
       this.timer = RISES;
       this._afresh();
-      this.sfx.play('stilt_spotted', this.facePos(_v), { volume: 1 });
+      this.say('stilt_spotted');
       return;
     }
     if (d > Math.max(24, ctx.sight + 3)) {

@@ -24,6 +24,12 @@
   "original": "low-rumbling-176033.mp3"
  },
  {
+  "file": "generator/power_down.ogg",
+  "category": "generator",
+  "source": "low-rumbling",
+  "original": "low-rumbling-176033.mp3"
+ },
+ {
   "file": "ambience/tree_creak.ogg",
   "category": "ambience",
   "source": "tree-creaking",
@@ -282,31 +288,67 @@
   "original": "hungry-ghoul_0.ogg"
  },
  {
-  "file": "monster/snarl_monster_snarl_5.ogg",
-  "category": "monster",
-  "source": "monster-snarls",
-  "original": "monster-snarl-5.ogg"
- },
- {
-  "file": "monster/snarl_monster_snarl_attack.ogg",
+  "file": "monster/snarl_1.ogg",
   "category": "monster",
   "source": "monster-snarls",
   "original": "monster-snarl-attack.ogg"
  },
  {
-  "file": "monster/snarl_monster_snarls_2.ogg",
+  "file": "monster/snarl_2.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarl-attack.ogg"
+ },
+ {
+  "file": "monster/snarl_3.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarl-attack.ogg"
+ },
+ {
+  "file": "monster/snarl_4.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarl-attack.ogg"
+ },
+ {
+  "file": "monster/snarl_5.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarl-attack.ogg"
+ },
+ {
+  "file": "monster/snarl_6.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarl-attack.ogg"
+ },
+ {
+  "file": "monster/snarl_7.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarl-5.ogg"
+ },
+ {
+  "file": "monster/snarl_8.ogg",
+  "category": "monster",
+  "source": "monster-snarls",
+  "original": "monster-snarl-5.ogg"
+ },
+ {
+  "file": "monster/hurt_1.ogg",
   "category": "monster",
   "source": "monster-snarls",
   "original": "monster-snarls-2_0.ogg"
  },
  {
-  "file": "monster/snarl_monster_snarls.ogg",
+  "file": "monster/hurt_2.ogg",
   "category": "monster",
   "source": "monster-snarls",
-  "original": "monster-snarls_0.ogg"
+  "original": "monsters-snarls-3_0.ogg"
  },
  {
-  "file": "monster/snarl_monsters_snarls_3.ogg",
+  "file": "monster/hurt_3.ogg",
   "category": "monster",
   "source": "monster-snarls",
   "original": "monsters-snarls-3_0.ogg"
@@ -934,5 +976,143 @@
   "category": "monster",
   "source": "freesound-504626",
   "original": "BODY FALL - V HVY - DIRT"
+ },
+ {
+  "file": "shock/buzz_1.ogg",
+  "category": "shock",
+  "source": "freesound-265247",
+  "original": "Civilian Stun Gun 1/2 second zap"
+ },
+ {
+  "file": "shock/buzz_2.ogg",
+  "category": "shock",
+  "source": "freesound-265247",
+  "original": "Civilian Stun Gun 1/2 second zap"
+ },
+ {
+  "file": "shock/buzz_3.ogg",
+  "category": "shock",
+  "source": "freesound-265247",
+  "original": "Civilian Stun Gun 1/2 second zap"
+ },
+ {
+  "file": "shock/spark_1.ogg",
+  "category": "shock",
+  "source": "freesound-403252",
+  "original": "Taser/High Voltage discharge"
+ },
+ {
+  "file": "shock/spark_2.ogg",
+  "category": "shock",
+  "source": "freesound-403252",
+  "original": "Taser/High Voltage discharge"
+ },
+ {
+  "file": "shock/spark_3.ogg",
+  "category": "shock",
+  "source": "freesound-403252",
+  "original": "Taser/High Voltage discharge"
+ },
+ {
+  "file": "screams/shriek_1.ogg",
+  "category": "screams",
+  "source": "freesound-333832",
+  "original": "Demonic Woman Scream.wav"
+ },
+ {
+  "file": "screams/shriek_2.ogg",
+  "category": "screams",
+  "source": "freesound-196128",
+  "original": "screechyscreams.ogg"
+ },
+ {
+  "file": "screams/shriek_3.ogg",
+  "category": "screams",
+  "source": "freesound-449702",
+  "original": "Female Scream"
+ },
+ {
+  "file": "screams/shriek_4.ogg",
+  "category": "screams",
+  "source": "freesound-850699",
+  "original": "Female Scream"
+ },
+ {
+  "file": "crawler/hiss_1.ogg",
+  "category": "crawler",
+  "source": "freesound-673425",
+  "original": "Monster Hiss"
+ },
+ {
+  "file": "crawler/hiss_2.ogg",
+  "category": "crawler",
+  "source": "freesound-673425",
+  "original": "Monster Hiss"
+ },
+ {
+  "file": "wood/nail_pry_1.ogg",
+  "category": "wood",
+  "source": "freesound-438345",
+  "original": "G26-26-Crowbar Prying Squeaky Wood.wav"
+ },
+ {
+  "file": "wood/nail_pry_2.ogg",
+  "category": "wood",
+  "source": "freesound-438345",
+  "original": "G26-26-Crowbar Prying Squeaky Wood.wav"
+ },
+ {
+  "file": "wood/nail_pry_3.ogg",
+  "category": "wood",
+  "source": "freesound-438345",
+  "original": "G26-26-Crowbar Prying Squeaky Wood.wav"
+ },
+ {
+  "file": "wood/nail_pry_4.ogg",
+  "category": "wood",
+  "source": "freesound-438345",
+  "original": "G26-26-Crowbar Prying Squeaky Wood.wav"
+ },
+ {
+  "file": "wood/nail_out_1.ogg",
+  "category": "wood",
+  "source": "freesound-438345",
+  "original": "G26-26-Crowbar Prying Squeaky Wood.wav"
+ },
+ {
+  "file": "wood/nail_out_2.ogg",
+  "category": "wood",
+  "source": "freesound-438345",
+  "original": "G26-26-Crowbar Prying Squeaky Wood.wav"
+ },
+ {
+  "file": "lamp/shake_1.ogg",
+  "category": "lamp",
+  "source": "freesound-850431",
+  "original": "Shaking Spray Paint Can (slow and steady)"
+ },
+ {
+  "file": "lamp/shake_2.ogg",
+  "category": "lamp",
+  "source": "freesound-850431",
+  "original": "Shaking Spray Paint Can (slow and steady)"
+ },
+ {
+  "file": "lamp/shake_3.ogg",
+  "category": "lamp",
+  "source": "freesound-850431",
+  "original": "Shaking Spray Paint Can (slow and steady)"
+ },
+ {
+  "file": "lamp/shake_4.ogg",
+  "category": "lamp",
+  "source": "freesound-850431",
+  "original": "Shaking Spray Paint Can (slow and steady)"
+ },
+ {
+  "file": "lamp/shake_5.ogg",
+  "category": "lamp",
+  "source": "freesound-850431",
+  "original": "Shaking Spray Paint Can (slow and steady)"
  }
 ]

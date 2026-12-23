@@ -1,8 +1,7 @@
-// The build menu: press B on the right controller. A small board opens in front of you, a
-// little to the right, listing what you can make or take out; touch an option with either hand
-// to get it. For now there's only your hammer (everyone has one of their own): it hangs in the air
-// where the board was, for you to take. The night goes on while it's open. B again, or walking
-// away from it, puts it away.
+// Your inventory: press B on the right controller. A small board opens in front of you, a
+// little to the right, listing what you can take out: your hammer and your small flashlight (everyone has
+// their own). Touch one with either hand, and it hangs in the air where the board was, for you to take. The
+// night goes on while it's open. B again, or walking away from it, puts it away.
 import * as THREE from 'three';
 import { textPanel } from './levels/common.js';
 
@@ -10,16 +9,32 @@ const _inv = new THREE.Matrix4();
 const _p = new THREE.Vector3();
 const IDLE = 0x3b2b1d, LIT = 0x8a5a2a, OFF = 0x221a14;
 
-/** A little hammer drawn on an option, so it reads without the words. */
-function hammerIcon() {
-  const g = new THREE.Group();
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.007, 0.075, 6), new THREE.MeshBasicMaterial({ color: 0x9a7650, fog: false }));
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.014, 0.014), new THREE.MeshBasicMaterial({ color: 0x8e9196, fog: false }));
-  head.position.y = 0.036;
-  g.add(handle, head);
-  g.rotation.z = -0.5;
-  return g;
-}
+const paint = (color, more) => new THREE.MeshBasicMaterial({ color, fog: false, ...more });
+
+/** A little picture of each of them on its button, so it reads without the words. */
+const ICONS = {
+  hammer() {
+    const g = new THREE.Group();
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.007, 0.075, 6), paint(0x9a7650));
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.014, 0.014), paint(0x8e9196));
+    head.position.y = 0.036;
+    g.add(handle, head);
+    g.rotation.z = -0.5;
+    return g;
+  },
+  torch() {
+    const g = new THREE.Group();
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.044, 8), paint(0x9fb0b8));
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.008, 0.018, 8), paint(0x5a6040));
+    const light = new THREE.Mesh(new THREE.CircleGeometry(0.03, 8, Math.PI / 2 - 0.45, 0.9), paint(0xffe9a8, { transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+    head.position.y = 0.03;
+    light.position.y = 0.036;
+    g.add(tube, head, light);
+    g.position.y = -0.012;
+    g.rotation.z = -0.5;
+    return g;
+  },
+};
 
 export class BuildMenu {
   constructor(ctx) {
@@ -33,7 +48,7 @@ export class BuildMenu {
     this.group.add(this.board);
     this.title = textPanel(0.42, 0.075, { px: 448, bg: null, font: '40px Georgia, serif' });
     this.title.material.fog = false;
-    this.title.set(['Build']);
+    this.title.set(['Inventory']);
     this.group.add(this.title);
     this.foot = textPanel(0.42, 0.045, { px: 448, bg: null, fg: '#a89a84', font: '26px system-ui, sans-serif' });
     this.foot.material.fog = false;
@@ -51,20 +66,20 @@ export class BuildMenu {
     text.position.set(0.035, 0, 0.021);
     text.set(opt.note ? [opt.label, { text: opt.note, font: '24px system-ui, sans-serif' }] : [opt.label]);
     mesh.add(text);
-    if (opt.id === 'hammer') {
-      const icon = hammerIcon();
-      icon.position.set(-0.145, 0, 0.03);
+    const icon = ICONS[opt.id]?.();
+    if (icon) {
+      icon.position.add(_p.set(-0.145, 0, 0.03));
       mesh.add(icon);
     }
     this.group.add(mesh);
     return { mesh, mat, text, opt, half: new THREE.Vector3(0.19, 0.05, 0.02), flash: 0, inside: {} };
   }
 
-  /** What this place offers. Nothing to build here: the hammer is shown, waiting at the cabin. */
+  /** What this place offers. At the camp: what there'll be, waiting at the cabin. */
   _options() {
     const level = this.ctx.level;
     const opts = level?.buildOptions?.() || [];
-    return opts.length ? opts : [{ id: 'hammer', label: 'Hammer', note: 'at the cabin', disabled: true }];
+    return opts.length ? opts : [['hammer', 'Hammer'], ['torch', 'Flashlight']].map(([id, label]) => ({ id, label, note: 'at the cabin', disabled: true }));
   }
 
   _layout() {

@@ -1,7 +1,7 @@
 // The main area: a campsite in a clearing at night. You warm up your arms here (logs, stumps
 // and a boulder to climb), then choose by throwing an offering into the fire: the big log for
 // a run of full nights, the bundle of sticks for short ones, and, once you've got past the first
-// night, the twig doll to carry on from the night you reached.
+// night, the black straw doll to carry on from the night you reached.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { Level, tex, paintedPanel, wrapText } from './common.js';
@@ -301,8 +301,8 @@ export class LobbyLevel extends Level {
   }
 
   /**
-   * A low stump between the other two with a twig doll on it: burn it to pick up from the night
-   * you reached. The doll is always made (so everyone's list of things matches), but only shows
+   * A low stump between the other two with a black straw doll standing on it: burn it to pick up from the
+   * night you reached. The doll is always made (so everyone's list of things matches), but only shows
    * once there's a night to carry on from (in a shared game: the host's).
    */
   _carryOn() {
@@ -318,7 +318,7 @@ export class LobbyLevel extends Level {
     this.solidPost([x, 0, z], [x, h, z], 0.24, 0.21);
     const opt = OPTIONS.carry;
     const doll = this.doll = new Offering(this.group, 'carry', opt.shape);
-    doll.setHome(new THREE.Vector3(x, h + doll.radius + 0.005, z), Math.PI / 2 + 0.3); // head away from you
+    doll.setHome(new THREE.Vector3(x, h + doll.halfLength - 0.004, z), 0.35, true); // looking at you, if it could
     this.items.push(doll);
     // A scrap of board nailed to the stump's front, lettered in soot.
     const sign = this.carrySign = paintedPanel(0.46, 0.25, (g, W, H) => {
@@ -334,7 +334,7 @@ export class LobbyLevel extends Level {
       fit(opt.title, Math.round(H * 0.3), H * 0.34, '#fff3d8', 'bold ');
       fit(opt.sub, Math.round(H * 0.19), H * 0.62, '#f6e8c8');
       fit(opt.how, Math.round(H * 0.17), H * 0.87, '#f6e8c8');
-    }, { px: 420 });
+    }, { px: 420, glow: 0.16 });
     sign.position.set(x, 0.16, z + 0.27);
     sign.rotation.x = -0.35; // leaning back, up toward your eyes
     this.group.add(sign);
@@ -362,27 +362,28 @@ export class LobbyLevel extends Level {
       g.fillStyle = grad; g.fillRect(0, 0, W, H);
       g.fillStyle = '#2a1d14'; g.textAlign = 'left';
       g.font = `bold ${Math.round(H * 0.085)}px Georgia, serif`;
-      g.fillText('HOW TO LAST THE NIGHT', W * 0.06, H * 0.13);
+      g.fillText('HOW TO LAST THE NIGHT', W * 0.06, H * 0.12);
       const lines = [
         'Move with your arms: push the ground and drag your hands back to go forward. Let go mid-swing to jump, and push off trees and walls to climb.',
-        'Touch something and squeeze grip to pick it up. Let go mid-swing to throw.',
-        'Hold a board against a window or door and let go, then hit the nail at each end with a hammer. Press B to call your own. More planks are in the orange crates in the woods.',
-        'Push a door open, or squeeze grip on its handle and pull. To bolt it, put your hand on the bolt inside and pull the trigger. A hand on a door holds it shut.',
-        'The big flashlight clamps onto any window sill. Pull its trigger, and the flash drives off what is at that window.',
-        'If the lights die, the generator has broken down: follow the wire from behind the cabin into the woods and slap its lever.',
-        `A run is ${NIGHTS} nights in the same cabin, and what you nail up stays up. From night 3 something comes to pick your door locks: throw the bolt again.`,
-        'If one gets in it hunts you until sunrise. Whoever it catches is dead until then. When everyone is dead, the night is lost.',
+        'Touch something and squeeze grip to pick it up. Let go mid-swing to throw. B opens your inventory: your own hammer and flashlight.',
+        'Hold a board to a window or door, let go, and hit the nail at each end. More are in the orange crates in the woods. The claw of the hammer pulls nails out of boards on doors.',
+        'Doors push open, or pull by the handle. To bolt one: hand on the bolt inside, and trigger.',
+        'Hollows come through the windows. The big flashlight clamps onto any sill: pull its trigger, and the flash sends them running.',
+        'From night 3 the crawler picks the locks on the doors. Throw the bolt again, or flick the switch by the door while it has hold of the lock. If the door gives, shove it shut.',
+        'If the lights die, follow the glowing wire from behind the cabin to the generator and slap its lever. The woods are pitch dark: shake your flashlight to power it.',
+        `A run is ${NIGHTS} nights in the same cabin. If one gets in it hunts you until sunrise. Whoever it catches is dead until then. When everyone is dead, the night is lost.`,
         'To begin, throw the log or the sticks into the fire.',
       ];
       // The biggest writing that still fits on the paper.
+      const TOP = 0.215;
       let size = 0.05, wrapped;
       for (;; size -= 0.002) {
         g.font = `${Math.round(H * size)}px Georgia, serif`;
         wrapped = lines.map(line => wrapText(g, line, W * 0.86));
         const height = wrapped.reduce((h, ls) => h + ls.length * size * 1.3 + size * 0.45, 0);
-        if (H * (0.24 + height) < H * 0.97 || size <= 0.03) break;
+        if (TOP + height < 0.97 || size <= 0.028) break;
       }
-      let y = H * 0.24;
+      let y = H * TOP;
       for (const ls of wrapped) {
         for (const l of ls) { g.fillText(l, W * 0.08, y); y += H * size * 1.3; }
         y += H * size * 0.45;

@@ -2,7 +2,7 @@
 // grabbing, and the bits of UI that live on your head and wrist.
 import * as THREE from 'three';
 import { ArmLocomotion, defaultSettings } from './locomotion.js';
-import { textPanel } from './levels/common.js';
+import { textPanel, wrapped } from './levels/common.js';
 import { GRAB_REACH } from './game/items.js';
 import { PlayerAvatar, PALM_IN_GRIP } from './avatar.js';
 
@@ -40,6 +40,7 @@ class HandState {
     this.trail = [];               // recent {t, p}, for a steady throwing velocity
     this.source = null;
     this.loco = null; // the locomotion's hand
+    this.strain = 0;  // seconds till you feel the door you're pushing at again (cabin.js)
   }
   get collider() { return this.loco?.isTouching ? this.loco.collider : null; }
   get touchedThisFrame() { return !!this.loco?.touchedThisFrame; }
@@ -137,10 +138,10 @@ export class Player {
   banner(title, sub = '', color = '#f4efe6') {
     const lines = [];
     if (title) lines.push({ text: title, font: 'bold 72px Georgia, serif' });
-    if (sub) lines.push({ text: sub, font: '30px system-ui, sans-serif' });
+    if (sub) lines.push(...wrapped(sub).map((text) => ({ text, font: '30px system-ui, sans-serif' })));
     this.bannerPanel.set(lines, { fg: color });
     this.bannerPanel.material.opacity = 1;
-    this.bannerTime = 4.5;
+    this.bannerTime = 4 + Math.max(0.5, sub.length / 40);
     this.ctx.onBanner?.(title, sub);
   }
 
@@ -158,6 +159,12 @@ export class Player {
 
   /** The headset recentred the view: keep your body where it is, let go of every surface. */
   recenter() { this._recenter = true; }
+
+  /** Something that moves (a door) has come up against you: back you go, at most this far (metres). */
+  pushedBy(collider, most) {
+    const moved = this.loco.pushedBy(collider, most);
+    if (!this.ctx.renderer.xr.isPresenting) this.rig.position.add(moved);
+  }
 
   /** Pause or unpause your body (the in-game menu). Unpausing lets go of every surface. */
   setFrozen(frozen) {
@@ -230,7 +237,9 @@ export class Player {
       if (e.code === 'KeyE') this._desktopGrab();
       if (e.code === 'KeyF') this.ctx.level?.desktopUse(this);
       if (e.code === 'KeyL') this.ctx.level?.desktopLock?.(this);
-      if (e.code === 'KeyB') this.ctx.onBuildButton?.(null);
+      if (e.code === 'KeyB') this.ctx.onBuildButton?.('hammer');
+      if (e.code === 'KeyT') this.ctx.onBuildButton?.('torch');
+      if (e.code === 'KeyR') this.ctx.level?.desktopPry?.(this);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
   }
@@ -289,7 +298,10 @@ export class Player {
       const o = this.desktopHeld.object;
       o.position.copy(this.headPos).addScaledVector(this.headDir, 0.7).add(_v.set(0, -0.25, 0));
       o.quaternion.setFromEuler(new THREE.Euler(0, this.yaw, 0, 'YXZ'));
-      if (this.desktopHeld.kind === 'board') o.quaternion.multiply(_q.setFromEuler(new THREE.Euler(0, 0, 0)));
+      if (this.desktopHeld.kind === 'torch') { // it shines where you look
+        o.position.copy(this.headPos).addScaledVector(this.headDir, 0.45).addScaledVector(r, 0.2).add(_v.set(0, -0.2, 0));
+        o.quaternion.copy(this.camera.quaternion);
+      }
     }
   }
 
@@ -323,13 +335,13 @@ export class Player {
       const trig = !!(b?.[0]?.pressed || (b?.[0]?.value ?? 0) > 0.6);
       h.triggerDown = trig && !h._triggerWas && !this.frozen;
       h._triggerWas = trig;
-      // Left Y button: the in-game menu. Right B button: the build menu.
+      // Left Y button: the in-game menu. Right B button: your inventory.
       const top = !!b?.[5]?.pressed;
       if (h === this.left) {
         if (top && !this._yWas) this.ctx.onMenuButton?.();
         this._yWas = top;
       } else {
-        if (top && !this._bWas) this.ctx.onBuildButton?.(h);
+        if (top && !this._bWas) this.ctx.onBuildButton?.();
         this._bWas = top;
       }
     }
@@ -468,7 +480,8 @@ export class Player {
       const a = h.trail[0], z = h.trail[h.trail.length - 1];
       if (z.t - a.t > 1e-3) h.velocity.copy(z.p).sub(a.p).divideScalar(z.t - a.t); else h.velocity.set(0, 0, 0);
       h.shown.copy(h.position);
-      if (h.held) {
+      if (!h.held) this.ctx.level?.showHand?.(h);
+      else {
         if (h.held.grip) this._settleGrip(h, dt);
         _m.compose(h.position, h.quat, _s).multiply(h.heldOffset);
         _m.decompose(h.held.object.position, h.held.object.quaternion, _v);

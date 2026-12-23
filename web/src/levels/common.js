@@ -154,6 +154,16 @@ export class Level {
   }
 }
 
+/** A long line broken into shorter ones, all about the same length, so that none has much over `most` characters. */
+export function wrapped(text, most = 46) {
+  const n = Math.ceil(text.length / most), cuts = [0];
+  for (let i = 1; i < n; i++) {
+    const at = (i * text.length) / n, before = text.lastIndexOf(' ', at), after = text.indexOf(' ', at);
+    cuts.push(after < 0 || at - before < after - at ? before : after);
+  }
+  return cuts.map((c, i) => text.slice(c, cuts[i + 1]).trim());
+}
+
 /** A flat panel of text drawn on a canvas. Call .set(lines) to redraw. */
 export function textPanel(width, height, { px = 256, bg = 'rgba(10,12,16,0.82)', fg = '#e8e6df', font = 'bold 28px system-ui, sans-serif' } = {}) {
   const c = document.createElement('canvas');

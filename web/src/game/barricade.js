@@ -1,17 +1,14 @@
 // What holds each entrance shut. Plain logic, no three.js.
 //
 // Windows and doors both have board slots. A board placed in a slot is "loose" until each of its
-// NAILS_NEEDED nails has been hammered in, then it is "nailed" and has NAILED_HP. The creature's hits
-// knock loose boards straight off and chip nailed ones.
-// A window with no boards left lets the creature in. A door with no boards left can be
-// pushed open, unless a player holds it shut or its bolt is across. A bolted door takes the
-// shoves on the bolt until it tears out of the wood (mended again at the next dusk).
-// Players open and shut doors themselves too; only the creature pushing one all the way open
-// is a breach.
+// NAILS_NEEDED nails has been hammered in, then it is "nailed" and has NAILED_HP. A monster's blows
+// knock loose boards straight off and chip nailed ones. (The Hollows only ever go at windows, the
+// crawler only at doors.) A window with no boards left lets a Hollow in.
+// A door has a bolt as well: while that's across, or there's a board up, it doesn't open. The crawler
+// picks the bolt; players throw it, swing the door, and pry the nails back out of its boards.
 
 export const NAILS_NEEDED = 2;
 export const NAILED_HP = 3;
-export const LOCK_HP = 5;
 
 export class Entrance {
   constructor(id, kind, slotCount) {
@@ -21,14 +18,10 @@ export class Entrance {
     this.slots = Array.from({ length: slotCount }, () => ({ state: 'empty', nails: 0, home: 0, hp: 0 }));
     // Doors only:
     this.openness = 0; // 0 shut .. 1 wide open
-    this.pushing = false; // set by the creature each frame it pushes
-    this.held = false; // set by the game each frame a player hand is on it (the creature can't push past)
-    this.closing = false; // set each frame something pushes it shut (keyboard players' Space)
     this.locked = false; // the bolt is across
-    this.lockHp = LOCK_HP;
-    this.boltBroken = false; // torn out: no bolting it until it's mended at dusk
-    this.breached = false;
-    this.climb = 0; // windows: strikes against an empty window (the second one gets it in)
+    // Windows only:
+    this.breached = false; // nothing left in its way
+    this.climb = 0; // strikes against it with no boards up (the second one gets it in)
   }
 
   get boardCount() { return this.slots.filter(s => s.state !== 'empty').length; }
@@ -47,18 +40,11 @@ export class Entrance {
   /** Doors: can it swing in? Not while it's bolted or boarded. */
   get canOpen() { return this.kind === 'door' && !this.locked && this.boardCount === 0; }
 
-  /** Slide the bolt across (on = true) or back. Only a shut door with its bolt intact bolts. */
+  /** Slide the bolt across (on = true) or back. Only a shut door bolts. */
   setLocked(on) {
-    if (this.kind !== 'door') return false;
-    if (on && (this.boltBroken || this.openness > 0.02)) return false;
+    if (this.kind !== 'door' || (on && this.openness > 0.02)) return false;
     this.locked = !!on;
     return true;
-  }
-
-  /** A new dusk: the bolt has been hammered back into the frame. */
-  mendBolt() {
-    this.boltBroken = false;
-    this.lockHp = LOCK_HP;
   }
 
   placeBoard(i) {
@@ -86,6 +72,20 @@ export class Entrance {
     return false;
   }
 
+  /**
+   * The claw of a hammer pulls one of a board's nails out again: it's as loose as when it was put up.
+   * Returns how many are still in, or -1 if that one wasn't.
+   */
+  pry(i, nail) {
+    const s = this.slots[i];
+    if (!s || s.state === 'empty' || !(s.home & (1 << nail))) return -1;
+    s.home &= ~(1 << nail);
+    s.nails--;
+    s.state = 'loose';
+    s.hp = 0;
+    return s.nails;
+  }
+
   removeBoard(i) {
     const s = this.slots[i];
     if (!s || s.state === 'empty') return false;
@@ -94,9 +94,8 @@ export class Entrance {
   }
 
   /**
-   * The creature strikes. Returns what happened:
-   *  {type:'boardHit', slot} | {type:'boardOff', slot} | {type:'reach'} | {type:'breach'} |
-   *  {type:'lockHit'} | {type:'lockBreak'} | {type:'push'}
+   * A monster strikes. Returns what happened:
+   *  {type:'boardHit', slot} | {type:'boardOff', slot} | {type:'reach'} | {type:'breach'} | {type:'nothing'}
    */
   strike(rng = Math.random) {
     const filled = this.slots.map((s, i) => i).filter(i => this.slots[i].state !== 'empty');
@@ -109,30 +108,10 @@ export class Entrance {
       if (s.state === 'loose' || --s.hp <= 0) { this.removeBoard(i); return { type: 'boardOff', slot: i }; }
       return { type: 'boardHit', slot: i };
     }
-    if (this.kind === 'window') {
-      // First it reaches in (one last chance to get a board up), then it climbs through.
-      if (++this.climb < 2) return { type: 'reach' };
-      this.breached = true;
-      return { type: 'breach' };
-    }
-    if (this.locked) {
-      if (--this.lockHp > 0) return { type: 'lockHit' };
-      this.locked = false;
-      this.boltBroken = true;
-      return { type: 'lockBreak' };
-    }
-    return { type: 'push' };
-  }
-
-  /**
-   * The creature's side of the door: it pushes the door in, unless it's bolted, boarded or a
-   * hand is in the way. Otherwise the door stays where it was left (players move it by hand).
-   */
-  update(dt) {
-    if (this.kind !== 'door') return;
-    if (this.pushing && this.canOpen && !this.held) this.openness += dt * 0.12;
-    if (this.closing) this.openness -= dt * 0.6;
-    this.openness = Math.min(1, Math.max(0, this.openness));
-    if (this.pushing && this.openness >= 1) this.breached = true;
+    if (this.kind === 'door') return { type: 'nothing' }; // (blows don't open those)
+    // First it reaches in (one last chance to get a board up), then it climbs through.
+    if (++this.climb < 2) return { type: 'reach' };
+    this.breached = true;
+    return { type: 'breach' };
   }
 }

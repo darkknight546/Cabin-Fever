@@ -465,13 +465,14 @@ export function buildInterior(b, level) {
   S.box('paint', [0.3, 0.18, 0.14], xform([shx + 0.35, F + 1.83 + 0.09, shz]), 0x3a2a1a, 0.3); // radio
   b.add('paint', new THREE.CircleGeometry(0.05, 10), xform([shx + 0.28, F + 1.92, shz + 0.071]), 0x9a8a6a);
 
-  // Coat pegs by the front door, with a coat and a hat.
-  S.box('plank', [0.7, 0.07, 0.03], xform([1.85, 1.62, IN_Z - 0.02]), 0.55);
-  for (const x of [1.6, 1.85, 2.1]) S.round('plank', 0.012, 0.012, 0.09, xform([x, 1.62, IN_Z - 0.06], [Math.PI / 2 - 0.3, 0, 0]), 0.5, 5);
-  S.box('fabric', [0.4, 0.8, 0.12], xform([1.62, 1.16, IN_Z - 0.1], [0.08, 0, 0.04]), 0x7a6a50, 0.6, { thin: false });
-  S.box('fabric', [0.46, 0.14, 0.16], xform([1.62, 1.55, IN_Z - 0.1], [0, 0, 0.04]), 0x7a6a50);
-  S.round('fabric', 0.12, 0.1, 0.12, xform([2.1, 1.62, IN_Z - 0.13]), 0x4a3a2a, 10);
-  S.round('fabric', 0.17, 0.17, 0.015, xform([2.1, 1.56, IN_Z - 0.13]), 0x4a3a2a, 12);
+  // Coat pegs over the head of the bed, with a coat and a hat. (The switch goes between them and the door: cabin.js.)
+  const peg = 2.27;
+  S.box('plank', [0.7, 0.07, 0.03], xform([peg, 1.62, IN_Z - 0.02]), 0.55);
+  for (const x of [-0.25, 0, 0.25]) S.round('plank', 0.012, 0.012, 0.09, xform([peg + x, 1.62, IN_Z - 0.06], [Math.PI / 2 - 0.3, 0, 0]), 0.5, 5);
+  S.box('fabric', [0.4, 0.8, 0.12], xform([peg - 0.23, 1.16, IN_Z - 0.1], [0.08, 0, 0.04]), 0x7a6a50, 0.6, { thin: false });
+  S.box('fabric', [0.46, 0.14, 0.16], xform([peg - 0.23, 1.55, IN_Z - 0.1], [0, 0, 0.04]), 0x7a6a50);
+  S.round('fabric', 0.12, 0.1, 0.12, xform([peg + 0.25, 1.62, IN_Z - 0.13]), 0x4a3a2a, 10);
+  S.round('fabric', 0.17, 0.17, 0.015, xform([peg + 0.25, 1.56, IN_Z - 0.13]), 0x4a3a2a, 12);
   // Antlers over the inside of the front door.
   for (const s of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
@@ -509,7 +510,7 @@ export function paperProps(group) {
     for (let y = H * 0.12; y < H; y += H * 0.065) { g.fillStyle = 'rgba(80,100,140,0.25)'; g.fillRect(0, y, W, 1); }
     g.fillStyle = '#1c1a2a'; g.font = `italic ${Math.round(H * 0.052)}px Georgia, serif`;
     let y = H * 0.16;
-    for (const line of ['Board every window before dark.', 'Two nails or it won\u2019t hold.', 'If it pushes the door, hold it.', 'If you hear me outside, it isn\u2019t me.', 'Whatever happens,', "DON'T OPEN THE DOOR."]) {
+    for (const line of ['Board every window before dark.', 'Two nails or it won\u2019t hold.', 'If it opens the door, shove it shut.', 'If you hear me outside, it isn\u2019t me.', 'Whatever happens,', "DON'T OPEN THE DOOR."]) {
       for (const l of wrapText(g, line, W * 0.86)) { g.fillText(l, W * 0.07, y); y += H * 0.065; }
       y += H * 0.02;
     }

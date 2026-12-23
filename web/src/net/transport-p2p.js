@@ -12,7 +12,7 @@
 //   ping(id) -> ms,  relayCount() -> open relay connections,  leave()
 
 // Players on different versions of the network code must never meet: bump with PROTOCOL.
-export const APP_ID = 'cabin-fever-vr.quest/mp3';
+export const APP_ID = 'cabin-fever-vr.quest/mp4';
 
 export class P2PTransport {
   /**

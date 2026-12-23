@@ -21,7 +21,9 @@
 // reach to push off with. It never tips over, and no part of it goes through anything.
 //
 // Things that give way (an unlocked door) can say so: a collider with a `yieldTo(from, to,
-// radius)` method is asked to move out of the way of a hand or head before it blocks it.
+// radius, hand)` method is asked to move out of the way of a hand or head before it blocks it. A door
+// that something is pushing at from the other side lets your hand go through it instead (hand.through):
+// how far into it you reach is how hard you push back, and it doesn't push you over.
 //
 // Each frame you pass the head and controller positions in tracking space (relative to the
 // rig). It works out where the rig should be and where each hand should be drawn.
@@ -60,6 +62,7 @@ class Hand {
     this.freeFor = Infinity; // seconds since it last touched anything
     this.collider = null;    // what it's holding
     this.leaving = null;     // something it just put down: it passes through that until it's clear of it
+    this.through = null;     // something it goes right through for now: a door it has by the handle, or is pushing at
     this.initialised = false;
   }
 }
@@ -104,7 +107,7 @@ export class ArmLocomotion {
   release(hand, forget = false) {
     hand.isTouching = false;
     hand.collider = null;
-    if (forget) { hand.initialised = false; hand.freeFor = Infinity; }
+    if (forget) { hand.initialised = false; hand.freeFor = Infinity; hand.through = null; }
   }
 
   step(dt, headLocal, leftLocal, rightLocal) {
@@ -209,11 +212,11 @@ export class ArmLocomotion {
 
     if (hand.isTouching) {
       const c = hand.collider;
-      const stillThere = !c || (c.enabled && c.blocksHands !== false && this.world.has(c));
+      const stillThere = !c || (c.enabled && c.blocksHands !== false && c !== hand.through && this.world.has(c));
       if (stillThere && this._holds(hand, target)) {
         // Something that gives way (an unlocked door) is pushed instead of you.
         const pressing = -_w.copy(target).sub(hand.position).dot(hand.surfaceNormal) > s.holdSlack;
-        if (!(c?.yieldTo && pressing && c.yieldTo(hand.position, target, s.handRadius))) {
+        if (!(c?.yieldTo && pressing && c.yieldTo(hand.position, target, s.handRadius, hand))) {
           hand.freeFor = 0;
           offset.add(_w.copy(hand.position).sub(target));
           return 1;
@@ -227,6 +230,7 @@ export class ArmLocomotion {
     // Something put up over your hand (a plank) doesn't hold it: out it comes.
     const pos = _t.copy(hand.position), through = this.world.around(pos, s.handRadius, 0.015, undefined, _in);
     through.push(...this.passes);
+    if (hand.through) through.push(hand.through);
     if (hand.leaving?.penetration(pos, CLEAR, _w) > 0) through.push(hand.leaving); else hand.leaving = null;
     const rest = _v.copy(target).sub(pos);
     for (let i = 0; i < 3; i++) {
@@ -234,7 +238,8 @@ export class ArmLocomotion {
       if (dist < 1e-6) break;
       const dir = rest.clone().divideScalar(dist);
       let hit = this.world.sphereCast(pos, s.handRadius, dir, dist + s.skinWidth, true, undefined, through);
-      if (hit?.collider.yieldTo?.(pos, _w.copy(pos).add(rest), s.handRadius)) {
+      if (hit?.collider.yieldTo?.(pos, _w.copy(pos).add(rest), s.handRadius, hand)) {
+        if (hand.through) through.push(hand.through);
         hit = this.world.sphereCast(pos, s.handRadius, dir, dist + s.skinWidth, true, undefined, through);
       }
       if (!hit) { pos.add(rest); break; }
@@ -320,6 +325,20 @@ export class ArmLocomotion {
       remaining = leftover.addScaledVector(hit.normal, -leftover.dot(hit.normal));
     }
     return { moved: pos.sub(origin), normals };
+  }
+
+  /** Something that moves by itself has come up against your body: back it pushes you, at most this far. Returns how it moved you. */
+  pushedBy(collider, most) {
+    const r = this.settings.headRadius, out = new THREE.Vector3();
+    let deepest = 0;
+    for (const at of this._body(r)) {
+      const deep = collider.penetration(_v.copy(this.head).add(at), r, _w);
+      if (deep > deepest) { deepest = deep; out.copy(_w); }
+    }
+    if (!deepest) return out;
+    out.copy(this._sweepSlide(this.head, out.multiplyScalar(Math.min(deepest, most)), r).moved);
+    this.root.add(out);
+    return out;
   }
 
   /** Average speed of the body over the launch window (into `out`). */

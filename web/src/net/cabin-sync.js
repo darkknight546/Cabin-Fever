@@ -1,7 +1,7 @@
 // The night in the cabin, shared. The host's game runs it (clock, creatures, boards, doors,
 // power, who is still alive) and sends a snapshot ten times a second; everyone else's cabin mirrors it.
-// The mirror still handles what your own hands do (holding, swinging and bolting a door,
-// hammering, starting the generator, the big flashlight, the crates) and asks the host to make it real.
+// The mirror still handles what your own hands do (swinging, shoving and bolting a door, the switch beside
+// it, hammering, starting the generator, the flashlights, the crates) and asks the host to make it real.
 import * as THREE from 'three';
 import { MM, packV } from './codec.js';
 import { SampleBuffer, lerpAngle } from './interp.js';
@@ -11,7 +11,7 @@ const SLOT_STATES = ['empty', 'loose', 'nailed'];
 const CLOCK_STATES = ['running', 'won', 'lost'];
 export const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'ClimbIn', 'Flinch', 'Stare',
   'RearUp', 'PickLock', 'Rattle', 'EaseDoor', 'Shut', 'BurstIn',
-  'Dazzled', 'FallOut', 'Flee']; // (new ones go at the end: a game from before them can still follow the rest)
+  'Dazzled', 'FallOut', 'Flee', 'Frenzy', 'Shocked']; // (new ones go at the end: a game from before them can still follow the rest)
 export const CREATURE_STATES = ['away',
   // the Hollows'
   'sneak', 'sighting', 'approach', 'peek', 'attack', 'enter', 'climb', 'inside', 'hunt', 'flinch', 'leave',
@@ -20,13 +20,16 @@ export const CREATURE_STATES = ['away',
   // the crawler's
   'come', 'emerge', 'chase', 'toDoor', 'barge', 'claw', 'square', 'rear', 'pick', 'rattle', 'ease', 'force', 'shut', 'burst', 'landed', 'retreat',
   // the Hollows', once the big flashlight has got one
-  'dazzled', 'flee'];
-const CUTS = new Set(['BurstIn', 'Dazzled', 'FallOut'].map(n => ANIMS.indexOf(n))); // these carry the body some way themselves: it's put where that leaves it
+  'dazzled', 'flee',
+  // the crawler's, shoved out of a door, and with the current in it
+  'frenzy', 'shocked'];
+const CUTS = new Set(['BurstIn', 'Dazzled', 'FallOut', 'Shocked'].map(n => ANIMS.indexOf(n))); // these carry the body some way themselves: it's put where that leaves it
 const JUMP = 1, FASTEST = 6; // metres (or metres a second): two snapshots further apart than this are a jump, not a glide
 const PREDICT_MS = 900; // a slot you just changed yourself is left alone this long, until the host catches up
 const r = Math.round;
 
 const idx = (list, v) => Math.max(0, list.indexOf(v));
+const OWN = [['hm', 'hammer'], ['tc', 'torch']]; // what everyone has one of, and what the list of whose is whose is called
 
 // ---------- host: what to send ----------
 
@@ -36,18 +39,21 @@ export function cabinSnapshot(level) {
   const c = d.clock;
   const t = d.teammate;
   const lamp = level.flashlight, me = level.ctx.player.id;
-  const theirs = level.hammers.map(h => (h.belongs === 'me' ? me : h.belongs) || '');
-  while (theirs.length && !theirs[theirs.length - 1]) theirs.pop();
+  const whose = (list) => {
+    const ids = list.map(it => (it.belongs === 'me' ? me : it.belongs) || '');
+    while (ids.length && !ids[ids.length - 1]) ids.pop();
+    return ids;
+  };
   return {
     c: [c.index, r(c.timeInPhase * 1000), idx(CLOCK_STATES, c.state), c.lostReason || '', c.night],
     p: [d.powerOn ? 1 : 0, r((d.flicker || 0) * 100), r(d.endTimer * 1000), r((d.sunriseT || 0) * 1000), r(d.time * 1000)],
     en: level.entrances.map(e => [
       r(e.model.openness * 1000), e.model.breached ? 1 : 0, e.model.climb | 0, r((e.door?.rattle || 0) * 1000),
       e.model.slots.map((s, i) => [idx(SLOT_STATES, s.state), s.home | 0, s.hp | 0, e.boards[i] ? level.items.indexOf(e.boards[i]) : -1]),
-      (e.model.locked ? 1 : 0) | (e.model.boltBroken ? 2 : 0), r((e.door?.picked || 0) * 1000),
+      e.model.locked ? 1 : 0, r((e.door?.picked || 0) * 1000), r((e.shock?.charge ?? 0) * 100),
     ]),
     fl: [lamp.slot ? level.entrances.indexOf(lamp.slot.entrance) : -1, r(lamp.charge * 100)], // which sill, how charged up
-    hm: theirs,              // whose each hammer is
+    ...Object.fromEntries(OWN.map(([key, kind]) => [key, whose(level.own[kind])])),
     ct: level.crates.mask,   // which crates are open
     out: [...d.out],         // who is dead until morning
     cr: d.creatures.map(cr => [
@@ -123,13 +129,11 @@ export class CabinMirror {
     s.en.forEach((row, ei) => {
       const e = level.entrances[ei];
       if (!e || !Array.isArray(row)) return;
-      const [open, breached, climb, rattle, slots, lock, picked] = row;
+      const [open, breached, climb, rattle, slots, locked, picked, charge] = row;
       this.doorTargets[ei] = open / 1000;
       e.model.breached = !!breached;
-      if (e.door) {
-        if ((this.lockPredicted.get(ei) || 0) <= now) { e.model.locked = !!(lock & 1); e.door.picked = (picked | 0) / 1000; }
-        e.model.boltBroken = !!(lock & 2);
-      }
+      if (e.door && (this.lockPredicted.get(ei) || 0) <= now) { e.model.locked = !!locked; e.door.picked = (picked | 0) / 1000; }
+      if (e.shock?.since > 1) e.shock.charge = (charge | 0) / 100; // (it has only just gone off here, before the host heard)
       e.model.climb = climb | 0;
       if (e.door && rattle > 0) e.door.rattle = Math.max(e.door.rattle, rattle / 1000);
       if (!Array.isArray(slots)) return;
@@ -153,14 +157,14 @@ export class CabinMirror {
       });
     });
 
-    // The big flashlight on its sill, whose hammer is whose, the crates.
+    // The big flashlight on its sill, whose hammer and flashlight are whose, the crates.
     const lamp = level.flashlight;
     if (Array.isArray(s.fl) && this.lampPredicted <= now && !lamp.mine) {
       const e = level.entrances[s.fl[0]];
       lamp.charge = (s.fl[1] | 0) / 100;
       if (e && lamp.slot?.entrance !== e) lamp.clampTo(e); else if (!e && lamp.slot) lamp.unclamp();
     }
-    if (Array.isArray(s.hm)) level.hammers.forEach((h, i) => { h.belongs = typeof s.hm[i] === 'string' && s.hm[i] ? s.hm[i] : null; });
+    for (const [key, kind] of OWN) if (Array.isArray(s[key])) level.own[kind].forEach((it, i) => { it.belongs = typeof s[key][i] === 'string' && s[key][i] ? s[key][i] : null; });
     if (Number.isInteger(s.ct)) level.crates.mask = s.ct | (this.lidsPredicted > now ? level.crates.mask : 0);
 
     // Creatures and the thing pretending to be a teammate: buffered, drawn smoothly.
@@ -245,12 +249,12 @@ export class CabinMirror {
     }
 
     // ---- your own hands ----
-    // Doors: handles, the bolt, a hand holding it shut (the host adds your hands to its own).
-    level._doorHands();
+    // Doors: handles, the bolt, and how hard you're pushing one shut (the host adds your push to its own).
+    level._doorHands(dt);
     this.localDoors.length = 0;
     for (const e of level.entrances) {
       if (e.kind !== 'door') continue;
-      if (e.door.heldLocal) this.localDoors.push(e.id);
+      if (e.door.shove > 0) this.localDoors.push([e.id, e.door.shove]);
       level._doorFrame(e, dt);
     }
     // The generator out in the woods (pulling its lever asks the host).
