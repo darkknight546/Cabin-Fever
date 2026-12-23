@@ -31,7 +31,7 @@ function outThere({ guest = false, yaw = -0.24 } = {}) {
       ctx: { player, sfx: { play: (n) => heard.push(n) }, renderer: { xr: { isPresenting: true } } }, group: new THREE.Group(),
       solidPost(a, b, ra, rb, o) { const c = world.add(new PostCollider(V(...a), V(...b), ra, rb, o.owner)); return c; },
       director: { restorePower() { all.started++; if (!guest) all.on = true; } },
-      releaseFixture(h) { h.fixture?.lever?.letGo(h); h.fixture = null; },
+      releaseFixture(h) { h.fixture?.part?.letGo(h); h.fixture = null; },
     },
   };
   const lever = all.lever = new Lever(all.level, node);
@@ -44,7 +44,7 @@ function outThere({ guest = false, yaw = -0.24 } = {}) {
       at.forEach((p, k) => p.lerpVectors(from[k], goal[k], i / n));
       loco.step(DT, V(0, 1.6, 0), ...at);
       player.hands.forEach((h, k) => { if (h.loco.isTouching) h.position.copy(h.loco.position); else h.position.copy(at[k]).add(loco.root); h.shown.copy(h.position); });
-      for (const h of player.hands) if (h.fixture?.lever) lever.showHand(h);
+      for (const h of player.hands) if (h.fixture?.part) lever.showHand(h);
       lever.update(DT, all.on, all.others);
       each(i * DT);
     }

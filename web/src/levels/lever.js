@@ -85,7 +85,7 @@ export class Lever {
   take(h) {
     if (this.on || this.waits > 0 || this.distanceTo(h.position) > REACH) return false;
     const off = h.position.clone().sub(this.grip), side = clamp(off.dot(this.along), 0.045 - this.bar, this.bar - 0.045);
-    h.fixture = { lever: this, from: h.position.y + this.low * this.drop, side, off: off.addScaledVector(this.along, -side) };
+    h.fixture = { part: this, from: h.position.y + this.low * this.drop, side, off: off.addScaledVector(this.along, -side) };
     h.loco.through = this.handle; // the hand moving it mustn't also bump into it
     return true;
   }
@@ -96,7 +96,7 @@ export class Lever {
   }
 
   /** The hands on it, on this headset. */
-  _mine() { return this.level.ctx.player.hands.filter((h) => h.fixture?.lever === this); }
+  _mine() { return this.level.ctx.player.hands.filter((h) => h.fixture?.part === this); }
 
   /** Where one of those is drawn: round the bar, however far on you're reaching. */
   showHand(h) {
@@ -167,14 +167,14 @@ export class Lever {
   /** What you feel and hear of it going down to here. */
   _creak(low) {
     const { player, sfx } = this.level.ctx, step = (n) => floor(low * n) > floor(this.low * n);
-    if (step(12)) for (const h of player.hands) if (h.fixture?.lever === this || (this.leaning > 0 && h.loco === this.leaner)) player.buzz(h, 0.15 + 0.4 * low, 25);
+    if (step(12)) for (const h of player.hands) if (h.fixture?.part === this || (this.leaning > 0 && h.loco === this.leaner)) player.buzz(h, 0.15 + 0.4 * low, 25);
     if (step(2.2)) sfx.play('lever_strain', this.grip, { volume: 0.4, rate: 0.75 }); // about half way
   }
 
   /** All the way down, and it has caught. */
   _catch() {
     const { player } = this.level.ctx;
-    for (const h of player.hands) if (h.fixture?.lever === this || (this.leaning > 0 && h.loco === this.leaner)) player.buzz(h, 1, 220);
+    for (const h of player.hands) if (h.fixture?.part === this || (this.leaning > 0 && h.loco === this.leaner)) player.buzz(h, 1, 220);
     this.auto = false;
     this.leaning = 0;
     this.waits = WAITS;

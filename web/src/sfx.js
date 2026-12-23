@@ -104,6 +104,14 @@ export const SOUND_FILES = {
   shock_charge: many('lamp', ['charge']),
   // Your own flashlight: the magnet in it going to and fro
   torch_shake: many('lamp', ['shake_1', 'shake_2', 'shake_3', 'shake_4', 'shake_5']),
+  // What hangs in the trees: its rope, and against the trunk
+  rope_creak: many('wood', ['rope_creak_1', 'rope_creak_2', 'rope_creak_3', 'rope_creak_4', 'rope_creak_5']),
+  carcass_hit: many('monster', ['body_fall']),
+  flies: many('ambience', ['flies_loop']),
+  // The stove: its fire, and its door on its hinges and shut
+  stove: many('ambience', ['campfire_loop']),
+  stove_creak: many('wood', ['door_creak_1', 'door_creak_2']),
+  stove_shut: many('wood', ['metal_clank_1']),
   // What's yours when you call for it, and the lid of a supply crate
   hammer_out: many('wood', ['metal_clank_1']),
   torch_out: many('lamp', ['shake_2']),

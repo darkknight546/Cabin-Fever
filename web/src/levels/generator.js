@@ -43,9 +43,9 @@ function hang(a, b, sag, n = 8) {
   return pts;
 }
 
-/** The cable, its stakes and the trodden trail beside it. */
+/** The cable, its stakes and the trodden trail beside it. Gives back where the tops of the stakes are. */
 export function buildWire(b, level) {
-  const rnd = seeded(77);
+  const rnd = seeded(77), tops = [];
   const cable = (pts, r = 0.015) => {
     for (let i = 0; i < pts.length - 1; i++) {
       const s = between(pts[i], pts[i + 1]);
@@ -69,6 +69,7 @@ export function buildWire(b, level) {
     b.addLog('firewood', 'logEnd', stake, m.clone().multiply(xform([0, STAKE_H / 2 - 0.05, 0])), 0.8);
     b.add('tape', new THREE.CylinderGeometry(0.034, 0.034, 0.07, 6, 1, true), m.clone().multiply(xform([0, HOOK + 0.09, 0])), 0xffa23c);
     level.solidPost(at([0, -0.1, 0]), at([0, STAKE_H, 0]), 0.034, 0.03, { thin: true });
+    tops.push(new THREE.Vector3(...at([0, STAKE_H, 0])));
     const hook = at([0.04, HOOK, 0]);
     cable(hang(from, hook, i === 0 ? 0.02 : 0.16 + rnd() * 0.16));
     from = hook;
@@ -90,6 +91,7 @@ export function buildWire(b, level) {
       b.add('dirt', projectUV(g, 1.5), null, 0.72 + rnd() * 0.1);
     }
   }
+  return tops;
 }
 
 const generatorMatrix = () => xform([GENERATOR.x, 0, GENERATOR.z], [0, GENERATOR.yaw, 0]);

@@ -241,6 +241,7 @@ class FakeCabin extends FakeLevel {
       return it;
     })]));
     this.crates = { mask: 0, tidy: does('tidy') };
+    this.stove = { open: 0, settle(open) { this.open = open; } };
     this.flashlight = { slot: null, charge: 1, mine: false, clampTo(e) { this.slot = { entrance: e }; }, unclamp() { this.slot = null; }, goOff: does('goOff') };
     this.power = true;
     this.director = {
@@ -708,15 +709,17 @@ test("what's packed away isn't there on any headset, and turns up where it is wh
   assert.ok(near(theirs.object.position.x, 30, 0.01) && near(theirs.object.position.z, -40, 0.01), `${theirs.object.position.toArray()}`);
 });
 
-test('the crates, the flashlight and who is dead: every headset has them as the host does', async () => {
+test('the crates, the stove, the flashlight and who is dead: every headset has them as the host does', async () => {
   const { h, g, clock, step } = await twoInTheCabin();
   h.crates.mask = 0b100101;
+  h.stove.open = 1.23;
   h.flashlight.slot = { entrance: h.entrances[0] };
   h.flashlight.charge = 0.25;
   h.entrances[1].door.picked = 0.5;
   h.director.out.add('birch');
   await step(4);
   assert.equal(g.crates.mask, 0b100101);
+  assert.equal(g.stove.open, 1.23);
   assert.equal(g.flashlight.slot.entrance, g.entrances[0]);
   assert.equal(g.flashlight.charge, 0.25);
   assert.equal(g.entrances[1].door.picked, 0.5);
