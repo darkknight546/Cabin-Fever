@@ -82,6 +82,7 @@ export class ArmLocomotion {
     this.head = new THREE.Vector3();
     this._headInit = false;
     this._spheres = [];   // where each of the spheres that make up your body is, from your eyes
+    this.passes = [];     // hitboxes that don't stop you (doors, once you're out for the night)
     this._history = []; // [{v, dt}] how fast the body moved each recent frame, newest last
     this._gravityBias = 0;
     this.grounded = false; // your body is lying on something, with no hand holding you up
@@ -225,6 +226,7 @@ export class ArmLocomotion {
     // wall more or less head-on, it stops there and holds; grazing a wall, it slides along it.
     // Something put up over your hand (a plank) doesn't hold it: out it comes.
     const pos = _t.copy(hand.position), through = this.world.around(pos, s.handRadius, 0.015, undefined, _in);
+    through.push(...this.passes);
     if (hand.leaving?.penetration(pos, CLEAR, _w) > 0) through.push(hand.leaving); else hand.leaving = null;
     const rest = _v.copy(target).sub(pos);
     for (let i = 0; i < 3; i++) {
@@ -306,9 +308,9 @@ export class ArmLocomotion {
       const dist = remaining.length();
       if (dist < 1e-6) break;
       const dir = remaining.clone().divideScalar(dist);
-      let hit = this.world.sphereCast(pos, radius, dir, dist + this.settings.skinWidth, false, body);
+      let hit = this.world.sphereCast(pos, radius, dir, dist + this.settings.skinWidth, false, body, this.passes);
       if (hit?.collider.yieldTo?.(pos, _t.copy(pos).add(remaining), radius)) {
-        hit = this.world.sphereCast(pos, radius, dir, dist + this.settings.skinWidth, false, body);
+        hit = this.world.sphereCast(pos, radius, dir, dist + this.settings.skinWidth, false, body, this.passes);
       }
       if (!hit) { pos.add(remaining); break; }
       const travel = Math.max(0, hit.distance - this.settings.skinWidth);

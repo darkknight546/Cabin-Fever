@@ -11,7 +11,7 @@
 // clock time, so headsets whose clocks disagree still agree on who's been here longest.
 // Players who joined within TIE_MS of each other are ordered by id instead.
 
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 export const STALE_MS = 4500; // no word from a peer for this long: treat them as gone for now
 const FREEZE_MS = 3000;       // our own game stopped for this long: we were frozen
 const TIE_MS = 250;           // joined this close together (within network delay): order by id

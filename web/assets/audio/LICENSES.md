@@ -1,11 +1,11 @@
 # Cabin Fever sound licenses
 
-Every sound here was downloaded from OpenGameArt.org on 2026-12-20 to 2026-12-22. Each source page lists its license as
+Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12-20 to 2026-12-22. Each source page lists its license as
 **CC0 1.0 (public domain dedication)**: https://creativecommons.org/publicdomain/zero/1.0/ .
 CC0 needs no credit, but the authors are listed so they can be credited in the game anyway.
 
 Changes made: converted to Ogg Vorbis, mixed to mono for one-shot sounds, resampled to 32 kHz (music 44.1 kHz),
-and loudness-normalised; the generator's engine was cut to a stretch that loops. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
+and loudness-normalised; the generator's engine was cut to a stretch that loops, and the lock, the door blows, the flash and the crates are short stretches of longer recordings. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
 
 | Files | Source pack | Author | License |
 |---|---|---|---|
@@ -52,3 +52,10 @@ and loudness-normalised; the generator's engine was cut to a stretch that loops.
 | `generator/generator_start.ogg` | [Car engine start 01](https://opengameart.org/content/car-engine-start-01) | looneybits | CC0 |
 | `generator/generator_stop.ogg` | [Machine shutting down](https://opengameart.org/content/machine-shutting-down) | Cough-E | CC0 |
 | `generator/switch_on.ogg`, `generator/switch_off.ogg` | [SFX - Circuit breaker](https://opengameart.org/content/sfx-circuit-breaker) | CleytonKauffman | CC0 |
+| `doors/lock_pick_1.ogg`, `doors/lock_pick_2.ogg`, `doors/lock_pick_3.ogg`, `doors/lock_pick_4.ogg`, `doors/lock_pick_5.ogg`, `doors/lock_pick_6.ogg` | [Lockpicking Sound](https://opengameart.org/content/lockpicking-sound) | Tegurd | CC0 |
+| `doors/lock_rattle_1.ogg`, `doors/lock_rattle_2.ogg`, `doors/lock_tug_1.ogg`, `doors/lock_tug_2.ogg`, `doors/lock_tug_3.ogg` | [Rattling Locked Door](https://freesound.org/people/shelbyshark/sounds/513392/) | shelbyshark | CC0 |
+| `doors/door_slap_1.ogg`, `doors/door_slap_2.ogg`, `doors/door_slap_3.ogg` | [Door pounding - increasing intensity](https://freesound.org/people/jhumbucker/sounds/250539/) | jhumbucker | CC0 |
+| `lamp/flash.ogg` | [Vintage Camera Flash Powder and Shutter](https://freesound.org/people/Werra/sounds/232130/) | Werra | CC0 |
+| `lamp/charge.ogg` | [Camera shutter and flash combined](https://freesound.org/people/montclairguy/sounds/353044/) | montclairguy | CC0 |
+| `wood/crate_open_1.ogg` | [Treasure Chest Open](https://freesound.org/people/steprock/sounds/771164/) | steprock | CC0 |
+| `wood/crate_open_2.ogg` | [Wooden Chest Open](https://freesound.org/people/The_Frisbee_of_Peace/sounds/573654/) | The_Frisbee_of_Peace | CC0 |

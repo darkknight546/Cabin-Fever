@@ -12,6 +12,7 @@ import { DefeatScreen } from './defeat.js';
 import { Multiplayer } from './net/multiplayer.js';
 import { PlayerAvatar } from './avatar.js';
 import { loadProgress } from './game/progress.js';
+import { Version } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -85,15 +86,15 @@ const build = new BuildMenu(ctx);
 ctx.buildMenu = build;
 const defeat = new DefeatScreen(ctx);
 ctx.onMenuButton = () => { if (switching || defeat.isOpen) return; build.close(); menu.toggle(); };
-/** B on the right controller (B on the keyboard): the build menu. On a screen it hands you the hammer. */
+/** B on the right controller: the build menu. B on the keyboard: straight to your hammer, in the air in front of you. */
 ctx.onBuildButton = () => {
-  if (switching || menu.isOpen || defeat.isOpen) return;
+  if (switching || menu.isOpen || defeat.isOpen || ctx.player.watching) return;
   if (renderer.xr.isPresenting) build.toggle();
-  else ctx.level?.equip?.('hammer', 'desktop');
+  else ctx.level?.equip?.('hammer');
 };
-/** Start a run of nights at the cabin (night: carry on from a later night). */
-ctx.startMatch = (lengthScale, night = 1) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night }), 'Walking to the cabin...');
-ctx.goLobby = () => switchLevel(() => new LobbyLevel(ctx), 'Back to the campfire...');
+/** Start a run of nights at the cabin (night: carry on from a later night; seed: with the supply crates where someone else has them). */
+ctx.startMatch = (lengthScale, night = 1, seed) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night, seed }), 'Walking to the cabin...');
+ctx.goLobby = () => { switchLevel(() => new LobbyLevel(ctx), 'Back to the campfire...'); lookForUpdate(3000); };
 /** Pick up the run from the night you reached last time (saved on this device). */
 ctx.carryOn = () => { const p = loadProgress(); ctx.startMatch(p.lengthScale, p.night); };
 /** From the menu: in a match, end it; at the campfire, put you back by the fire (never stuck). */
@@ -124,6 +125,22 @@ ctx.skipPhase = () => {
 
 // Playing together: room codes, voice chat, keeping everyone's game in step (src/net/).
 try { new Multiplayer(ctx); } catch (err) { console.warn('Multiplayer is off:', err); } // sets ctx.multiplayer, ctx.net, ctx.voice
+
+// ---------- a newer version of the game ----------
+
+const version = new Version();
+/**
+ * Back at the page or in the headset after a while, or at the camp after a night: is this still the
+ * newest version? On the start page we just get the new one. In the game a reload would throw you out
+ * of VR, so it only says so, at the camp.
+ */
+async function lookForUpdate(wait = 0) {
+  if (wait) await new Promise((done) => setTimeout(done, wait));
+  if (!ctx.level?.isLobby || !await version.outdated()) return;
+  if (!document.body.classList.contains('playing')) location.reload();
+  else ctx.player.banner('THERE IS A NEW VERSION', 'Close the game and open it again to get it. Players only meet in the same version.');
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) lookForUpdate(); });
 
 // ---------- menu ----------
 
@@ -158,7 +175,7 @@ function onSessionStarted(session) {
   ctx.sfx.resume();
   // The headset's own menu (or a system dialog) over the game: pause, hide your hands, mute.
   session.addEventListener('visibilitychange', () => {
-    if (session.visibilityState === 'visible') ctx.sfx.resume(); else ctx.sfx.suspend();
+    if (session.visibilityState === 'visible') { ctx.sfx.resume(); lookForUpdate(); } else ctx.sfx.suspend();
   });
   // Recentring (hold the Meta button): keep your body where it is in the world.
   renderer.xr.getReferenceSpace()?.addEventListener?.('reset', () => ctx.player.recenter());

@@ -150,8 +150,8 @@ export class ClipBlend {
    * @param actions        {clip name: AnimationAction}
    * @param opts.gaits     {Walk: metres a second it covers at timeScale 1, Run: ...}; the ones
    *                       the model has are blended by speed, slowest first
-   * @param opts.fades     {clip name: seconds to fade in}, 'foot' for standing and walking; 0 cuts
-   *                       (for clips with their travel baked in)
+   * @param opts.fades     {clip name: seconds to fade in}, 'foot' for standing and walking; 0 cuts in
+   *                       and out (for clips with their travel baked in), [seconds, 0] only out
    * @param opts.once      clips that play once and hold their last frame
    * @param opts.pingPong  clips that play back and forth
    * @param opts.standIn   {clip it lacks: clip to play instead}
@@ -201,8 +201,8 @@ export class ClipBlend {
       if (restart && key !== 'foot') this.actions[key].reset().play();
       return;
     }
-    const cut = this.active === null || this.fades[key] === 0 || this.fades[this.active] === 0;
-    this.fadeTime = cut ? 0 : (this.fades[key] ?? 0.3);
+    const { fades } = this, cut = this.active === null || fades[key] === 0 || [fades[this.active]].flat().at(-1) === 0;
+    this.fadeTime = cut ? 0 : [fades[key] ?? 0.3].flat()[0];
     this.active = key;
     if (key === 'foot') {
       for (const a of this._footActions()) if (!this.layers.has('foot') || !a.isRunning()) a.reset().play();
