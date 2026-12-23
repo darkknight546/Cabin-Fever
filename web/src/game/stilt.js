@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { Walker, flat, rand, pick, pickTrunk, nearest } from './creature.js';
 
 export const STILT = {
-  name: 'stilt', snapScale: 0.15,
+  name: 'stilt', snapScale: 0.4,
   gaits: { Walk: 1.6, Run: 4.0 }, stride: (v) => 2.15 * (Math.max(v, 0.4) / 1.6) ** 0.45,
   steer: { turnTime: 0.38, maxTurn: 2.6, accelTime: 0.7, brakeTime: 0.35, decel: 2.6 },
   fades: { foot: 0.55, Peek: 0.8, Flinch: 0.15 },

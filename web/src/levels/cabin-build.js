@@ -32,7 +32,7 @@ export function cabinMaterials() {
   const m = (map, extra = {}) => PS1.material({ map, vertexColors: true, ...extra });
   return {
     ground: m(tex('ForestFloor', 1, 1, null, { anisotropy: 4 })),
-    dirt: m(tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), { lift: 0.0025, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+    dirt: m(tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), { lift: 0.0045, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     log: m(tex('cabin/LogWall', 1, 1, 'Bark')),
     logEnd: m(tex('cabin/LogEnd', 1, 1, 'Planks')),
     chink: m(tex('cabin/Chinking', 1, 1, '#8a8478')),

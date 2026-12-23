@@ -39,7 +39,7 @@ function canvasFlipbook() {
   return new THREE.CanvasTexture(c);
 }
 
-function dotTexture(inner, outer) {
+export function dotTexture(inner, outer) {
   const c = document.createElement('canvas');
   c.width = c.height = 32;
   const g = c.getContext('2d');

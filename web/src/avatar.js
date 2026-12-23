@@ -131,7 +131,7 @@ export class PlayerAvatar {
 
   /** Its body has arrived. */
   _dress(model) {
-    PS1.convert(model, this.local ? { snapScale: 0 } : {});
+    PS1.convert(model, this.local ? { snapScale: 0.35 } : {});
     const bones = {};
     let eyesMesh = null, wings = null;
     const skinned = [];

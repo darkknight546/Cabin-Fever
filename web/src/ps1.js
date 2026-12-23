@@ -29,12 +29,13 @@ export const uniforms = {
   uHead: { value: new THREE.Vector3() },   // centre of the head, world space (set by update())
   uTime: { value: 0 },                     // seconds (set by update()), drives the grain
   // Wobble grid at 1 m from the head, in metres (0 = off). 2026-12-20: cut from 0.012 to 0.002 at
-  // Conner's request ("tone it down a bunch but keep a little"): about 1 pixel of wobble in the headset.
-  uSnap: { value: 0.002 },
+  // Conner's request ("tone it down a bunch but keep a little"). 2026-12-23: up to 0.0035 ("just a little
+  // bit more wobbliness to everything"): a pixel and a bit of wobble in the headset.
+  uSnap: { value: 0.0035 },
   // Texture warp: how much of the PS1 affine error to apply (0 = none, 1 = full), and the most it
   // may move a texture, in texels. Was 0.6 with no cap, which made the ground swim.
-  uAffine: { value: 0.35 },
-  uWarpTexels: { value: 1.5 },
+  uAffine: { value: 0.45 },
+  uWarpTexels: { value: 2 },
   uSteps: { value: 31.0 },                 // colour levels per channel - 1 (31 = PS1 15-bit; 0 = off)
   uDither: { value: 1.0 },                 // 0..1 ordered-dither strength
   uGrain: { value: 0.0 },                  // 0..0.1 animated film grain (try 0.035 on desktop; subtle in VR)
@@ -133,6 +134,7 @@ uniform vec3 uHead;
 uniform float uSnap;
 uniform float uSnapScale;
 uniform float uLift;
+uniform float uFront;
 varying vec3 vAffineUv;
 varying vec3 vPs1World;
 `;
@@ -146,12 +148,12 @@ vec4 ps1World = vec4( transformed, 1.0 );
 #endif
 ps1World = modelMatrix * ps1World;
 vPs1World = ps1World.xyz;
-if ( uLift > 0.0 ) ps1World.y += min( 0.025, uLift * length( ps1World.xyz - uHead ) );
+if ( uLift > 0.0 ) ps1World.y += min( 0.045, uLift * length( ps1World.xyz - uHead ) );
 float ps1Grid = uSnap * uSnapScale;
 if ( ps1Grid > 0.0 ) {
   vec3 rel = ps1World.xyz - uHead;
-  ps1Grid *= max( 1.0, length( rel ) );
-  ps1World.xyz = uHead + floor( rel / ps1Grid + 0.5 ) * ps1Grid;
+  ps1Grid *= max( 0.6, length( rel ) ); // (what's in your hands doesn't rattle in them)
+  ps1World.xyz = uHead + floor( rel / ps1Grid + 0.5 ) * ps1Grid - normalize( rel ) * ps1Grid * uFront;
 }
 vec4 mvPosition = viewMatrix * ps1World;
 gl_Position = projectionMatrix * mvPosition;
@@ -242,13 +244,15 @@ if ( uSteps > 0.0 ) {
  *   warpScale: multiplies the global texture warp (default 1; 0 = none)
  *   lift: for a thin layer lying on something else (dirt on the ground): how far it's raised for
  *     each metre away it is, so the wobble never pushes it under, and up close it's still flat
- *     to the ground your hands are on (default 0; 0.0025 is enough)
+ *     to the ground your hands are on (default 0; 0.0045 is enough)
+ *   front: for one that hangs on something upright (a paper on a wall): how many steps of the wobble
+ *     nearer to you it's drawn, for the same reason (default 0; 1 is enough)
  */
 export function material(opts = {}) {
-  const { snapScale = 1, warpScale = 1, lift = 0, ...rest } = opts;
+  const { snapScale = 1, warpScale = 1, lift = 0, front = 0, ...rest } = opts;
   const mat = new THREE.MeshLambertMaterial(rest);
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale }, uLift: { value: lift } });
+    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale }, uLift: { value: lift }, uFront: { value: front } });
     shader.vertexShader = VERT_HEAD + shader.vertexShader.replace('#include <project_vertex>', VERT_PROJECT);
     shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
       .replace('#include <map_fragment>', FRAG_MAP)
@@ -256,7 +260,7 @@ export function material(opts = {}) {
       .replace('#include <lights_pars_begin>', LIGHTS)
       .replace('#include <dithering_fragment>', FRAG_END);
   };
-  mat.customProgramCacheKey = () => 'ps1d-' + snapScale + '-' + warpScale + '-' + lift;
+  mat.customProgramCacheKey = () => ['ps1d', snapScale, warpScale, lift, front].join('-');
   return mat;
 }
 

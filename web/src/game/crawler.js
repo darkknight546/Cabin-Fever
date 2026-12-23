@@ -35,7 +35,7 @@ import { Walker, flat, rand, pick, nearest, nearestOf } from './creature.js';
 // gallop faster than the second speed and back to the crawl slower than the first, because half of
 // each has neither's hands and feet on the ground. steer: quick to turn and get going (gait.js Steer).
 export const CRAWLER = {
-  name: 'crawler', snapScale: 0.15,
+  name: 'crawler', snapScale: 0.4,
   gaits: { Walk: 1.2, Run: 3.4 }, band: [2.2, 2.6],
   steer: { turnTime: 0.2, maxTurn: 5.5, accelTime: 0.35, brakeTime: 0.22, decel: 6 },
   // Seconds each clip takes to blend in ('foot': standing and crawling). BurstIn and Shocked have their

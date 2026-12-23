@@ -41,11 +41,11 @@ test('they open and burn brighter with the voice, and change colour with its pit
   const dim = lit();
   run(1, { ...QUIET, level: 0.9 });
   assert.ok(shape('Wide') > 0.8 && lit() > dim + 0.5, `wide ${shape('Wide').toFixed(2)}, ${dim.toFixed(2)} to ${lit().toFixed(2)}`);
-  const middle = hue(eyes)[0];
-  run(2, { ...QUIET, level: 0.9, tone: 1 });
-  assert.ok(hue(eyes)[0] > middle + 0.1, 'a high voice: greener');
-  run(2, { ...QUIET, level: 0.9, tone: -1 });
-  assert.ok(hue(eyes)[0] < middle - 0.05, 'a low one: redder');
+  // (their colour also drifts a little by itself, so each is looked at after the same two seconds)
+  const after = (tone) => { eyes.t = 7; eyes.nextBlink = 99; run(2, { ...QUIET, level: 0.9, tone }); return hue(eyes)[0]; };
+  const middle = after(0);
+  assert.ok(after(1) > middle + 0.1, 'a high voice: greener');
+  assert.ok(after(-1) < middle - 0.05, 'a low one: redder');
 });
 
 test('every mood has a shape and a colour of its own', async () => {

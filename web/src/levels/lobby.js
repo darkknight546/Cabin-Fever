@@ -44,7 +44,7 @@ export class LobbyLevel extends Level {
 
     const charred = tex('camp/CharredWood', 1, 1, '#2a2420');
     const mats = this.mats = {
-      dirt: PS1.material({ map: tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), vertexColors: true, lift: 0.0025, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+      dirt: PS1.material({ map: tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), vertexColors: true, lift: 0.0045, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
       ash: PS1.material({ map: tex('camp/Ash', 1, 1, '#5a5652'), vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
       stone: PS1.material({ map: tex('camp/FireStone', 1, 1, '#77736c'), vertexColors: true }),
       // The fire's logs: their cracks glow (the texture is its own glow map).
