@@ -59,8 +59,9 @@ function basis(y, z, out) {
   return out.setFromRotationMatrix(_m);
 }
 
-// How thick it is round the lines from bone to bone, metres (for hitTest).
-const BODY = [['Head', 'eyes', 0.14], ['Hips', 'Neck', 0.16],
+// The shape a hammer finds (hitTest): lines from bone to bone and how thick it is round those, metres. The hood
+// goes by the eyes: so far to the right of them, up and back, which is where its middle is.
+const BODY = [[[0, -0.04, 0.1], [0, 0.06, 0.08], 0.16], ['Hips', 'Neck', 0.16],
   ...SIDES.flatMap((s) => [[`UpperArm.${s}`, `LowerArm.${s}`, 0.05], [`LowerArm.${s}`, `Hand.${s}`, 0.045]])];
 const _line = new THREE.Line3();
 const approach = (v, target, rate, dt) => v + (target - v) * Math.min(1, rate * dt);
@@ -223,7 +224,11 @@ export class PlayerAvatar {
       return false;
     });
   }
-  _spot(name, out) { return (name === 'eyes' && this.eyes ? this.eyes.at : this.bone(name === 'eyes' ? 'Head' : name)).getWorldPosition(out); }
+  _spot(at, out) {
+    if (typeof at === 'string') return this.bone(at).getWorldPosition(out);
+    const { pos, quat } = this.pose.head;
+    return out.fromArray(at).applyQuaternion(quat).add(pos);
+  }
 
   // ---------- per frame ----------
 

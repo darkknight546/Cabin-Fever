@@ -94,10 +94,10 @@ test("a hammer's head finds somebody's hood, body and arms, and nothing beside t
   const avatar = await figure({}, V(-0.35, -0.3, -0.35), V(0.45, -0.1, -0.3));
   const swing = (at, way = V(0, -0.3, 0)) => avatar.hitTest(at.clone().add(EYES).sub(way), at.clone().add(EYES).add(way));
   const elbow = place(avatar, 'LowerArm.R').sub(EYES), chest = place(avatar, 'Chest').sub(EYES);
-  for (const [at, way, what] of [[V(0, 0.16, 0.05), V(0, -0.06, 0), 'the top of the hood'], [V(0.14, 0, 0.05), V(-0.06, 0, 0), 'the side of it'], [chest, V(0, 0, -0.4), 'the chest'], [elbow, V(0, -0.2, 0), 'an elbow']]) {
+  for (const [at, way, what] of [[V(0, 0.25, 0.06), V(0, -0.03, 0), 'the very top of the hood'], [V(0.2, 0.02, 0.08), V(-0.03, 0, 0), 'the side of it'], [V(0, 0.05, 0.3), V(0, 0, -0.04), 'the back of it'], [chest, V(0, 0, -0.4), 'the chest'], [elbow, V(0, -0.2, 0), 'an elbow']]) {
     assert.ok(swing(at, way), `${what} at ${at.toArray().map((x) => x.toFixed(2))}`);
   }
-  for (const [at, way, what] of [[V(0, 0.4, 0), V(0.3, 0, 0), 'over the head'], [V(0, 0, -0.45), V(0.3, 0, 0), 'in front of the face'], [V(-0.6, -0.1, 0), V(0, -0.2, 0), 'beside it']]) {
+  for (const [at, way, what] of [[V(0, 0.31, 0.06), V(0.3, 0, 0), 'over the head'], [V(0, 0, -0.18), V(0.3, 0, 0), 'in front of the face'], [V(-0.6, -0.1, 0), V(0, -0.2, 0), 'beside it']]) {
     assert.ok(!swing(at, way), what);
   }
   avatar.visible = false;
