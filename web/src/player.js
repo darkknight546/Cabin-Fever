@@ -17,6 +17,7 @@ const _v = new THREE.Vector3();
 const _s = new THREE.Vector3(1, 1, 1);
 const _u = new THREE.Vector3(), _t = new THREE.Vector3(), _r = new THREE.Quaternion();
 const GLOOM = 0.4;         // how dark it stays round you once you're out for the night
+const STEP = 0.5;          // metres up that a keyboard player takes in one stride
 
 // Where the hand's collision sphere sits in WebXR grip space: a little in front of the fist, at the palm.
 const VELOCITY_WINDOW = 0.08; // seconds of hand movement averaged into a throw
@@ -283,8 +284,10 @@ export class Player {
       const head = this.rig.position.clone().add(this.camera.position);
       this.rig.position.add(this.loco._sweepSlide(head, move, 0.25).moved);
     }
-    this.rig.position.y = 0;
-    this.loco.root.copy(this.rig.position);
+    // Your feet are on whatever is under them, and take a moment to get up or down to it.
+    const p = this.rig.position, ground = this.ctx.level?.groundAt?.(p.x, p.z, p.y + STEP) ?? 0;
+    p.y += Math.max(-6 * dt, Math.min(4 * dt, ground - p.y));
+    this.loco.root.copy(p);
     this.ctx.level?.desktopHoldDoor?.(this, this.keys.has('Space'));
 
     this.headPos.copy(this.rig.position).add(this.camera.position);

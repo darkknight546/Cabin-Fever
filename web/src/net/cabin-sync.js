@@ -55,6 +55,7 @@ export function cabinSnapshot(level) {
     fl: [lamp.slot ? level.entrances.indexOf(lamp.slot.entrance) : -1, r(lamp.charge * 100)], // which sill, how charged up
     ...Object.fromEntries(OWN.map(([key, kind]) => [key, whose(level.own[kind])])),
     ct: level.crates.mask,   // which crates are open
+    fi: level.fish.looks,    // what has been caught
     out: [...d.out],         // who is dead until morning
     cr: d.creatures.map(cr => [
       cr.root.visible ? 1 : 0, ...packV(cr.root.position), r(cr.root.rotation.y * 1000),
@@ -166,6 +167,7 @@ export class CabinMirror {
     }
     for (const [key, kind] of OWN) if (Array.isArray(s[key])) level.own[kind].forEach((it, i) => { it.belongs = typeof s[key][i] === 'string' && s[key][i] ? s[key][i] : null; });
     if (Number.isInteger(s.ct)) level.crates.mask = s.ct | (this.lidsPredicted > now ? level.crates.mask : 0);
+    if (Array.isArray(s.fi)) level.fish.looks = s.fi;
 
     // Creatures and the thing pretending to be a teammate: buffered, drawn smoothly.
     if (Array.isArray(s.cr)) s.cr.forEach((row, i) => { if (Array.isArray(row)) this.creatureBufs[i]?.push(t, row); });

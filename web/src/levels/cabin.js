@@ -15,6 +15,7 @@ import { Board, Hammer, BOARD_SIZE } from '../game/items.js';
 import { Flashlight } from '../game/flashlight.js';
 import { ShockSwitch } from '../game/shock.js';
 import { Torch, STROKE } from '../game/torch.js';
+import { FishStock } from '../game/fish.js';
 import { Director } from '../game/director.js';
 import { loadProp } from '../models.js';
 import { FloorMap, Ways } from '../game/nav.js';
@@ -735,6 +736,9 @@ export class CabinLevel extends Level {
     for (const c of [this.flashlight.hitbox, this.flashlight.rim]) this.addCollider(c);
     this.flashlight.clampTo(this.entrances.find((e) => e.id === 'back-window'));
     this.items.push(...this.own.torch);
+    // And what comes out of the lake.
+    this.fish = new FishStock(this);
+    this.items.push(...this.fish.all);
     // Hold a board up to a window or door and this shows where it'll go.
     this.place = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE.w, BOARD_SIZE.h, BOARD_SIZE.d),
       new THREE.MeshBasicMaterial({ color: 0xffd8a0, transparent: true, opacity: 0.22, depthWrite: false }));
@@ -756,8 +760,8 @@ export class CabinLevel extends Level {
   /** Metres from here to the outside of the cabin's walls (nothing in there, or on its roof). */
   outside(p) { return Math.hypot(Math.max(0, Math.abs(p.x) - HALF_X), Math.max(0, Math.abs(p.z) - HALF_Z)); }
 
-  /** Height of what you'd stand on at (x, z): the cabin floor, the porch, or the ground. */
-  groundAt(x, z) {
+  /** Height of what you'd stand on at (x, z): the cabin floor, the porch, or the ground. (y: about how high you are, if there's more than one.) */
+  groundAt(x, z, y = Infinity) {
     if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return FLOOR;
     if (x > PORCH.x0 && x < PORCH.x1 && z > PORCH.z0 && z < PORCH.z1) return PORCH.top;
     return 0;
@@ -870,6 +874,7 @@ export class CabinLevel extends Level {
       const at = this._placeFor(item.object.position);
       if (at && this._placeBoard(item, at.e, at.i)) return;
     }
+    if (item.kind === 'fish' && this.fish.putDown(item)) return;
     if (item === this.flashlight) {
       // (On a keyboard it goes to the window you're standing by.)
       const e = !mine ? null : this.ctx.renderer?.xr?.isPresenting ? item.sillFor(item.object.position) : item.sillBy(this.ctx.player.headPos);
@@ -1045,6 +1050,7 @@ export class CabinLevel extends Level {
   restock() {
     const rnd = Math.random;
     this.crates.morning();
+    this.fish.morning();
     for (const it of this.items) {
       if (it.kind !== 'board' || !it.broken || it.crate || it.slot || it.heldBy) continue;
       it.repair();
@@ -1402,6 +1408,7 @@ export class CabinLevel extends Level {
     this.flashlight.hands();
     for (const e of this.doors) e.shock.hands(dt);
     this.crates.update(dt);
+    this.fish.update(dt);
   }
 
   draw(eye, dir, fogFar) {

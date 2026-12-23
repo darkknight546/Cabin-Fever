@@ -1,7 +1,7 @@
 // The woods: the same for everyone, big, closed in all round, and open along the wire to the generator.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutForest, distanceToPath } from '../src/levels/forest-layout.js';
+import { layoutForest, distanceToPath, cutOut } from '../src/levels/forest-layout.js';
 import { GENERATOR, TRAIL, STAKES, WIRE_START } from '../src/levels/generator.js';
 
 // The cabin's woods, as src/levels/cabin.js asks for them.
@@ -53,4 +53,20 @@ test('the wire leads from the cabin to the generator, and the way beside it is c
 
 test('nothing grows through the cabin', () => {
   for (const it of all(HARD)) assert.ok(!OPTIONS.exclude(it.x, it.z, 0), `${it.x}, ${it.z}`);
+});
+
+test('taking things away afterwards leaves all the rest where it was', () => {
+  const pond = (it) => Math.hypot(it.x + 40, it.z - 40) < 15, by = layoutForest({ ...OPTIONS, without: pond, more: { stump: [{ x: -40, y: -2, z: 40, yaw: 0, sx: 1, sy: 1 }] } });
+  for (const [kind, list] of Object.entries(woods.kinds)) {
+    const left = list.filter((it) => !pond(it)), got = by.kinds[kind];
+    assert.deepEqual(got.slice(0, left.length), left, kind);
+    assert.equal(got.length - left.length, kind === 'stump' ? 1 : 0, kind);
+  }
+});
+
+test('the ground goes all the way round a hole in it, and nowhere over it', () => {
+  const holes = [[-90, -10, 20, 95], [1, 2, -3, 3]], left = cutOut([-100, 100, -100, 100], holes);
+  const over = (list, x, z) => list.filter(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1).length;
+  for (let x = -99.7; x < 100; x += 0.9) for (let z = -99.7; z < 100; z += 0.9) assert.equal(over(left, x, z), over(holes, x, z) ? 0 : 1, `${x}, ${z}`);
+  assert.deepEqual(cutOut([0, 1, 0, 1]), [[0, 1, 0, 1]]);
 });

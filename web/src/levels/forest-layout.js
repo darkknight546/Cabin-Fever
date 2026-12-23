@@ -86,6 +86,24 @@ export function layoutCliffs(radius, seed = 1) {
   return { radius, columns, footAt };
 }
 
+// ---------- the ground ----------
+
+/**
+ * A rectangle [x0, x1, z0, z1] with others cut out of it: the rectangles that are left.
+ * (The ground is one flat box, but for where a lake goes down into it, or a cellar.)
+ */
+export function cutOut(whole, holes = []) {
+  let left = [whole];
+  for (const [hx0, hx1, hz0, hz1] of holes) {
+    left = left.flatMap(([x0, x1, z0, z1]) => {
+      const a = Math.max(x0, hx0), b = Math.min(x1, hx1), c = Math.max(z0, hz0), d = Math.min(z1, hz1);
+      if (a >= b || c >= d) return [[x0, x1, z0, z1]];
+      return [[x0, x1, z0, c], [x0, x1, d, z1], [x0, a, c, d], [b, x1, c, d]].filter(([p, q, r, s]) => q - p > 1e-6 && s - r > 1e-6);
+    });
+  }
+  return left;
+}
+
 // ---------- the woods ----------
 
 const PINES = ['pine_tall', 'pine_medium', 'pine_medium', 'pine_scraggly'];
@@ -99,6 +117,9 @@ const DEAD = ['dead_tree_a', 'dead_tree_b'];
  *   exclude     (x, z, pad) => true where nothing may stand (a cabin)
  *   reserve     [[x, z, radius], ...] already taken by the level's own things
  *   paths       [{points: [[x, z], ...], width}] kept clear enough to walk
+ *   without     (thing, kind) => true for what's taken away again once everything has its place (it would
+ *               stand in the lake, say). All the rest stays exactly where it was.
+ *   more        {kind: [thing, ...]} put in by hand besides
  * }
  * Returns {radius, cliffs, kinds: {name: [{x, y, z, yaw, sx, sy, tiltX, tiltZ, shade: [r, g, b]}, ...]}}
  */
@@ -211,6 +232,9 @@ export function layoutForest(o = {}) {
     it.sz = it.sx * (0.6 + rnd() * 0.6);
   });
 
+  if (o.without) for (const [kind, list] of Object.entries(kinds)) kinds[kind] = list.filter((it) => !o.without(it, kind));
+  for (const [kind, list] of Object.entries(o.more || {})) kinds[kind] = [...kinds[kind] || [], ...list];
+
   return { radius, seed, cliffs, kinds };
 }
 
@@ -227,8 +251,8 @@ export function walkingRound(layout) {
   const solid = [], trees = [];
   for (const [kind, list] of Object.entries(layout.kinds)) {
     const tree = /^(pine|dead)_/.test(kind);
-    for (const { x, y, z, yaw, sx } of list) {
-      if (y > 0.5) continue; // up on the cliffs
+    for (const { x, y, z, yaw, sx, drowned } of list) {
+      if (y > 0.5 || drowned) continue; // up on the cliffs, or out in the water
       if (tree) {
         solid.push({ x, z, r: 0.33 * sx });
         trees.push({ x, z, r: 0.3 * sx, bare: kind.startsWith('dead') });
