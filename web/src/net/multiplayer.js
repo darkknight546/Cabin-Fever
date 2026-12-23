@@ -59,7 +59,7 @@ export class Multiplayer {
     this.sync = new GameSync(ctx, this.session, {
       voice: this.voice,
       remotes: this.remotes,
-      load: (kind, o) => (kind === 'cabin' ? start(cleanLength(o?.ls), cleanNight(o?.n)) : lobby()),
+      load: (kind, o) => (kind === 'cabin' ? start(cleanLength(o?.ls), cleanNight(o?.n), o?.s) : lobby()),
     });
     ctx.startMatch = (ls, n) => this.sync.requestLevel('cabin', { ls, n });
     ctx.goLobby = () => this.sync.requestLevel('lobby');

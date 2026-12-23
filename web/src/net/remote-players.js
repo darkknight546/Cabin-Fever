@@ -1,5 +1,6 @@
 // The other players: their cloaked figures, heads and hands, drawn slightly in the past so
-// they move smoothly between network updates, and their voices placed at their heads.
+// they move smoothly between network updates, and their voices placed at their heads. Someone who's
+// dead until morning can't be seen, only heard.
 import * as THREE from 'three';
 import { unpackPose } from './codec.js';
 import { ClockSync, SampleBuffer, lerpV, slerpQ, lerp } from './interp.js';
@@ -107,8 +108,9 @@ export class RemotePlayers {
   /**
    * @param {number} dt
    * @param {string} myLevel  level key of the local player; others elsewhere are hidden and muted
+   * @param {Set} [out]  the ids of those who are dead until morning
    */
-  update(dt, myLevel) {
+  update(dt, myLevel, out = null) {
     const t = this.now();
     this._occludeTimer -= dt;
     const checkWalls = this._occludeTimer <= 0;
@@ -118,7 +120,7 @@ export class RemotePlayers {
     for (const p of this.players.values()) {
       const fresh = t - p.lastHeard < HIDE_AFTER_MS;
       p.present = fresh && !!p.latest && p.latest.lv === myLevel;
-      p.avatar.visible = p.present;
+      p.avatar.visible = p.present && !out?.has(p.id);
       if (!p.present) { this.voice?.setPeerAudible(p.id, false); continue; }
 
       const at = p.clock.offset === null ? p.latest.t : t - p.clock.offset - DELAY_MS;

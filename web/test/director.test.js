@@ -1,0 +1,180 @@
+// The rules of a night: who comes to which entrance, who is dead until morning and when it's all over,
+// what the big flashlight does to whom, and what breaks down.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { Director } from '../src/game/director.js';
+import { RoundClock, NIGHTS } from '../src/game/round.js';
+import { CreatureBrain } from '../src/game/brain.js';
+import { Entrance } from '../src/game/barricade.js';
+import { CollisionWorld, BoxCollider } from '../src/collision.js';
+import { seeded } from '../src/levels/build.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+/** The cabin's five ways in. */
+function entrances() {
+  const at = (id, kind, x, z) => {
+    const n = V(x, 0, z).normalize();
+    return { id, name: id.replace('-', ' '), kind, model: new Entrance(id, kind, 3), boards: [null, null, null], center: V(x, 1.3, z), normal: n, bottom: 0.9, lastWatched: 0, door: kind === 'door' ? {} : null };
+  };
+  return [at('front-door', 'door', 0, 2.4), at('front-window', 'window', -1.6, 2.4), at('right-window', 'window', 2.9, 0), at('back-window', 'window', 1.4, -2.4), at('back-door', 'door', -1.4, -2.4)];
+}
+
+/** A director with nothing to draw: `heads` are the players, `said` everything anyone is told. */
+function director({ night = 1, phase = 'midnight', players = ['me'], open = entrances() } = {}) {
+  const d = Object.create(Director.prototype), said = [], heard = [];
+  const heads = players.map((id) => ({ id, pos: V(0, 0.7, 0), dir: V(0, 0, -1), me: id === 'me' }));
+  const monster = (extra) => ({ busy: false, state: 'away', entrance: null, root: { visible: false }, position: V(50, 0, 50), isAt: () => false, leave() { this.left = true; }, hide() {}, update() {}, animate() {}, facePos: (out) => out.copy(V(50, 1.8, 50)), ...extra });
+  Object.assign(d, {
+    clock: new RoundClock(1, night), brain: new CreatureBrain(seeded(5)), time: 100, powerOn: true, flicker: 0, endTimer: -1, dayTimer: -1, sunriseT: 0, out: new Set(),
+    attackers: [monster(), monster()], stilt: monster({ driveOff(p) { this.off = p; } }), crawler: monster({ raid(e) { this.at = e; }, hunt(h) { this.after = h; } }),
+    teammate: { group: { visible: false } }, knowledge: {},
+    level: { entrances: open, isInside: (p) => Math.abs(p.x) < 2.8 && Math.abs(p.z) < 2.3, breakers: { pos: V(2.5, 1.5, -2.2) }, generator: { pos: V(17, 0, -56) }, setLamps() {}, group: new THREE.Group() },
+    ctx: {
+      world: new CollisionWorld(), player: { id: 'me', banner: (a, b) => said.push([null, a, b]), fadeTo() {} }, scene: { fog: { far: 30 } }, goLobby() { d.wentHome = true; },
+      sfx: { play: (n) => heard.push(n), loop() {}, only() {} },
+      net: players.length > 1 ? { allHeads: () => heads, nameOf: (id) => id[0].toUpperCase() + id.slice(1), bannerFor: (id, a, b) => said.push([id, a, b]) } : null,
+    },
+    _applyLook() {},
+  });
+  d._newNight();
+  d.nextTeammate = d.nextVisit = d.nextFalseAlarm = 1e9;
+  while (d.clock.phase.id !== phase) d.clock.skipTo(d.clock.next.id);
+  if (!d.ctx.net) d._heads = () => heads;
+  return { d, heads, said, heard, open };
+}
+
+test('they try every way in, not always the same one; weak and neglected ones more', () => {
+  const { d, open } = director(), seen = new Map(open.map((e) => [e.id, 0]));
+  for (let i = 0; i < 1000; i++) { const e = d._choose(open); seen.set(e.id, seen.get(e.id) + 1); }
+  for (const [id, n] of seen) assert.ok(n > 120 && n < 280, `${id}: ${n} times in a thousand`);
+  // One boarded up and nailed tight, one nobody has been near for two minutes.
+  const [tight, neglected] = [open[2], open[3]];
+  for (const i of [0, 1, 2]) { tight.model.placeBoard(i); tight.model.hammer(i); tight.model.hammer(i); }
+  for (const e of open) e.lastWatched = d.time;
+  neglected.lastWatched = d.time - 120;
+  seen.forEach((n, id) => seen.set(id, 0));
+  for (let i = 0; i < 1000; i++) { const e = d._choose(open); seen.set(e.id, seen.get(e.id) + 1); }
+  assert.ok(seen.get(neglected.id) > 1.4 * seen.get(open[1].id) && seen.get(tight.id) < 0.6 * seen.get(open[1].id), JSON.stringify([...seen]));
+});
+
+test('the crawler goes for people outside, else for a door, never a window or a door a Hollow is at', () => {
+  const { d, heads, open } = director({ night: 3 }), doors = new Set();
+  for (let i = 0; i < 200; i++) { d.crawlerTimer = 0; d._crawlerTurn(1); doors.add(d.crawler.at.id); }
+  assert.deepEqual([...doors].sort(), ['back-door', 'front-door']);
+  d.attackers[0].entrance = open[0];
+  for (let i = 0; i < 50; i++) { d.crawlerTimer = 0; d._crawlerTurn(1); assert.equal(d.crawler.at.id, 'back-door'); }
+  assert.ok(!d.crawler.after);
+  heads[0].pos.set(9, 0.7, 9);
+  d.crawlerTimer = 0;
+  d._crawlerTurn(1);
+  assert.equal(d.crawler.after, heads[0]);
+  // Not before the third night.
+  const early = director({ night: 2 }).d;
+  early.crawlerTimer = 0;
+  early._crawlerTurn(1);
+  assert.ok(!early.crawler.at && !early.crawler.after);
+});
+
+test('playing with others, being caught puts only you out; the night is lost once everyone is dead', () => {
+  const { d, heads, said } = director({ players: ['me', 'birch', 'cedar'] });
+  d._caught(heads[1], d.attackers[0]);
+  assert.deepEqual(d.living().map((h) => h.id), ['me', 'cedar']);
+  assert.equal(d.clock.state, 'running');
+  assert.deepEqual(said.splice(0), ['me', 'cedar'].map((id) => [id, '', 'A Hollow got Birch. 2 of you are still alive.']));
+  d._caught(heads[1], d.attackers[0]); // (twice makes no difference)
+  assert.equal(said.length, 0);
+  d._caught(heads[0], d.crawler);
+  assert.equal(d.clock.state, 'running');
+  assert.deepEqual(said.splice(0), [['birch', '', 'The crawler got Me. One of you is still alive.'], ['cedar', '', 'The crawler got Me. You are the last one alive.']]);
+  d._caught(heads[2], d.stilt);
+  assert.equal(d.clock.state, 'lost');
+  assert.equal(d.clock.lostReason, 'Everyone is dead. The Stilt got Cedar last.');
+});
+
+test('playing alone, being caught is the end of it, wherever it happens', () => {
+  for (const [by, at, lights, reason] of [
+    ['attackers', V(0, 0.7, 0), true, 'A Hollow got you in the cabin.'], ['attackers', V(0, 0.7, 0), false, 'A Hollow got you in the dark.'],
+    ['crawler', V(6, 0.7, 6), true, 'The crawler got you outside the cabin.'], ['stilt', V(9, 0.7, -40), false, 'The Stilt got you in the woods.'],
+  ]) {
+    const { d, heads } = director();
+    d.powerOn = lights;
+    heads[0].pos.copy(at);
+    d._caught(heads[0], [d[by]].flat()[0]);
+    assert.deepEqual([d.clock.state, d.clock.lostReason], ['lost', reason]);
+  }
+});
+
+test('one getting in loses nothing: you are told, and the night goes on', () => {
+  const { d, said, open } = director();
+  d._gotIn(open[3]);
+  assert.equal(d.clock.state, 'running');
+  assert.deepEqual(said, [[null, 'IT GOT IN', 'Through the back window. It will hunt you until sunrise.']]);
+  d._gotIn(open[1]);
+  assert.equal(said.length, 1, 'said once, not over and over');
+});
+
+test('at sunrise everyone is back', () => {
+  const { d, heads } = director({ night: 2, phase: 'deepnight', players: ['me', 'birch'] });
+  d._caught(heads[1], d.attackers[0]);
+  assert.equal(d.living().length, 1);
+  d.clock.skipTo('sunrise');
+  d.clock.state = 'won';
+  d._win();
+  assert.equal(d.living().length, 2);
+  assert.ok(d.attackers.every((a) => a.left) && d.crawler.left && d.stilt.left, 'and all of them go');
+  assert.ok(d.dayTimer > 0 && d.clock.night < NIGHTS);
+});
+
+test('whoever was left has gone from the room: a while, and then it is lost', () => {
+  const { d, heads } = director({ players: ['me', 'birch'] });
+  d._caught(heads[0], d.attackers[0]);
+  heads.splice(1, 1); // the last living one leaves
+  for (let t = 0; t < 9; t += 0.1) d.update(0.1);
+  assert.equal(d.clock.state, 'running', 'they might be back');
+  for (let t = 0; t < 2; t += 0.1) d.update(0.1);
+  assert.deepEqual([d.clock.state, d.clock.lostReason], ['lost', 'Everyone is dead.']);
+});
+
+test('the big flashlight: Hollows at that window or in its beam run, boards do not hide them, walls do; the crawler laughs', () => {
+  const run = (setUp) => {
+    const { d, heard, open } = director(), e = open[3], hit = []; // the back window looks towards -Z
+    d.attackers.forEach((a, i) => { a.root.visible = true; a.dazzle = () => { hit.push(i); return true; }; });
+    setUp(d, e);
+    d.flashed(e);
+    return { hit, heard };
+  };
+  const face = (a, x, z) => { a.facePos = (out) => out.set(x, 1.7, z); };
+  assert.deepEqual(run((d, e) => { Object.assign(d.attackers[0], { entrance: e, state: 'attack' }); }).hit, [0], 'at the boards');
+  assert.deepEqual(run((d, e) => { Object.assign(d.attackers[1], { entrance: e, state: 'climb' }); }).hit, [1], 'on its way in');
+  assert.deepEqual(run((d) => { face(d.attackers[0], 2.5, -8); d.attackers[0].state = 'approach'; }).hit, [0], 'out there in front of it');
+  assert.deepEqual(run((d) => { face(d.attackers[0], 8, -3); }).hit, [], 'off to the side');
+  assert.deepEqual(run((d) => { face(d.attackers[0], 1.5, -20); }).hit, [], 'too far off');
+  assert.deepEqual(run((d) => { face(d.attackers[0], 1.4, 0); }).hit, [], 'behind it, in the cabin');
+  assert.deepEqual(run((d) => { face(d.attackers[0], 2, -8); d.attackers[0].state = 'leave'; }).hit, [], 'going already');
+  const wall = (kind) => (d) => {
+    face(d.attackers[0], 1.4, -8);
+    d.ctx.world.add(new BoxCollider(V(1.4, 1.3, -4), V(2, 2, 0.1), null, kind ? { kind } : null));
+  };
+  assert.deepEqual(run(wall(null)).hit, [], 'behind something');
+  assert.deepEqual(run(wall('board')).hit, [0], 'it shines between the boards');
+  const { hit, heard } = run((d, e) => { d.crawler.isAt = (x) => x === e; });
+  assert.deepEqual([hit, heard], [[], ['crawler_laugh']]);
+});
+
+test('it is the generator that breaks down, and starting it brings the lamps back', () => {
+  const { d, said, heard } = director();
+  d.stilt.position = V(20, 0, -50);
+  d._breakDown();
+  assert.equal(d.powerOn, false);
+  assert.match(said[0].join(' '), /GENERATOR/);
+  assert.doesNotMatch(said[0].join(' '), /breaker|fuse/i);
+  assert.match(d.statusLines()[2], /generator/);
+  d._breakDown();
+  assert.equal(said.length, 1);
+  d.restorePower();
+  assert.equal(d.powerOn, true);
+  assert.equal(d.stilt.off, d.level.generator.pos, 'the din of it drives the Stilt off');
+  assert.ok(heard.includes('power_off') && heard.includes('power_on'));
+});

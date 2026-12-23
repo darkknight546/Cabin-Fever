@@ -7,7 +7,8 @@
 // plus the sounds and messages its game makes.
 //
 // What you do with your own hands happens at once on your own headset (you hear your nail go
-// in straight away); the host then makes it real for everyone else.
+// in straight away); the host then makes it real for everyone else. Someone who's dead until
+// morning can't ask for anything.
 import * as THREE from 'three';
 import { packPose, packV, packPQ, unpackPQ, unpackV, levelKey, parseLevelKey, MM } from './codec.js';
 import { ClockSync, SampleBuffer, lerpV, slerpQ } from './interp.js';
@@ -22,15 +23,18 @@ const FULL_EVERY = 10;       // every 10th snapshot repeats every item, for anyo
 const GRAB_RETRY_MS = 1200;  // the host hasn't confirmed a grab by now: ask again
 const SIM_AFTER_RELEASE_MS = 700; // after you let go, your headset moves the item until the host catches up
 const LEFT_BEHIND_S = 2;     // the host drops what a player was holding once they've left the level this long
+const JUMPS = 2.5;           // metres an item can't go between two snapshots: it's been put there (a hammer called for)
+const HAMMER_REACH = 3;      // ...and as far as that can be from the one who called for it
 
-// Sounds each headset works out for itself and never sends: your own grabs, your own hand on the
-// dead fuse box, the defeat screen, and creature footsteps and murmurs (worked out from where each
+// Sounds each headset works out for itself and never sends: your own grabs, your own hand on something
+// that has no power, the defeat screen, and creature footsteps and murmurs (worked out from where each
 // listener is).
-export const LOCAL_ONLY = new Set(['grab', 'fuse_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near']);
+export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near']);
 // Sounds your own headset plays straight away for what your own hands did; the host sends them
 // to everyone else.
 export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed',
-  'hammer_knock', 'door_open', 'door_shut', 'door_swing', 'door_lock', 'door_unlock', 'door_locked']);
+  'hammer_knock', 'door_open', 'door_shut', 'door_swing', 'door_lock', 'door_unlock', 'door_locked',
+  'lamp_clamp', 'lamp_flash', 'lamp_charge', 'crate_open']);
 const DOOR_SEND_MS = 70; // a door you're swinging is sent to the host this often
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -51,17 +55,20 @@ export function levelKind(level) {
   return level.netKind || (level.director ? 'cabin' : 'lobby');
 }
 
-/** What another headset needs to build the same level: the night's length, and which night of the run. */
+/** What another headset needs to build the same level: the night's length, which night of the run, and where the crates are. */
 function levelOpts(level) {
   const c = level?.director?.clock;
-  return c ? { ls: c.lengthScale, n: c.night } : {};
+  return c ? { ls: c.lengthScale, n: c.night, s: level.seed } : {};
 }
 
 /** Level options from the network, cleaned. */
-const cleanOpts = (o) => ({ ls: cleanLength(o?.ls), n: cleanNight(o?.n) });
+const cleanOpts = (o) => ({ ls: cleanLength(o?.ls), n: cleanNight(o?.n), s: cleanSeed(o?.s) });
 
 /** A night's length from the network: 1 = full night, 0.5 = short. */
 export const cleanLength = (ls) => (typeof ls === 'number' && ls >= 0.1 && ls <= 3 ? ls : 1);
+
+/** Which places the supply crates are in, from the network (undefined: any). */
+export const cleanSeed = (s) => (Number.isInteger(s) && s >= 0 && s < 1e9 ? s : undefined);
 
 export class GameSync {
   /**
@@ -99,6 +106,7 @@ export class GameSync {
     this.origin = null;   // while handling a player's request: they already saw and heard it
     this.inUpdate = false;
     this.inLevelUpdate = false;
+    this.alone = false;   // what's happening is for this headset only (privately)
 
     this.spoke = new Set();  // players who've said something (so there's a voice to copy)
     this.muted = new Set();  // players whose voice you've muted
@@ -153,6 +161,13 @@ export class GameSync {
     else this._queueFx({ k: 'b', a: title || '', s: sub || '', c: color }, null, id);
   }
 
+  /** Something for this headset alone: what it plays, says or fades isn't sent to anyone, nor kept back on a guest's. */
+  privately(fn) {
+    const was = this.alone;
+    this.alone = true;
+    try { fn(); } finally { this.alone = was; }
+  }
+
   /** Mute (or unmute) one player's voice, for you only. */
   setMuted(id, on) {
     if (on) this.muted.add(id); else this.muted.delete(id);
@@ -181,7 +196,7 @@ export class GameSync {
     if (!this.level) return;
     const now = this.now();
     this._trackHeld(now);
-    this.remotes.update(dt, this.levelKey);
+    this.remotes.update(dt, this.levelKey, this.level.director?.out);
     this._collectHeads();
     this._updateItems(dt, now);
     if (this.voice) { this.voice.attach(); this.voice.update(dt); }
@@ -264,6 +279,23 @@ export class GameSync {
     };
     const restore = d.restorePower.bind(d);
     d.restorePower = () => { if (this.isClient) this.request({ b: 1 }); else restore(); };
+    // The big flashlight: whoever sets it off sees it at once, everyone else hears of it from the host.
+    const show = level.showFlash.bind(level), fire = level.fireFlash.bind(level);
+    level.showFlash = () => { show(); this._queueFx({ k: 'l' }); };
+    level.fireFlash = () => {
+      if (!this.isClient) { fire(); return; }
+      level.showFlash();
+      this.request({ fl: 1 });
+      this.mirror?.predictLamp();
+    };
+    const lid = level.openCrate.bind(level);
+    level.openCrate = (i) => {
+      lid(i);
+      if (this.isClient) { this.request({ ct: i }); this.mirror?.predictLids(); }
+    };
+    // Your own hammer comes when the host says so: it's the host's game that knows which is whose.
+    const summon = level.summonHammer.bind(level);
+    level.summonHammer = (id, pos, yaw) => { if (this.isClient) this.request({ sh: [...packV(pos), Math.round(yaw * 1000)] }); else summon(id, pos, yaw); };
     // Doors your own hands swing or bolt: a guest's headset shows it at once and asks the host.
     this.doorOut = new Map();
     this.doorSentAt = 0;
@@ -292,18 +324,16 @@ export class GameSync {
     const level = this.level;
     this.mirror = null;
     level.mirror = null;
-    const d = level.director;
     // The creatures were only being drawn here, without their plans: they carry on from where they stand.
-    for (const cr of d.creatures) cr.resume();
-    if (d.teammate) d.teammate.group.visible = false;
-    d.nextVisit = Math.max(d.nextVisit, 6);
+    level.director.resume();
+    level.crates?.tidy();
     level.items.forEach((it, i) => {
       const st = this.items[i];
       if (it.heldBy === 'remote' && !(st?.owner && this.session.peers.get(st.owner)?.hello)) {
         it.heldBy = null;
         if (st) st.owner = '';
       }
-      if (!it.heldBy && !it.slot) { it.resting = false; it.velocity?.set(0, 0, 0); } // settle where they are
+      if (!it.heldBy && !it.slot && it.object.visible) { it.resting = false; it.velocity?.set(0, 0, 0); } // settle where they are
     });
   }
 
@@ -381,6 +411,8 @@ export class GameSync {
     this.remotes.remove(id);
     this.spoke.delete(id);
     if (!this.level) return;
+    this.level.putAwayHammer?.(id);
+    this.level.director?.out.delete(id);
     this.level.items.forEach((it, i) => {
       const st = this.items[i];
       if (st?.owner !== id) return;
@@ -490,7 +522,7 @@ export class GameSync {
       let slot = null;
       if (it.slot) {
         slot = [this.level.entrances.indexOf(it.slot.entrance), it.slot.index];
-        this.mirror?.predict(it.slot.entrance, it.slot.index);
+        if (it.clamps) this.mirror?.predictLamp(); else this.mirror?.predict(it.slot.entrance, it.slot.index);
       } else st.simUntil = now + SIM_AFTER_RELEASE_MS;
       const v = it.velocity || _v.set(0, 0, 0);
       this.request({ r: [i, ...packPQ(it.object.position, it.object.quaternion), ...packV(v), slot] });
@@ -561,16 +593,15 @@ export class GameSync {
       const shake = it.shake || 0;
       if (shake > st.lastShake + 0.01) st.shakeSeq = (st.shakeSeq + 1) % 1000;
       st.lastShake = shake;
-      if (st.owner && it.heldBy === 'remote') {
-        const p = this.remotes.get(st.owner);
-        st.away = p?.present ? 0 : st.away + dt;
-        if (st.away > LEFT_BEHIND_S) {
-          st.owner = '';
-          it.heldBy = null;
-          it.resting = false;
-          it.velocity?.set(0, 0, 0);
-        }
-      }
+      // Whoever has it in their hand, or whose own it is (a hammer), has been gone for a while.
+      const whose = it.heldBy === 'remote' ? st.owner : it.belongs === this.myId || it.belongs === 'me' ? '' : it.belongs;
+      st.away = !whose || this.remotes.get(whose)?.present ? 0 : st.away + dt;
+      if (st.away <= LEFT_BEHIND_S) return;
+      st.owner = '';
+      if (it.belongs) { this.level.putAwayHammer(whose); return; }
+      it.heldBy = null;
+      it.resting = false;
+      it.velocity?.set(0, 0, 0);
     });
   }
 
@@ -580,13 +611,13 @@ export class GameSync {
     return '';
   }
 
-  /** [index, owner, flags, shake count, ...position and rotation if nobody is holding it] */
+  /** [index, owner, flags, shake count, ...position and rotation if nobody is holding it and it's there to be seen] */
   _itemRow(i, it, st) {
     const owner = this._ownerOf(it, st);
     const o = it.object;
     const flags = (it.resting ? 1 : 0) | (it.broken ? 2 : 0) | (o.visible === false ? 8 : 0);
     const row = [i, owner, flags, st.shakeSeq];
-    if (!owner) row.push(...packPQ(o.position, o.quaternion));
+    if (!owner && !(flags & 8)) row.push(...packPQ(o.position, o.quaternion));
     return row;
   }
 
@@ -602,7 +633,9 @@ export class GameSync {
       if (owner !== st.owner) { st.buf.clear(); st.owner = owner; }
       if ((flags & 2) && !it.broken && it.breakApart) it.breakApart();
       else if (!(flags & 2) && it.broken && it.repair) it.repair(); // a new night's supplies
-      it.object.visible = !(flags & 8);
+      const shown = !(flags & 8);
+      if (shown && !it.object.visible) st.buf.clear(); // it has just appeared: it doesn't come gliding in from somewhere
+      it.object.visible = shown;
       if (shake !== st.shakeSeen) {
         if (st.shakeSeen !== null && it.slot) it.shake = 0.3;
         st.shakeSeen = shake;
@@ -621,8 +654,10 @@ export class GameSync {
       }
       if (it.heldBy === 'remote') it.heldBy = null;
       if (row.length >= 11) {
+        const to = unpackPQ(row, 4), was = st.buf.latest?.pos;
         if (t - st.buf.latestTime > 500) st.buf.clear(); // after a quiet spell: don't glide from long ago
-        st.buf.push(t, unpackPQ(row, 4));
+        else if (was && Math.hypot(was.x - to.pos.x, was.y - to.pos.y, was.z - to.pos.z) > JUMPS) st.buf.clear();
+        st.buf.push(t, to);
       }
     }
   }
@@ -659,6 +694,7 @@ export class GameSync {
     const now = this.now();
     if (Number.isFinite(d.t)) this.hostClock.note(d.t, now);
     if (d.lv !== this.levelKey || !this.level) return; // not there yet
+    this._trackHeld(now); // (what you let go of since the last frame, before the host's older picture of it undoes that)
     if (d.cb && this.mirror) this.mirror.apply(d.cb, d.t);
     this._applyItems(d.it, d.t, now);
   }
@@ -667,22 +703,27 @@ export class GameSync {
 
   _onRequest(d, from) {
     if (!d || !this.isHost || !this.level || d.lv !== this.levelKey) return; // about a level we've left
-    const level = this.level;
+    const level = this.level, alive = !level.director?.out.has(from), cabin = alive && !!level.director;
+    const lamp = level.flashlight, flash = d.fl && cabin && lamp.slot && level.power && lamp.charge > 0.9; // (theirs may be a moment ahead)
     this.origin = from;
     try {
-      if (Number.isInteger(d.g)) this._hostGrab(d.g, from);
       if (Array.isArray(d.r)) this._hostRelease(d.r, from);
-      if (Array.isArray(d.n)) this._hostNail(d.n);
+      if (alive && Number.isInteger(d.g)) this._hostGrab(d.g, from);
+      if (cabin && Array.isArray(d.n)) this._hostNail(d.n);
       if (Array.isArray(d.kn)) this.ctx.sfx.play('hammer_knock', unpackV(d.kn), { volume: Math.min(1, num(d.kn[3], 50) / 100) });
-      if (Array.isArray(d.dm)) this._hostDoors(d.dm);
-      if (Array.isArray(d.lk)) this._hostLock(d.lk);
+      if (cabin && Array.isArray(d.dm)) this._hostDoors(d.dm);
+      if (cabin && Array.isArray(d.lk)) this._hostLock(d.lk);
+      if (cabin && Number.isInteger(d.ct)) level.openCrate(d.ct);
+      if (flash) level.showFlash();
     } finally { this.origin = null; }
     // These everyone sees and hears, the player who asked included.
     const was = this.inUpdate;
     this.inUpdate = true; // their messages and sounds go out like the game's own
     try {
-      if (d.b && level.director) level.director.restorePower();
-      if (Number.isInteger(d.hm) && level.director) level.hitMonster(d.hm);
+      if (cabin && d.b) level.director.restorePower();
+      if (cabin && Number.isInteger(d.hm)) level.hitMonster(d.hm);
+      if (cabin && Array.isArray(d.sh)) this._hostHammer(d.sh, from);
+      if (flash) level.director.flashed(lamp.slot.entrance);
       if (d.sk) this.ctx.skipPhase?.();
       if (d.carry && this.kind === 'lobby') this.ctx.carryOn?.();
       if (Array.isArray(d.go) && (d.go[0] === 'cabin' || d.go[0] === 'lobby')) this.requestLevel(d.go[0], d.go[1] || {});
@@ -691,9 +732,10 @@ export class GameSync {
 
   _hostGrab(i, from) {
     const it = this.level.items[i];
-    if (!it || it.slot) return;
+    if (!it || (it.slot && !it.clamps) || !it.object.visible || (it.belongs && it.belongs !== from)) return;
     const st = this._item(i);
     if (it.heldBy && !(it.heldBy === 'remote' && st.owner === from)) return; // someone has it
+    if (it.slot) it.unclamp();
     st.owner = from;
     st.away = 0;
     it.heldBy = 'remote';
@@ -711,13 +753,11 @@ export class GameSync {
     it.object.position.set(pos.x, pos.y, pos.z);
     it.object.quaternion.set(quat.x, quat.y, quat.z, quat.w);
     const vel = new THREE.Vector3(r[8] / MM, r[9] / MM, r[10] / MM);
-    // They put a board up: same slot as on their headset, if it's still free.
-    const slot = r[11];
-    if (it.kind === 'board' && Array.isArray(slot) && this.level.entrances) {
-      const e = this.level.entrances[slot[0]];
-      if (e && !it.broken && e.model.slots[slot[1]]?.state === 'empty' && this.level._placeBoard(it, e, slot[1])) return;
-    }
-    this.level.onRelease(it, vel);
+    // They put a board up: same slot as on their headset, if it's still free. Or the big flashlight on a sill.
+    const slot = r[11], e = Array.isArray(slot) ? this.level.entrances?.[slot[0]] : null;
+    if (e && it.clamps && e.kind === 'window') { this.level._clampLamp(e); return; }
+    if (e && it.kind === 'board' && !it.broken && e.model.slots[slot[1]]?.state === 'empty' && this.level._placeBoard(it, e, slot[1])) return;
+    this.level.onRelease(it, vel, false);
   }
 
   /** A guest swung doors with their hands: [[entrance, openness x 1000], ...]. */
@@ -725,18 +765,26 @@ export class GameSync {
     for (const item of list.slice(0, 4)) {
       if (!Array.isArray(item)) continue;
       const e = this.level.entrances?.[item[0] | 0];
-      if (!e?.door) continue;
+      if (!e?.door || this.level.director.crawler?.breaksIn(e)) continue;
       const open = Math.min(1, Math.max(0, num(item[1], 0) / 1000));
       if (open > e.model.openness + 1e-3 && !e.model.canOpen) continue; // bolted or boarded here
       this.level._setDoorOpen(e, open, false);
     }
   }
 
-  /** A guest worked a bolt: [entrance, 1 bolted | 0 drawn back]. */
+  /** A guest worked a bolt: [entrance, 1 bolted | 0 drawn back]. (Bolted already, but being picked: they threw it home again.) */
   _hostLock([ei, on]) {
     const e = this.level.entrances?.[ei | 0];
-    if (!e?.door || !!on === e.model.locked) return;
-    this.level.toggleLock(e, false);
+    if (!e?.door) return;
+    if (on && e.model.locked && e.door.picked > 0) this.level.workBolt(e, false);
+    else if (!!on !== e.model.locked) this.level.toggleLock(e, false);
+  }
+
+  /** A guest called for their own hammer: [x, y, z in mm, which way they're facing x 1000]. */
+  _hostHammer(row, from) {
+    if (row.length < 4 || !row.every(Number.isFinite)) return;
+    const at = new THREE.Vector3().copy(unpackV(row)), head = this.remotes.get(from)?.headPos;
+    if (head && head.distanceTo(at) < HAMMER_REACH) this.level.summonHammer(from, at, row[3] / 1000);
   }
 
   _hostNail([ei, si, nail]) {
@@ -755,6 +803,7 @@ export class GameSync {
     this._banner = player.banner.bind(player);
     this._fade = player.fadeTo.bind(player);
     sfx.play = (name, position = null, opts = {}) => {
+      if (this.alone) { this._play(name, position, opts); return; }
       const shared = !LOCAL_ONLY.has(name);
       if (shared && this._muting() && !PREDICTED.has(name)) return;
       this._play(name, position, opts);
@@ -762,14 +811,14 @@ export class GameSync {
       if (name === 'hammer_knock' && this.isClient) this.request({ kn: [...packV(position), Math.round((opts.volume ?? 1) * 100)] });
     };
     player.banner = (title, sub = '', color) => {
-      if (this._muting()) return;
+      if (this._muting() && !this.alone) return;
       this._banner(title, sub, color);
-      if (this.inUpdate) this._queueFx({ k: 'b', a: title || '', s: sub || '', c: color });
+      if (this.inUpdate && !this.alone) this._queueFx({ k: 'b', a: title || '', s: sub || '', c: color });
     };
     player.fadeTo = (opacity, seconds, color) => {
-      if (this._muting()) return;
+      if (this._muting() && !this.alone) return;
       this._fade(opacity, seconds, color);
-      if (this.inUpdate) this._queueFx({ k: 'f', o: opacity, d: seconds, c: color });
+      if (this.inUpdate && !this.alone) this._queueFx({ k: 'f', o: opacity, d: seconds, c: color });
     };
   }
 
@@ -824,6 +873,7 @@ export class GameSync {
       case 'f': this._fade(Math.min(1, Math.max(0, num(fx.o, 0))), num(fx.d, 0.6), num(fx.c, 0)); break;
       case 'm': this._playMimic(fx); break;
       case 'z': this._feelStrike(fx.e); break;
+      case 'l': this.level.flashlight?.goOff(); break;
     }
   }
 

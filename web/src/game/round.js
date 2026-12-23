@@ -2,7 +2,7 @@
 // times in a row. And when the power fails. Plain logic, no three.js, so it can be tested on its own.
 
 export const PHASES = [
-  { id: 'day', name: 'Day', duration: 300, hint: 'Gather boards. Learn the way to the generator.' },
+  { id: 'day', name: 'Day', duration: 300, hint: 'Find planks in the supply crates out in the woods. Learn the way to the generator.' },
   { id: 'dusk', name: 'Dusk', duration: 90, hint: 'Last light. Board up the cabin.' },
   { id: 'nightfall', name: 'Nightfall', duration: 90, hint: 'Strange noises and sightings begin.' },
   { id: 'midnight', name: 'Midnight', duration: 150, hint: 'It is testing your defenses.' },

@@ -1,8 +1,8 @@
 // The build menu: press B on the right controller. A small board opens in front of you, a
 // little to the right, listing what you can make or take out; touch an option with either hand
-// to get it. For now there's only the hammer, which goes straight into your right hand (or your
-// left, if the right one is full). The night goes on while it's open. B again, or walking away
-// from it, puts it away.
+// to get it. For now there's only your hammer (everyone has one of their own): it hangs in the air
+// where the board was, for you to take. The night goes on while it's open. B again, or walking
+// away from it, puts it away.
 import * as THREE from 'three';
 import { textPanel } from './levels/common.js';
 
@@ -128,8 +128,6 @@ export class BuildMenu {
     }
     if (!pressed) return;
     if (pressed.opt.disabled) { p.buzz(by, 0.2, 20); return; }
-    // Into the right hand (B is on the right controller) unless that's the one that touched it
-    // while holding something; the player decides which hand is free.
-    if (this.ctx.level?.equip?.(pressed.opt.id, 'right')) this.close();
+    if (this.ctx.level?.equip?.(pressed.opt.id, this.group.position)) this.close();
   }
 }

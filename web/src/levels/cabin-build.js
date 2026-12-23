@@ -20,6 +20,7 @@ const OUT_Z = HALF_Z + R, OUT_X = HALF_X + R;   // outer faces
 const IN_Z = HALF_Z - R, IN_X = HALF_X - R;     // inner faces
 const EAVE = 0.45, RAKE = 0.35;                 // roof overhangs
 const ROOF_T = 0.16;
+export const SILL = 0.27;      // how far a window's inner sill comes into the room, from the middle of the wall
 /** The front porch: deck extent and height, the railing posts, the gap in the railing by the step. */
 export const PORCH = (() => {
   const z0 = OUT_Z, z1 = OUT_Z + 1.75, x0 = -OUT_X - 0.25, x1 = OUT_X + 0.25;
@@ -149,9 +150,10 @@ export function buildWall(b, level, wall, ops) {
       const horiz = wall.along === 'x' ? [c.w + cw * 2, cw, ct] : [ct, cw, c.w + cw * 2];
       S.box('trim', horiz, xform(place(c.u, c.top + cw / 2, off)), 0.7);
       if (c.kind === 'window') {
-        // A deeper sill outside, a plain apron inside.
-        const sill = wall.along === 'x' ? [c.w + cw * 2.6, 0.04, face > 0 ? 0.1 : ct] : [face > 0 ? 0.1 : ct, 0.04, c.w + cw * 2.6];
-        S.box('trim', sill, xform(place(c.u, c.bottom - 0.02, off + face * (face > 0 ? 0.03 : 0))), 0.65);
+        // A sill outside, and a deeper one inside: wide enough to clamp the big flashlight to.
+        const from = R, to = face > 0 ? R + 0.1 : SILL, deep = to - from;
+        const sill = wall.along === 'x' ? [c.w + cw * 2.6, 0.04, deep] : [deep, 0.04, c.w + cw * 2.6];
+        S.box('trim', sill, xform(place(c.u, c.bottom - 0.02, face * (from + to) / 2)), 0.65);
       }
     }
   }

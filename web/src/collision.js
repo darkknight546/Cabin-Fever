@@ -395,6 +395,14 @@ export class SkinCollider extends Collider {
     this.world?.moved(this);
   }
 
+  /** It has moved (a lid swinging on its hinges). */
+  place(matrix) {
+    this.matrix.copy(matrix);
+    this.inverse.copy(matrix).invert();
+    this.refit();
+    return this;
+  }
+
   _reach(out) { out.x = this._size.x / 2; out.z = this._size.z / 2; }
 
   penetration(point, radius, outNormal) {

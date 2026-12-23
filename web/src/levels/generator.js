@@ -1,9 +1,9 @@
 // The generator, and the wire that leads to it.
 //
 // The cabin's lights run off an old diesel set in a lean-to a good way out in the back woods. Its
-// orange cable comes out of the fuse box through the back wall and runs off between the trees, hung
-// on low stakes with a band of reflective tape on each. When the lights die, follow the wire to the
-// end and throw the lever.
+// orange cable leaves the cabin through the back wall behind the breaker box and runs off between the
+// trees, hung on low stakes with a band of reflective tape on each. Now and then the thing breaks down:
+// then follow the wire to the end and throw the lever.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { paintedPanel } from './common.js';
@@ -11,7 +11,7 @@ import { Batch, box, log, projectUV, between, xform, seeded, solids } from './bu
 
 /** Where the lean-to stands. Its open side (+Z before turning) faces back down the trail. */
 export const GENERATOR = { x: 17.6, z: -56.3, yaw: -0.24, clearing: 5.2 };
-/** Where the cable leaves the cabin: through the back wall behind the fuse box. */
+/** Where the cable leaves the cabin: through the back wall behind the breaker box. */
 export const WIRE_START = [2.5, 1.15, -2.67];
 /** The stakes it hangs on, from the cabin to the lean-to. */
 export const STAKES = [
@@ -42,6 +42,8 @@ export function buildWire(b, level) {
       b.add('cable', new THREE.CylinderGeometry(r, r, s.length + r, 5, 1, true), s.matrix, 0xe0661c);
     }
   };
+  // In the cabin, out of the top of the breaker box and back through the wall.
+  cable([[2.6, 1.46, -2.325], [2.6, 1.525, -2.327], [2.6, 1.57, -2.35], [2.6, 1.59, -2.44]], 0.0085);
   // Out of the wall through a junction box, down to the ground, then stake to stake.
   const [wx, wy, wz] = WIRE_START;
   b.add('paint', box(0.18, 0.22, 0.09, 1), xform([wx, wy, wz + 0.01]), 0x4a4d52);

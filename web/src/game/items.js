@@ -1,9 +1,10 @@
-// Things you can pick up: planks and the hammer.
+// Things you can pick up: planks and hammers. (The big flashlight is one too: flashlight.js.)
 //
 // What you see is what counts. Your hand takes hold of what it touches, a plank is solid in exactly
 // its own shape, and the hammer stops at whatever its head comes down on. A plank on a window has a
 // nail started in each end, sticking out: hit it there and that nail goes in.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as PS1 from '../ps1.js';
 import { tex } from '../levels/common.js';
 import { BoxCollider } from '../collision.js';
@@ -16,14 +17,13 @@ const NAIL_X = BOARD_SIZE.w * 0.4;  // how far out from the middle of a plank it
 const NAIL_REACH = 0.15;            // a blow lands on a nail this far to either side of it, along the plank
 const NAIL_OUT = 0.042, NAIL_IN = 0.005; // how far a nail's head stands off the wood, before and after
 
-let boardMat, brokenMat, steelMat, handleMat, gripMat, nailMat, nailGeo;
+let boardMat, brokenMat, handleMat, metalMat, nailMat, nailGeo, hammerGeo;
 function mats() {
   if (boardMat) return;
   boardMat = PS1.material({ map: tex('Planks', 1, 0.25), color: 0xd8c4a0 });
   brokenMat = PS1.material({ map: tex('Planks', 0.5, 0.25), color: 0x6e5a44 });
-  steelMat = PS1.material({ color: 0x6a6d72 });
   handleMat = PS1.material({ map: tex('Bark', 0.3, 1), color: 0xc09a70 });
-  gripMat = PS1.material({ color: 0x3a2a20 });
+  metalMat = PS1.material({ vertexColors: true });
   nailMat = PS1.material({ color: 0xb8b2a6, emissive: 0x2c2822 }); // just bright enough to find in the dark
 }
 
@@ -32,6 +32,7 @@ const _w = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _m = new THREE.Matrix4();
 const _near = [];
 
 export class Grabbable {
@@ -45,6 +46,11 @@ export class Grabbable {
     this.boxes = boxes;
     this.feel = feel;
     this.heldBy = null; // 'left' | 'right' | 'desktop' | 'remote'
+    this.slot = null;   // where it's fixed: {entrance, index}, for a plank that's up or the flashlight on a sill
+    this.belongs = null; // the one player who can take it (their id), or null: anyone
+    this.hover = 0;     // seconds it goes on hanging in the air, waiting for someone to take it
+    this.grip = null;   // how it sits in a hand (a matrix), if it's a tool: it turns that way once you have hold of it
+    this.side = new THREE.Vector3(0, 0, 1); // it comes to rest with this side of it up, or down
     this.velocity = new THREE.Vector3();
     this.resting = true;
     this.restHeight = 0.02; // from the middle of it down to what it's lying on
@@ -70,7 +76,7 @@ export class Grabbable {
   layFlat() { this.object.quaternion.copy(this._flat(_q)); }
 
   _flat(out) {
-    _v.set(0, 0, 1).applyQuaternion(this.object.quaternion);
+    _v.copy(this.side).applyQuaternion(this.object.quaternion);
     return out.setFromUnitVectors(_v, _n.set(0, _v.y < 0 ? -1 : 1, 0)).multiply(this.object.quaternion);
   }
 
@@ -80,6 +86,8 @@ export class Grabbable {
    */
   updateLoose(dt, level) {
     this.bumped = 0;
+    if (this.heldBy || this.slot) this.hover = 0;
+    else if (this.hover > 0 && (this.hover -= dt) <= 0) this.resting = false; // nobody took it: it drops
     if (this.heldBy || this.resting) { this.falling = 0; return; }
     const o = this.object, p = o.position, v = this.velocity;
     this.falling += dt;
@@ -138,7 +146,6 @@ export class Board extends Grabbable {
     parent.add(mesh);
     super(mesh, 'board', [[[0, 0, 0], [w / 2, h / 2, d / 2]]],
       [-0.52, -0.26, 0, 0.26, 0.52].flatMap((x) => [[x, 0.06, 0], [x, -0.06, 0]]));
-    this.slot = null; // {entrance, index} when it's up on a window or door
     this.nails = [];
     this.home = 0;    // which of its nails are in: 1 the left one, 2 the right one
     this.broken = false;
@@ -218,28 +225,48 @@ export class Board extends Grabbable {
 // The hammer's head, in its own space (the handle runs along Y, the face looks along +X).
 const HEAD_Y = 0.17, HEAD_R = 0.021;
 const HEAD = [0.052, 0, -0.052];   // spheres along it: the face, the middle, the claw
+/** How a hammer sits in a fist: held near the end of its handle, the head on the thumb's side, its face away from you. */
+const IN_HAND = new THREE.Matrix4()
+  .makeBasis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(1, 0, 0)).setPosition(0, 0.01, -0.1);
 const SKIN = 0.002;
 const GIVE = 0.3;                  // your hand can go on this far without it (metres), then it comes through
+
+/** One geometry out of several, each in its own colour: [[geometry, 0xrrggbb], ...]. */
+export function coloured(parts) {
+  const c = new THREE.Color();
+  return mergeGeometries(parts.map(([geo, hex]) => {
+    const g = geo.index ? geo.toNonIndexed() : geo, col = new Float32Array(g.attributes.position.count * 3);
+    c.set(hex);
+    for (let i = 0; i < col.length; i += 3) c.toArray(col, i);
+    return g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }));
+}
+
+/** What a hammer is made of: the wooden handle, and everything on it. */
+function hammerShape() {
+  const steel = 0x6a6d72, parts = [[new THREE.CylinderGeometry(0.019, 0.018, 0.13, 7).translate(0, -0.11, 0), 0x3a2a20]];
+  // Face, neck, the eye the handle goes through, and the claw curving down at the back.
+  parts.push([new THREE.CylinderGeometry(0.02, 0.022, 0.03, 8).rotateZ(-Math.PI / 2).translate(0.058, HEAD_Y, 0), steel]);
+  parts.push([new THREE.CylinderGeometry(0.014, 0.016, 0.035, 8).rotateZ(-Math.PI / 2).translate(0.028, HEAD_Y, 0), steel]);
+  parts.push([new THREE.BoxGeometry(0.036, 0.046, 0.036).translate(0, HEAD_Y, 0), steel]);
+  for (const s of [-1, 1]) {
+    parts.push([new THREE.BoxGeometry(0.04, 0.016, 0.013).rotateZ(0.16).translate(-0.034, HEAD_Y + 0.006, s * 0.01), steel]);
+    parts.push([new THREE.BoxGeometry(0.036, 0.01, 0.011).rotateZ(0.62).translate(-0.066, HEAD_Y - 0.01, s * 0.012), steel]);
+  }
+  return [new THREE.CylinderGeometry(0.013, 0.016, 0.36, 7), coloured(parts)];
+}
 
 export class Hammer extends Grabbable {
   constructor(parent) {
     mats();
     const g = new THREE.Group();
-    const part = (geo, mat) => g.add(new THREE.Mesh(geo, mat));
-    part(new THREE.CylinderGeometry(0.013, 0.016, 0.36, 7), handleMat);
-    part(new THREE.CylinderGeometry(0.019, 0.018, 0.13, 7).translate(0, -0.11, 0), gripMat);
-    // Face, neck, the eye the handle goes through, and the claw curving down at the back.
-    part(new THREE.CylinderGeometry(0.02, 0.022, 0.03, 8).rotateZ(-Math.PI / 2).translate(0.058, HEAD_Y, 0), steelMat);
-    part(new THREE.CylinderGeometry(0.014, 0.016, 0.035, 8).rotateZ(-Math.PI / 2).translate(0.028, HEAD_Y, 0), steelMat);
-    part(new THREE.BoxGeometry(0.036, 0.046, 0.036).translate(0, HEAD_Y, 0), steelMat);
-    for (const s of [-1, 1]) {
-      part(new THREE.BoxGeometry(0.04, 0.016, 0.013).rotateZ(0.16).translate(-0.034, HEAD_Y + 0.006, s * 0.01), steelMat);
-      part(new THREE.BoxGeometry(0.036, 0.01, 0.011).rotateZ(0.62).translate(-0.066, HEAD_Y - 0.01, s * 0.012), steelMat);
-    }
+    hammerGeo ||= hammerShape(); // there's one for every player, all alike
+    g.add(new THREE.Mesh(hammerGeo[0], handleMat), new THREE.Mesh(hammerGeo[1], metalMat));
     parent.add(g);
     super(g, 'hammer', [[[0, 0, 0], [0.018, 0.18, 0.018]], [[-0.008, HEAD_Y, 0], [0.08, 0.023, 0.02]]],
       [[0, -0.16, 0], [0, 0, 0], [0.05, HEAD_Y, 0], [-0.05, HEAD_Y, 0]]);
     this.restHeight = 0.021;
+    this.grip = IN_HAND;
     this.headPos = new THREE.Vector3();      // the middle of its head, where it's shown
     this.lastHeadPos = new THREE.Vector3();  // and where that was a frame ago
     this.headVelocity = new THREE.Vector3(); // how fast your hand is swinging it
@@ -250,6 +277,20 @@ export class Hammer extends Grabbable {
     this._points = HEAD.map(() => new THREE.Vector3());
     this._through = [];
     this._following = this._touching = false;
+  }
+
+  /** Hang it in the air here for somebody to take: handle down, its face away from someone looking along `yaw`. */
+  hang(pos, yaw, seconds = 20) {
+    const tip = 0.4, s = Math.sin(tip), c = Math.cos(tip); // leaning away a little, as it would sit in your hand
+    _v.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+    _w.set(_v.x * c, -s, _v.z * c);                // its face
+    _n.set(_v.x * s, c, _v.z * s);                 // up its handle
+    this.object.quaternion.setFromRotationMatrix(_m.makeBasis(_w, _n, _d.crossVectors(_w, _n)));
+    this.object.position.copy(pos).addScaledVector(_n, 0.1); // your hand goes near the end of the handle
+    this.object.visible = true;
+    this.velocity.set(0, 0, 0);
+    this.resting = true;
+    this.hover = seconds;
   }
 
   /** Your hand has just taken hold of it. */
