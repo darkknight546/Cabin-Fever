@@ -19,7 +19,7 @@ const TRIGGER_REACH = 0.14;  // a hand this near to it can work its trigger
 const UP_TO = { along: 0.5, up: 0.45, into: 0.55, out: 0.3 }; // let go within this of its place on a sill, and it clamps on
 const LENS = 0.19, TILT = 0.17; // its glass, metres ahead of its middle; how far up it looks from a sill (radians)
 const ASIDE = 0.27;          // metres from the middle of a sill, so you can see past it to what it's pointed at
-const EMBER = { bright: 0.14, fades: 1.1, out: 2.6 }; // once it has flashed, it glows: how bright next to the flash itself, and for how long (seconds)
+const EMBER = { bright: 0.36, fades: 2, out: 4 }; // once it has flashed, it glows: how bright next to the flash itself, and for how long (seconds)
 const CABLE_OUT = new THREE.Vector3(0, -0.03, 0.17);
 
 /** From where it goes on a sill (its top edge, in the middle of the wall; -Z out of the window) to the flashlight clamped there. */
@@ -266,7 +266,7 @@ export class Flashlight extends Grabbable {
     this.ghost.visible = !!to;
     if (to) this.place(to).decompose(this.ghost.position, this.ghost.quaternion, _s);
 
-    this.label.visible = near && on;
+    this.label.visible = near && on && this.sinceFlash > EMBER.out; // (not in front of what it has just done)
     const text = !level.power ? 'No power' : this.charge < 1 ? 'Charging' : 'Trigger: flash';
     if (near && text !== this.text) { this.text = text; this.label.set([text, { text: 'Pull it off to move it', font: '26px system-ui, sans-serif' }]); }
   }
@@ -359,12 +359,13 @@ export class Flashlight extends Grabbable {
     const ember = this.slot ? this.ember : 0;
     this.glass.color.setRGB(warm, warm * 0.78, warm * 0.4).lerp(_c.setRGB(1, 0.62, 0.24), ember).lerp(_c.setHex(0xffffff), k);
     this.pilot.color.setHex(!on ? 0x0c0503 : this.ready ? 0x35d04c : 0xe0301a);
-    for (const b of this.beams) { b.visible = k > 0.01; b.material.color.setScalar(k); }
+    for (const b of this.beams) b.visible = k > 0.01;
     this.star.visible = false;
     if (k > 0.01) {
       // The glare of it, if there's nothing but boards between it and you.
       const { headPos } = this.level.ctx.player, e = this.slot.entrance, inside = this.level.isInside(headPos);
-      this.haze.value = inside ? 0 : 1; // (from in here you look along it)
+      this.haze.value = inside ? 0 : 1; // (from in here you look along it, and it's gone sooner)
+      for (const b of this.beams) b.material.color.setScalar(inside ? k * k : k);
       if (inside || _v.copy(headPos).sub(e.center).dot(e.normal) > 0.3) {
         this.star.visible = true;
         this.star.scale.setScalar((inside ? 0.7 : 2.8) * (0.5 + k / 2));

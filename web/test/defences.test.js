@@ -114,7 +114,7 @@ test('a flash, then a warm glow that dies away, and the lamp that lent it its li
   assert.deepEqual([lamp.shine(eye).k, lamp.shine(eye).white, lamp.returned], [1, 1, 0]);
   assert.ok(lamp.shine(eye).at.z < back.center.z - 0.2, 'from just outside');
   let was = 1, glowing = 0;
-  for (let t = 0.1; t < 5; t += DT) {
+  for (let t = 0.1; t < 5.5; t += DT) {
     frame();
     for (const at of [eye, outside]) {
       const { k, white } = lamp.shine(at) ?? { k: 0, white: 0 };
@@ -124,7 +124,7 @@ test('a flash, then a warm glow that dies away, and the lamp that lent it its li
     }
     if (lamp.shine(eye)) assert.equal(lamp.returned, 0, 'not both at once');
   }
-  assert.ok(glowing > 1 && glowing < 2.5, `warm for ${glowing.toFixed(1)} s`);
+  assert.ok(glowing > 2.8 && glowing < 4, `warm for ${glowing.toFixed(1)} s, for as long as there's a Hollow to be seen reeling and running`);
   assert.equal(lamp.shine(eye), null);
   assert.equal(lamp.returned, 1);
   lamp.goOff();

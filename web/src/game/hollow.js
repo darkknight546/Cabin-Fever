@@ -15,16 +15,17 @@
 import * as THREE from 'three';
 import { segmentBlocked } from '../collision.js';
 import { smoothstep, angleDiff } from './gait.js';
+import { Settle } from './feet.js';
 import { Walker, flat, rand, pick, pickTrunk, nearest, nearestOf } from './creature.js';
 
 export const HOLLOW = {
   name: 'hollow', snapScale: 0.15,
   gaits: { Walk: 1.3, Run: 2.8 }, stride: (v) => 1.5 * (Math.max(v, 0.3) / 1.3) ** 0.35,
   steer: { turnTime: 0.3, maxTurn: 3.2, accelTime: 0.5, brakeTime: 0.3, decel: 2.5 },
-  // (Dazzled and FallOut carry it some way themselves, so what follows them cuts in: gait.js.)
-  fades: { foot: 0.45, Peek: 0.6, Strike: 0.12, Flinch: 0.12, ClimbIn: 0.4, Dazzled: [0.08, 0], FallOut: 0, Flee: 0.2 },
-  once: ['Strike', 'Flinch', 'ClimbIn', 'Dazzled', 'FallOut'], standIn: { Dazzled: 'Flinch', FallOut: 'Flinch', Flee: 'Walk' },
-  paced: { Flee: 4.8 }, lands: { Flee: [0.05, 0.22] },
+  // (Dazzled and FallOut carry it some way themselves, so they cut in, and so does what follows them.)
+  fades: { foot: 0.45, Peek: 0.6, Strike: 0.12, Flinch: 0.12, ClimbIn: 0.4, Dazzled: 0, FallOut: 0 },
+  once: ['Strike', 'Flinch', 'ClimbIn', 'Dazzled', 'FallOut'],
+  paced: { Flee: 4.8 }, lands: { Flee: [0, 0.5, 1, 1.5].flatMap((stride) => [0.01, 0.05, 0.32, 0.36].map((t) => stride + t)) },
   legs: [['ThighL', 'ShinL', 'FootL', ['Toe1aL', 'Toe0aL', 'Toe2aL']], ['ThighR', 'ShinR', 'FootR', ['Toe1aR', 'Toe0aR', 'Toe2aR']]],
   neck: ['neck2', 'neck4', 'head'], look: { side: 1.1, up: 0.5, time: 0.4 }, face: [0, 0.11, 0.13],
   feet: { lift: 0.13, speed: 1.3 },
@@ -38,7 +39,7 @@ const GATHERS = 1.4;     // seconds it takes to straighten up and look round onc
 const AFTER = 2.6;       // ...and to look up again from somebody it has caught
 const ROAM = 16;         // one that hasn't been in goes after anyone this near the middle of the cabin
 const ACROSS = 2.3;      // metres from the spot outside a window to the one inside it
-const ASTRIDE = 0.25;    // this far over a sill, it has its weight on it
+const ASTRIDE = 0.34;    // this far over a sill, it's more in than out
 const TOO_LATE = 0.6;    // ...and this far, a light in its eyes won't stop it any more
 const LEAN = 0.5;        // metres it steps out from behind a trunk to look round it
 const LOOKS = 1.8;       // seconds it looks for
@@ -59,10 +60,12 @@ const THROUGH = new THREE.CubicInterpolant(
  */
 export const REELS = {
   Dazzled: { length: 2.4, spins: 1.88, round: 2.05, back: 1, cries: [[0.12, 'hollow_screech'], [1.85, 'hollow_yelp']] },
-  FallOut: { length: 2.8, spins: 2.28, round: 2.45, back: 1, cries: [[0.12, 'hollow_screech'], [0.64, 'hollow_falls'], [2.25, 'hollow_yelp']] },
+  FallOut: { length: 2.8, spins: 0.9, round: 2.25, back: 1, cries: [[0.12, 'hollow_screech'], [0.63, 'hollow_falls'], [2.2, 'hollow_yelp']] },
 };
+const SETTLES = 0.15;    // seconds it takes from however it was held into the way one of those begins
 const LOUD = { hollow_screech: 1.15, hollow_yelp: 0.9, hollow_falls: 1 };
 const RUNS = { turnTime: 0.25, maxTurn: 2.6, accelTime: 0.2, keeps: 0.85 }; // how it goes on all fours (gait.js): flat out, in wide curves
+const BERTH = 0.45;      // metres it needs to get past a post like that
 const VEER = 1.35;       // radians it can turn as it spins, besides the half circle that's in the clip
 const CARRIED = new Set(['Dazzled', 'FallOut', 'Flee']); // these hold its body and put its feet down themselves
 
@@ -89,14 +92,24 @@ export class Hollow extends Walker {
   dress(model) {
     super.dress(model);
     this.spine = ['pelvis', 'neck1'].map((n) => model.scene.getObjectByName(n));
+    const bones = [];
+    this.spine[0].traverse((o) => { if (o.isBone) bones.push(o); });
+    this.settle = new Settle(bones, SETTLES);
+  }
+
+  animate(dt, heads) {
+    if (this.root.visible !== this._shown) this.settle?.stop(); // (it wasn't here to be seen until now)
+    this.settle?.undo();
+    super.animate(dt, heads);
+    if (this.root.visible) this.settle?.add(dt);
   }
 
   play(name, again = false) {
     if (name !== this._wanted) {
       if (name === 'ClimbIn') this.climbT = 0;
       // Off the sill half way over: its feet are back where they came from (or down on the other side already).
-      else if (this._wanted === 'ClimbIn' && this.climbT < 1) this.across = name in REELS || this.climbT < 0.5 ? 0 : ACROSS;
-      if (name === 'FallOut') { this.climbing = 0; this.carried = 1; } // (it begins on the sill)
+      else if (this._wanted === 'ClimbIn' && this.climbT < 1) this.across = this.climbT < 0.5 ? 0 : ACROSS;
+      if (name in REELS) { this.settle?.begin(); this.climbing = 0; this.carried = 1; }
     }
     super.play(name, again);
   }
@@ -113,8 +126,8 @@ export class Hollow extends Walker {
 
   _hold(dt, speed) {
     super._hold(dt, speed);
-    const b = this.body, { clamp } = THREE.MathUtils, reeling = this._wanted in REELS;
-    this.carried = clamp(this.carried + (CARRIED.has(this.blend?.active) ? dt / 0.1 : -dt / 0.3), 0, 1);
+    const b = this.body, { clamp } = THREE.MathUtils;
+    this.carried = CARRIED.has(this.blend?.active) ? 1 : Math.max(0, this.carried - dt / 0.3);
     if (this.carried > 0) {
       const own = 1 - smoothstep(this.carried);
       b.rotation.set(b.rotation.x * own, 0, b.rotation.z * own);
@@ -122,7 +135,7 @@ export class Hollow extends Walker {
     }
     const through = this._wanted === 'ClimbIn';
     if (through) { this.climbT = Math.min(1, this.climbT + dt / CLIMB); this.across = ACROSS * smoothstep(this.climbT); }
-    this.climbing = clamp(this.climbing + (through ? dt / 0.2 : -dt / (reeling ? 0.12 : 0.3)), 0, 1);
+    this.climbing = clamp(this.climbing + (through ? dt / 0.2 : -dt / 0.3), 0, 1);
     if (this.climbing <= 0) return;
     const [along, up, bend] = THROUGH.evaluate(this.climbT), k = smoothstep(this.climbing), hip = this.kind.hips;
     // Bent over at the hips, which go where THROUGH says; the rest of it follows them.
@@ -637,7 +650,7 @@ export class Hollow extends Walker {
   _wayOff(ctx, yaw) {
     const p = this.root.position;
     this.awayTo = this._treeAway(ctx, _v.set(-Math.sin(yaw), 0, -Math.cos(yaw)));
-    const first = ctx.ways.offPorch(p, this.kind.room) || ctx.ways.route(p, this.awayTo)?.[0] || this.awayTo;
+    const first = ctx.ways.offPorch(p, BERTH) || ctx.ways.route(p, this.awayTo)?.[0] || this.awayTo;
     return THREE.MathUtils.clamp(angleDiff(yaw, Math.atan2(p.x - first.x, p.z - first.z)), -VEER, VEER);
   }
 
@@ -658,7 +671,7 @@ export class Hollow extends Walker {
     this.cries = this.cries.map((t) => t - dt).filter((t) => { if (t <= 0) this._cry('hollow_yelp'); return t > 0; });
     if (!this.awayTo) this.awayTo = this._treeAway(ctx);
     if (ctx.ways.close(p)) { // off the porch by the gap in its railing, and well clear of that, all in one go
-      const gap = ctx.ways.offPorch(p, this.kind.room);
+      const gap = ctx.ways.offPorch(p, BERTH);
       this._step(dt, gap && flat(p, gap) > 0.9 ? gap : this.awayTo, speed, { stop: false });
     } else if (this._travel(dt, this.awayTo, speed, ctx, { stop: false, reach: 1 })) this.awayTo = this._treeAway(ctx);
   }
