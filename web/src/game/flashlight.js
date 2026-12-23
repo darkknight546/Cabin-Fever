@@ -69,6 +69,16 @@ function beam() {
   return parts;
 }
 
+/** Makes a beam soft at its edges, brightest where you look straight through it, as far as uHaze says (0 to 1). */
+function hazy(shader, uHaze) {
+  shader.uniforms.uHaze = uHaze;
+  const add = (code, at, more) => code.replace(`#include <${at}>`, more);
+  shader.vertexShader = add(add(shader.vertexShader, 'common', '#include <common>\nvarying vec3 vSide, vRay;'),
+    'project_vertex', '#include <project_vertex>\nvSide = normalMatrix * normal; vRay = mvPosition.xyz;');
+  shader.fragmentShader = add(add(shader.fragmentShader, 'common', '#include <common>\nvarying vec3 vSide, vRay;\nuniform float uHaze;'),
+    'opaque_fragment', 'outgoingLight *= mix(1.0, smoothstep(0.0, 0.75, abs(dot(normalize(vSide), normalize(vRay)))), uHaze);\n#include <opaque_fragment>');
+}
+
 /** A soft round glow. */
 function glowTexture() {
   const c = document.createElement('canvas');
@@ -108,8 +118,10 @@ export class Flashlight extends Grabbable {
     g.add(new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6).translate(0.034, 0.03, 0.172), this.pilot));
 
     const add = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false };
+    this.haze = { value: 0 };
     this.beams = beam().map((geo) => {
       const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ ...add, vertexColors: true, side: THREE.DoubleSide }));
+      m.material.onBeforeCompile = (shader) => hazy(shader, this.haze);
       m.visible = false;
       g.add(m);
       return m;
@@ -352,6 +364,7 @@ export class Flashlight extends Grabbable {
     if (k > 0.01) {
       // The glare of it, if there's nothing but boards between it and you.
       const { headPos } = this.level.ctx.player, e = this.slot.entrance, inside = this.level.isInside(headPos);
+      this.haze.value = inside ? 0 : 1; // (from in here you look along it)
       if (inside || _v.copy(headPos).sub(e.center).dot(e.normal) > 0.3) {
         this.star.visible = true;
         this.star.scale.setScalar((inside ? 0.7 : 2.8) * (0.5 + k / 2));

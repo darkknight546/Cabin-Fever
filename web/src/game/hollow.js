@@ -52,13 +52,14 @@ const THROUGH = new THREE.CubicInterpolant(
 
 /**
  * The big flashlight in its face. Dazzled: it reels back from where it stands, clawing at its mask. FallOut:
- * it was astride the sill, and comes down on its back outside. Both then spin it round to its right and down
- * onto its hands, `back` metres behind where it stood, as Flee begins. In seconds from their start: how long
- * they are, when it starts to spin and when it's all but round, and what there is to hear.
+ * it was astride the sill, and comes down on its back outside. Both then whirl it round to its right and off,
+ * and end `back` metres behind where it stood, in full flight, as Flee begins. In seconds from their start:
+ * how long they are, between when the game may turn it further than that (while it whirls, and before it
+ * comes to the railing), and what there is to hear.
  */
 export const REELS = {
-  Dazzled: { length: 2.4, spins: 1.85, round: 2.2, back: 0.3, cries: [[0.12, 'hollow_screech'], [1.85, 'hollow_yelp']] },
-  FallOut: { length: 2.8, spins: 2.25, round: 2.6, back: 0.3, cries: [[0.12, 'hollow_screech'], [0.64, 'hollow_falls'], [2.25, 'hollow_yelp']] },
+  Dazzled: { length: 2.4, spins: 1.88, round: 2.05, back: 1, cries: [[0.12, 'hollow_screech'], [1.85, 'hollow_yelp']] },
+  FallOut: { length: 2.8, spins: 2.28, round: 2.45, back: 1, cries: [[0.12, 'hollow_screech'], [0.64, 'hollow_falls'], [2.25, 'hollow_yelp']] },
 };
 const LOUD = { hollow_screech: 1.15, hollow_yelp: 0.9, hollow_falls: 1 };
 const RUNS = { turnTime: 0.25, maxTurn: 2.6, accelTime: 0.2, keeps: 0.85 }; // how it goes on all fours (gait.js): flat out, in wide curves
