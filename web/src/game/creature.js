@@ -92,6 +92,8 @@ export class Walker {
    *   steer: how it turns and gets going (gait.js)      legs, neck: bone names (feet.js)
    *   face: where its face is, from the last of its neck bones (metres, in that bone's axes)
    *   feet: how it lifts its feet (feet.js)
+   *   paced: {clip: metres a second}, for a gallop on hands and feet that the clip puts down itself, and
+   *   lands: {clip: when in it they come down, seconds}, to be heard
    *   lean, recoil, lunge: how much it leans into its walk, back from a blow and into its own (radians, metres)
    *   fades, once, pingPong, standIn: how its clips are played (gait.js)
    *   height, hips, girth: its size, metres             room: what it needs either side to walk
@@ -154,8 +156,8 @@ export class Walker {
     const mixer = new THREE.AnimationMixer(m);
     for (const a of animations) this.actions[a.name] = mixer.clipAction(a);
     this.blend = new ClipBlend(mixer, this.actions, {
-      gaits: kind.gaits, stride: this.feet ? kind.stride : null, band: kind.band, fades: kind.fades,
-      once: kind.once || ['Scream', 'Strike', 'Flinch', 'ClimbIn'], pingPong: kind.pingPong || ['Peek'],
+      gaits: kind.gaits, stride: this.feet ? kind.stride : null, band: kind.band, paced: kind.paced, fades: kind.fades,
+      once: kind.once || ['Strike', 'Flinch', 'ClimbIn'], pingPong: kind.pingPong || ['Peek'],
       standIn: { Flinch: 'Idle', ClimbIn: 'Idle', Strike: 'Idle', ...kind.standIn },
     });
     this.blend.play(this._wanted || 'Idle');
@@ -174,6 +176,16 @@ export class Walker {
 
   _start(name) { this.blend?.play(name, true); }
 
+  /**
+   * A clip that carried its body some way is over, and it has just been put where that left it: into the
+   * next one here and now, or it would be drawn once in the wrong place.
+   */
+  _carryOn(name, heads) {
+    this.play(name);
+    this.gauge.reset();
+    this.animate(0, heads);
+  }
+
   /** @param heads  every player's head: {pos}. It looks at the nearest. */
   animate(dt, heads = []) {
     const shown = this.root.visible;
@@ -189,7 +201,7 @@ export class Walker {
     const speed = this.gauge.update(dt, this.root.position, this.root.rotation.y);
     this.pose?.undo();
     if (this.feet && this.blend.moving(Math.abs(speed)) < 0.02) this.blend.cue(this.feet.first);
-    this.blend?.update(dt, speed);
+    this.blend?.update(dt, speed, this.gauge.gone);
     this.pose?.keep();
     for (const k in this._since) this._since[k] += dt;
     this._hold(dt, speed);
@@ -200,6 +212,7 @@ export class Walker {
         on: this.afoot, groundAt: (x, z) => this.level.groundAt(x, z),
       });
     }
+    this._landings();
     this.head?.update(dt, this.gaze(heads));
     this._fitHitbox();
   }
@@ -271,6 +284,16 @@ export class Walker {
     if (!this._ear || flat(this._ear, at) > 18) return;
     const { volume, rate } = this.kind.step;
     this.sfx.play('creature_step', at, { volume: volume * rand(0.85, 1.1), rate: rate * rand(0.93, 1.07) });
+  }
+
+  /** A gallop's own: each time the clip puts a hand or a foot down. */
+  _landings() {
+    const name = this.blend?.active, lands = this.kind.lands?.[name], action = lands && this.blend.actions[name];
+    const was = this._beat;
+    this._beat = action ? action.time : null;
+    if (!action || was === null || was === undefined) return;
+    const round = action.getClip().duration, since = (t) => (t - was + round) % round;
+    for (const t of lands) if (since(t) > 0 && since(t) <= since(action.time)) this._footfall(this.root.position);
   }
 
   _sounds(dt, ctx) {
@@ -349,10 +372,10 @@ export class Walker {
     return d > ctx.sight + 8 || (d > 24 && !this.inView(ctx, p.x, p.z));
   }
 
-  /** A trunk well out in the woods to walk away to: ahead of it rather than back past anyone. */
-  _treeAway(ctx) {
+  /** A trunk well out in the woods to make off to: ahead of it rather than back past anyone, or the way `along` points. */
+  _treeAway(ctx, along = null) {
     const p = this.root.position, h = nearest(ctx.heads, p)?.pos ?? p;
-    const ax = p.x - h.x + p.x * 0.5, az = p.z - h.z + p.z * 0.5, al = Math.hypot(ax, az) || 1;
+    const ax = along ? along.x : p.x - h.x + p.x * 0.5, az = along ? along.z : p.z - h.z + p.z * 0.5, al = Math.hypot(ax, az) || 1;
     let best = null, bs = -Infinity;
     for (const t of this.trees) {
       const dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz);
@@ -372,6 +395,9 @@ export class Walker {
 
   // ---------- getting about ----------
 
+  /** The clip it gets about with. */
+  get going() { return 'Walk'; }
+
   /** One frame of walking straight for a spot, but round any trunks, rocks and logs. True once there. */
   _step(dt, to, speed, { stop = true, reach } = {}) {
     const p = this.root.position, held = this._held;
@@ -380,7 +406,7 @@ export class Walker {
     else if ((held.time += dt) > 3) { held.time = 0; held.squeeze = 2; }
     held.squeeze -= dt;
     dodge(p, to, held.squeeze > 0 ? [] : this.woods.around(p.x, p.z, 7, this._near), this.kind.room, this._memo, _to);
-    this.play('Walk');
+    this.play(this.going);
     if (_to.x === to.x && _to.z === to.z) return this.steer.toward(dt, to, speed, { stop, reach: reach ?? (stop ? 0.1 : 0.3) });
     this.steer.toward(dt, _to, speed, { stop: false, reach: 0.05 });
     return false;

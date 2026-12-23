@@ -67,6 +67,7 @@ const WALLS = {
   right: { along: 'z', fixed: HALF_X, normal: new THREE.Vector3(1, 0, 0), from: -HALF_Z, to: HALF_Z },
 };
 
+const FLASH = new THREE.Color(0xf2f6ff);
 const _v = new THREE.Vector3();
 const _k = new THREE.Vector3();
 
@@ -139,6 +140,7 @@ export class CabinLevel extends Level {
       porch: [PORCH.x0, PORCH.x1, PORCH.z0, PORCH.z1],
       gate: { x: PORCH.stepX, z: PORCH.z1 + 0.7 },
       porchIn: { x: PORCH.stepX, z: PORCH.z1 - 0.5 },
+      gap: [PORCH.posts[1], PORCH.posts[2], PORCH.postZ],
     };
     const body = 0.24, near = [];
     const floor = new FloorMap([-IN_X, IN_X, -IN_Z, IN_Z], (x, z) => {
@@ -694,10 +696,13 @@ export class CabinLevel extends Level {
     // big flashlight while it lasts, and to the generator's work lamp, which is never near both.
     const { light } = lent, flash = this.flashlight.shine(eye), away = eye.distanceTo(this.generator.lampPos) < 32;
     light.position.copy(flash ? flash.at : away ? this.generator.lampPos : lent.home);
-    light.color.setHex(flash ? 0xf2f6ff : 0xffb060);
+    light.color.setHex(0xffb060);
     light.distance = flash ? 36 : 9;
     light.decay = flash ? 1.1 : 1.4;
-    if (flash) light.intensity = (this.isInside(eye) ? 38 : 95) * flash.k; // (it's pointing the other way, if you're in here)
+    if (flash) {
+      light.color.lerp(FLASH, flash.white);
+      light.intensity = (this.isInside(eye) ? 38 : 95) * flash.k; // (it's pointing the other way, if you're in here)
+    } else light.intensity *= this.flashlight.returned;
   }
 
   /**

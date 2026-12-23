@@ -326,7 +326,7 @@ export class Crawler extends Walker {
         break;
       case 'burst':
         if (this.burstT < 1) break;
-        this._land();
+        this._land(ctx.heads);
         this.gotIn = true;
         if (this.fleeing) this._flee(); else this._look(LANDED_PAUSE);
         break;
@@ -618,7 +618,7 @@ export class Crawler extends Walker {
   }
 
   /** Through: it stands where BurstIn put it down. */
-  _land() {
+  _land(heads) {
     const e = this.entrance, p = this.root.position, n = e.normal;
     this._spot(e, 0, p);
     p.x += -n.x * THROUGH.on + n.z * THROUGH.side;
@@ -626,7 +626,7 @@ export class Crawler extends Walker {
     p.y = this.level.groundAt(p.x, p.z);
     this.entrance = null;
     this.steer.reset();
-    this.play('Idle'); // cuts (the travel is baked in)
+    this._carryOn('Idle', heads); // cuts (the travel is baked in)
   }
 
   // ---------- once it's in ----------

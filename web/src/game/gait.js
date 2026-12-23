@@ -52,9 +52,10 @@ export class Steer {
    * @param opts.accelTime roughly how long it takes to get up to speed, seconds
    * @param opts.brakeTime roughly how long it takes to stop, seconds
    * @param opts.decel     how hard it slows to stop on a spot, metres per second per second
+   * @param opts.keeps     how much of its speed it keeps however sharp the turn, 0..1 (then it goes round in a curve)
    */
-  constructor(root, { turnTime = 0.3, maxTurn = 4, accelTime = 0.45, brakeTime = 0.25, decel = 3 } = {}) {
-    Object.assign(this, { root, turnTime, maxTurn, accelTime, brakeTime, decel });
+  constructor(root, { turnTime = 0.3, maxTurn = 4, accelTime = 0.45, brakeTime = 0.25, decel = 3, keeps = 0 } = {}) {
+    Object.assign(this, { root, turnTime, maxTurn, accelTime, brakeTime, decel, keeps });
     this.speed = 0;      // metres a second over the ground, right now
     this.yawGoal = null; // the way it's turning to face (null: leave it)
     this._turn = { v: 0 };
@@ -98,7 +99,7 @@ export class Steer {
     _d.divideScalar(dist);
     this.yawGoal = Math.atan2(-_d.x, -_d.z);
     const off = Math.abs(angleDiff(this.root.rotation.y, this.yawGoal));
-    let want = speed * smoothstep(clamp((Math.cos(off) - 0.1) / 0.8, 0, 1));
+    let want = speed * Math.max(this.keeps, smoothstep(clamp((Math.cos(off) - 0.1) / 0.8, 0, 1)));
     // To stop on the spot it slows steadily over the last stretch (no faster than it could stop from).
     const cap = stop ? Math.sqrt(2 * this.decel * Math.max(0, dist - reach)) + 0.12 : Infinity;
     want = Math.min(want, cap);
@@ -164,8 +165,11 @@ export class ClipBlend {
    *                       slower than `down`, crossfading over fades.gait seconds, and in between
    *                       plays one gait at that gait's own pace. Without it, Walk turns into Run
    *                       gradually between their two paces.
+   * @param opts.paced     {clip name: metres a second it covers at timeScale 1}: loops that run along the
+   *                       ground on hands and feet of their own. They go on exactly as far as the
+   *                       creature does, so whatever they plant stays planted.
    */
-  constructor(mixer, actions, { gaits = {}, fades = {}, once = [], pingPong = [], standIn = {}, stride = null, band = null } = {}) {
+  constructor(mixer, actions, { gaits = {}, fades = {}, once = [], pingPong = [], standIn = {}, stride = null, band = null, paced = {} } = {}) {
     this.mixer = mixer;
     this.actions = actions;
     this.gaits = Object.entries(gaits).filter(([n, v]) => actions[n] && v > 0).sort((a, b) => a[1] - b[1]).slice(0, 2);
@@ -176,6 +180,7 @@ export class ClipBlend {
     this.fadeTime = 0;
     this.stride = stride;
     this.band = band;
+    this.paced = Object.entries(paced);
     this.running = false;    // with a band: in the Run gait (or going over to it)
     this.runShare = 0;       // with a band: how far over to Run, 0..1
     this.rate = 0;           // walk cycles a second, right now
@@ -214,8 +219,11 @@ export class ClipBlend {
     }
   }
 
-  /** Every frame: fade, set the on-foot blend for `speed` (metres a second over the ground), animate. */
-  update(dt, speed = 0) {
+  /**
+   * Every frame: fade, set the on-foot blend for `speed` (metres a second over the ground), animate.
+   * `gone`: how many metres it really went since the last one, for the clips that go by that.
+   */
+  update(dt, speed = 0, gone = speed * dt) {
     if (this.band) {
       const s = Math.abs(speed);
       if (s > this.band[1]) this.running = true;
@@ -236,6 +244,7 @@ export class ClipBlend {
       if (k === 'foot') this._foot(weight, speed);
       else this.actions[k].setEffectiveWeight(weight);
     }
+    if (dt > 0) for (const [k, pace] of this.paced) if (this.layers.has(k)) this.actions[k].timeScale = gone / (pace * dt);
     this.mixer.update(dt);
   }
 
@@ -300,19 +309,21 @@ export class SpeedGauge {
   constructor(smoothing = 0.08) {
     this.smoothing = smoothing;
     this.speed = 0;
+    this.gone = 0; // metres since the last frame (not smoothed)
     this.last = null;
   }
 
   /** Forget the last spot (it appeared somewhere new). */
-  reset() { this.last = null; this.speed = 0; }
+  reset() { this.last = null; this.speed = this.gone = 0; }
 
   update(dt, p, yaw = null) {
+    this.gone = 0;
     if (this.last && dt > 0) {
       const dx = p.x - this.last.x, dz = p.z - this.last.z, d = Math.hypot(dx, dz);
       // Faster than anything runs: it was put somewhere (appeared, came through a window), not moving.
       if (d / dt < 12) {
-        const v = (yaw === null ? d : -(dx * Math.sin(yaw) + dz * Math.cos(yaw))) / dt;
-        this.speed += (v - this.speed) * (1 - Math.exp(-dt / this.smoothing));
+        this.gone = yaw === null ? d : -(dx * Math.sin(yaw) + dz * Math.cos(yaw));
+        this.speed += (this.gone / dt - this.speed) * (1 - Math.exp(-dt / this.smoothing));
       }
     } else this.last = new THREE.Vector3();
     this.last.copy(p);

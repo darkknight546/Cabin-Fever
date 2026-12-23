@@ -289,6 +289,61 @@ export class BonePose {
   keep() { for (const [b, q] of this.bones) q.copy(b.quaternion); }
 }
 
+/**
+ * Lets a body settle into a clip it has cut to: to begin with it's still held (and still is) the way it was
+ * just before, and what's different about that dies away. begin() at the cut, whatever else is moved then;
+ * undo() before the clips are played, add() once it has been posed.
+ */
+export class Settle {
+  /** @param bones  all of them, first the one that carries the rest      @param time  seconds it takes */
+  constructor(bones, time) {
+    this.bones = bones.map((bone) => ({ bone, posed: bone.quaternion.clone(), off: new THREE.Quaternion() }));
+    this.time = this.t = time;
+    this.at = bones[0].position.clone();  // where the clip has the first one
+    this.away = new THREE.Vector3();      // and how far from there it was
+    this.drawn = new THREE.Matrix4();     // where it was last, in the world
+    this.fresh = false;
+  }
+
+  /** Nothing to settle from (it wasn't there to be seen). */
+  stop() { this.t = this.time; }
+
+  begin() {
+    for (const b of this.bones) b.off.copy(b.bone.quaternion);
+    this.undo(); // (if it hadn't settled into the last one yet)
+    this.t = 0;
+    this.fresh = true;
+  }
+
+  undo() {
+    if (this.t >= this.time || this.fresh) return;
+    for (const b of this.bones) b.bone.quaternion.copy(b.posed);
+    this.bones[0].bone.position.copy(this.at);
+  }
+
+  add(dt) {
+    const first = this.bones[0].bone;
+    if (this.t < this.time) {
+      for (const b of this.bones) b.posed.copy(b.bone.quaternion);
+      this.at.copy(first.position);
+      if (this.fresh) {
+        first.parent.updateWorldMatrix(true, false);
+        _settleM.copy(first.parent.matrixWorld).invert().multiply(this.drawn).decompose(this.away, this.bones[0].off, _turnS);
+        this.away.sub(first.position);
+        for (const b of this.bones) b.off.multiply(_turnQ.copy(b.posed).invert());
+        this.fresh = false;
+      }
+      this.t += dt;
+      const left = 1 - smoothstep(Math.min(1, this.t / this.time));
+      for (const b of this.bones) b.bone.quaternion.premultiply(_turnQ.identity().slerp(b.off, left));
+      first.position.addScaledVector(this.away, left);
+    }
+    first.updateWorldMatrix(true, false);
+    this.drawn.copy(first.matrixWorld);
+  }
+}
+const _settleM = new THREE.Matrix4();
+
 /** Turn a bone (and everything on it) by a rotation given in world space. */
 export function turnBone(bone, turn) {
   bone.parent.matrixWorld.decompose(_turnV, _turnP, _turnS);

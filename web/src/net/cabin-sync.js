@@ -10,15 +10,19 @@ import { cleanNight, PHASES } from '../game/round.js';
 const SLOT_STATES = ['empty', 'loose', 'nailed'];
 const CLOCK_STATES = ['running', 'won', 'lost'];
 export const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'ClimbIn', 'Flinch', 'Stare',
-  'RearUp', 'PickLock', 'Rattle', 'EaseDoor', 'Shut', 'BurstIn'];
+  'RearUp', 'PickLock', 'Rattle', 'EaseDoor', 'Shut', 'BurstIn',
+  'Dazzled', 'FallOut', 'Flee']; // (new ones go at the end: a game from before them can still follow the rest)
 export const CREATURE_STATES = ['away',
   // the Hollows'
   'sneak', 'sighting', 'approach', 'peek', 'attack', 'enter', 'climb', 'inside', 'hunt', 'flinch', 'leave',
   // the Stilt's
   'arrive', 'roam', 'lurk', 'rise', 'charge', 'backoff',
   // the crawler's
-  'come', 'emerge', 'chase', 'toDoor', 'barge', 'claw', 'square', 'rear', 'pick', 'rattle', 'ease', 'force', 'shut', 'burst', 'landed', 'retreat'];
-const JUMP = 1; // metres: two snapshots this far apart are a jump (the end of a climb), not a glide
+  'come', 'emerge', 'chase', 'toDoor', 'barge', 'claw', 'square', 'rear', 'pick', 'rattle', 'ease', 'force', 'shut', 'burst', 'landed', 'retreat',
+  // the Hollows', once the big flashlight has got one
+  'dazzled', 'flee'];
+const CUTS = new Set(['BurstIn', 'Dazzled', 'FallOut'].map(n => ANIMS.indexOf(n))); // these carry the body some way themselves: it's put where that leaves it
+const JUMP = 1, FASTEST = 6; // metres (or metres a second): two snapshots further apart than this are a jump, not a glide
 const PREDICT_MS = 900; // a slot you just changed yourself is left alone this long, until the host catches up
 const r = Math.round;
 
@@ -195,11 +199,11 @@ export class CabinMirror {
     d.creatures.forEach((cr, i) => {
       const br = this.creatureBufs[i].bracket(at);
       if (!br) return;
-      const a = br.a, b = br.b;
+      const a = br.a, b = br.b, cur = br.k < 0.5 ? a : b;
       // Glide between the two snapshots only while it's visible in both (no sliding in from
-      // where it last vanished), and not across a jump.
-      const glide = a[0] && b[0] && Math.hypot(b[1] - a[1], b[3] - a[3]) < JUMP * MM;
-      const cur = glide || br.k < 0.5 ? a : b;
+      // where it last vanished), and not across a jump, or into or out of a clip that moves it.
+      const glide = a[0] && b[0] && Math.hypot(b[1] - a[1], b[3] - a[3]) < Math.max(JUMP, FASTEST * br.gap / 1000) * MM
+        && (a[5] === b[5] || !(CUTS.has(a[5]) || CUTS.has(b[5])));
       cr.root.visible = !!cur[0];
       cr.state = CREATURE_STATES[cur[6]] || 'away';
       if (glide) {
@@ -210,9 +214,7 @@ export class CabinMirror {
         cr.root.position.set(cur[1] / MM, cur[2] / MM, cur[3] / MM);
         cr.root.rotation.y = cur[4] / 1000;
       }
-      const row = br.k > 0.5 ? b : a;
-      const name = ANIMS[row[5]] || 'Idle';
-      const seq = row[7] | 0;
+      const name = ANIMS[cur[5]] || 'Idle', seq = cur[7] | 0;
       if (cr._wanted !== name || cr.seqSeen !== seq) cr.play(name, true); // a new clip, or the same one-shot again
       cr.seqSeen = seq;
       // It moves its own limbs, blending its clips by how fast it's seen to go here (so its feet

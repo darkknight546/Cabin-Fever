@@ -1,26 +1,10 @@
 // The cloaked figure everyone plays as, tried with the very model the game ships.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import * as THREE from 'three';
 import { PlayerAvatar } from '../src/avatar.js';
+import { shipped } from './shipped.js';
 
-/** The shipped model without its pictures, in the binary form the loader also reads (nothing left to download). */
-function shipped(name) {
-  const gltf = JSON.parse(fs.readFileSync(new URL(`../assets/models/${name}.json`, import.meta.url), 'utf8'));
-  const pad = (b, fill) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4, fill)]);
-  const bin = pad(Buffer.from(gltf.buffers[0].uri.split(',')[1], 'base64'), 0);
-  delete gltf.buffers[0].uri;
-  delete gltf.images;
-  delete gltf.textures;
-  gltf.materials = gltf.materials.map(({ name: n }) => ({ name: n }));
-  const json = pad(Buffer.from(JSON.stringify(gltf)), 0x20);
-  const chunk = (type, data) => { const head = Buffer.alloc(8); head.writeUInt32LE(data.length, 0); head.write(type, 4, 'latin1'); return Buffer.concat([head, data]); };
-  const body = Buffer.concat([chunk('JSON', json), chunk('BIN\0', bin)]);
-  const head = Buffer.alloc(12);
-  head.write('glTF', 0, 'latin1'); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + body.length, 8);
-  return new Uint8Array(Buffer.concat([head, body])).buffer;
-}
 THREE.Cache.enabled = true;
 THREE.Cache.add('file:assets/models/avatar.json', shipped('avatar'));
 

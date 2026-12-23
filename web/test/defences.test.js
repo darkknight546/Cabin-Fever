@@ -53,8 +53,8 @@ test('the flashlight clamps on to a window sill, looking out through it', () => 
     const p = lamp.object.position, looks = V(0, 0, -1).applyQuaternion(lamp.object.quaternion), out = p.clone().sub(e.center).dot(e.normal);
     assert.ok(looks.dot(e.normal) > 0.97 && looks.y > 0.1, `out and a little up: ${looks.toArray().map((v) => v.toFixed(2))}`);
     assert.ok(out < -0.2 && out > -0.6 && p.y > e.bottom + 0.1 && p.y < e.bottom + 0.4, 'just inside, over the sill');
-    const sill = e.center.clone().setY(e.bottom);
-    assert.ok(Math.abs(p.clone().sub(sill).dot(e.along)) < 1e-6, 'in the middle of it');
+    const right = V(-e.normal.z, 0, e.normal.x), aside = p.clone().sub(e.center).dot(right);
+    assert.ok(aside > 0.2 && aside + 0.104 < 0.45, `to the right of it as you look out, clear of the frame (${aside.toFixed(2)})`);
     assert.ok(lamp.hitbox.enabled && lamp.hitbox.blocksBody);
     lamp.unclamp();
   }
@@ -101,6 +101,36 @@ test('the trigger only does something on a sill, with the power on, once it has 
   h.triggerDown = false;
   frame(120);
   assert.equal(lamp.charge, 0.5);
+});
+
+test('a flash, then a warm glow that dies away, and the lamp that lent it its light comes back up', () => {
+  const { lamp, frame, back } = room(), eye = V(0, 1.4, -1), outside = V(0, 1.4, -9);
+  assert.equal(lamp.shine(eye), null, 'on the floor');
+  lamp.clampTo(back);
+  assert.equal(lamp.shine(eye), null, 'not fired');
+  assert.equal(lamp.returned, 1);
+  lamp.goOff();
+  frame(6);
+  assert.deepEqual([lamp.shine(eye).k, lamp.shine(eye).white, lamp.returned], [1, 1, 0]);
+  assert.ok(lamp.shine(eye).at.z < back.center.z - 0.2, 'from just outside');
+  let was = 1, glowing = 0;
+  for (let t = 0.1; t < 5.5; t += DT) {
+    frame();
+    for (const at of [eye, outside]) {
+      const { k, white } = lamp.shine(at) ?? { k: 0, white: 0 };
+      assert.ok(k <= was + 1e-9 && was - k < 0.15, `it dies away (${was.toFixed(3)} to ${k.toFixed(3)})`);
+      if (at === outside) was = k;
+      if (at === eye && k > 0.02 && white < 0.2) glowing += DT;
+    }
+    if (lamp.shine(eye)) assert.equal(lamp.returned, 0, 'not both at once');
+  }
+  assert.ok(glowing > 2.8 && glowing < 4, `warm for ${glowing.toFixed(1)} s, for as long as there's a Hollow to be seen reeling and running`);
+  assert.equal(lamp.shine(eye), null);
+  assert.equal(lamp.returned, 1);
+  lamp.goOff();
+  lamp.unclamp();
+  frame(6);
+  assert.equal(lamp.returned, 1, 'taken off its sill it is dark, and lends nothing');
 });
 
 test('it takes a real pull to get it off its sill, and only a hand that has hold of it', () => {

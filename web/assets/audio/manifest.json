@@ -886,5 +886,53 @@
   "category": "wood",
   "source": "freesound-573654",
   "original": "Wooden Chest Open.wav"
+ },
+ {
+  "file": "screams/screech_1.ogg",
+  "category": "screams",
+  "source": "freesound-433735",
+  "original": "Shrieker_Screeching_Screaming_Nazgul_Demon_Voice_byTiffanyMarz.wav"
+ },
+ {
+  "file": "screams/screech_2.ogg",
+  "category": "screams",
+  "source": "freesound-433735",
+  "original": "Shrieker_Screeching_Screaming_Nazgul_Demon_Voice_byTiffanyMarz.wav"
+ },
+ {
+  "file": "screams/screech_3.ogg",
+  "category": "screams",
+  "source": "freesound-788212",
+  "original": "Screech"
+ },
+ {
+  "file": "screams/yelp_1.ogg",
+  "category": "screams",
+  "source": "freesound-479660",
+  "original": "R01-69-Long Pig Squeals.wav"
+ },
+ {
+  "file": "screams/yelp_2.ogg",
+  "category": "screams",
+  "source": "freesound-479660",
+  "original": "R01-69-Long Pig Squeals.wav"
+ },
+ {
+  "file": "screams/yelp_3.ogg",
+  "category": "screams",
+  "source": "freesound-479660",
+  "original": "R01-69-Long Pig Squeals.wav"
+ },
+ {
+  "file": "screams/yelp_4.ogg",
+  "category": "screams",
+  "source": "freesound-479660",
+  "original": "R01-69-Long Pig Squeals.wav"
+ },
+ {
+  "file": "monster/body_fall.ogg",
+  "category": "monster",
+  "source": "freesound-504626",
+  "original": "BODY FALL - V HVY - DIRT"
  }
 ]
