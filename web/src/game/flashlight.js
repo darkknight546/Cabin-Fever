@@ -1,9 +1,9 @@
 // The big flashlight: a searchlight on a cable that plugs into the breaker box.
 //
-// Carry it to a window, hold it up to the sill and let go: it clamps on, looking out between the
-// boards. Take hold of it there (or only put your hand to it) and pull the trigger, and it flashes,
-// very, very bright. A Hollow at that window, pulling at the boards or on its way in, can't stand it
-// and runs. The crawler doesn't care. Then it has to charge up again.
+// Carry it to a window, hold it up to the sill and let go: it clamps on, at the right hand side, looking
+// out between the boards. Take hold of it there (or only put your hand to it) and pull the trigger, and it
+// flashes, very, very bright. A Hollow at that window, pulling at the boards or on its way in, can't stand
+// it and runs. The crawler doesn't care. Then it glows for a bit, and has to charge up again.
 //
 // It only flashes clamped to a sill, and only while the breaker box has power. To take it down, get
 // a grip on it and pull it away.
@@ -18,9 +18,11 @@ const PULL = 0.14;           // metres you pull it from where it's clamped befor
 const TRIGGER_REACH = 0.14;  // a hand this near to it can work its trigger
 const UP_TO = { along: 0.5, up: 0.45, into: 0.55, out: 0.3 }; // let go within this of its place on a sill, and it clamps on
 const LENS = 0.19, TILT = 0.17; // its glass, metres ahead of its middle; how far up it looks from a sill (radians)
+const ASIDE = 0.27;          // metres from the middle of a sill, so you can see past it to what it's pointed at
+const EMBER = { bright: 0.14, fades: 1.1, out: 2.6 }; // once it has flashed, it glows: how bright next to the flash itself, and for how long (seconds)
 const CABLE_OUT = new THREE.Vector3(0, -0.03, 0.17);
 
-/** From a sill (its top edge, in the middle of the wall; -Z out of the window) to the flashlight clamped on it. */
+/** From where it goes on a sill (its top edge, in the middle of the wall; -Z out of the window) to the flashlight clamped there. */
 const ON_SILL = new THREE.Matrix4().compose(
   new THREE.Vector3(0, 0.265 - Math.sin(TILT) * LENS, 0.24 + Math.cos(TILT) * LENS),
   new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), TILT), new THREE.Vector3(1, 1, 1));
@@ -141,7 +143,7 @@ export class Flashlight extends Grabbable {
   /** Where it goes on a window's sill. */
   place(e, out = _m) {
     const n = e.normal;
-    out.compose(_v.copy(e.center).setY(e.bottom), _q.setFromAxisAngle(UP, Math.atan2(-n.x, -n.z)), _s.set(1, 1, 1));
+    out.compose(_v.set(e.center.x - n.z * ASIDE, e.bottom, e.center.z + n.x * ASIDE), _q.setFromAxisAngle(UP, Math.atan2(-n.x, -n.z)), _s.set(1, 1, 1));
     return out.multiply(ON_SILL);
   }
 
@@ -309,6 +311,12 @@ export class Flashlight extends Grabbable {
     return t < 0.04 ? t / 0.04 : t < 0.2 ? 1 : t < 1.4 ? Math.exp((0.2 - t) / 0.17) : 0;
   }
 
+  /** How much it still glows after that, 0 to 1. */
+  get ember() {
+    const t = this.sinceFlash;
+    return t < 0.2 || t > EMBER.out ? 0 : Math.exp((0.2 - t) / EMBER.fades) * Math.min(1, (EMBER.out - t) / 0.6);
+  }
+
   /** How much of the cabin's power it's taking, 0 to 1. */
   get drain() { return Math.max(0, 1 - this.sinceFlash / 1.1); }
 
@@ -318,19 +326,26 @@ export class Flashlight extends Grabbable {
     return e ? this.burst * Math.max(0, 1 - p.distanceTo(e.center) / 45) * (this.level.isInside(p) ? 0.35 : 1) : 0;
   }
 
-  /** Where its light comes from outside, and how strong: for whichever lamp lends it (null: it's dark). */
+  /**
+   * The light it throws outside, for whichever lamp lends its own to it: where that comes from, how strong
+   * (k), and how much of that is the flash rather than its warm glow after it. null: it's dark.
+   */
   shine(eye) {
-    const e = this.slot?.entrance, k = this.burst;
-    if (!e || k < 0.01 || eye.distanceTo(e.center) > 45) return null;
-    return { at: _u.copy(e.center).addScaledVector(e.normal, 0.7).setY(e.bottom + 0.4), k };
+    const e = this.slot?.entrance, flash = this.burst, k = Math.max(flash, EMBER.bright * this.ember);
+    if (!e || k < 0.001 || eye.distanceTo(e.center) > 45) return null;
+    return { at: _u.copy(e.center).addScaledVector(e.normal, 0.3).setY(e.bottom + 0.4), k, white: flash / k };
   }
+
+  /** How far the lamp that lent it has come back up since, 0 to 1. */
+  get returned() { return this.slot ? THREE.MathUtils.clamp((this.sinceFlash - EMBER.out) / 0.8, 0, 1) : 1; }
 
   /** Every frame, whoever's game it is: how it looks. on: is there power? */
   update(dt, on) {
     this.sinceFlash += dt;
     if (on) this.charge = Math.min(1, this.charge + dt / RECHARGE);
     const k = this.slot ? this.burst : 0, warm = on ? 0.1 + 0.55 * this.charge ** 2 : 0.05;
-    this.glass.color.setRGB(warm, warm * 0.78, warm * 0.4).lerp(_c.setHex(0xffffff), k);
+    const ember = this.slot ? this.ember : 0;
+    this.glass.color.setRGB(warm, warm * 0.78, warm * 0.4).lerp(_c.setRGB(1, 0.62, 0.24), ember).lerp(_c.setHex(0xffffff), k);
     this.pilot.color.setHex(!on ? 0x0c0503 : this.ready ? 0x35d04c : 0xe0301a);
     for (const b of this.beams) { b.visible = k > 0.01; b.material.color.setScalar(k); }
     this.star.visible = false;

@@ -6,19 +6,25 @@
 //
 // Getting in isn't the end, but from then on it's after you: whoever is nearest, lights or no lights,
 // indoors and out, until it gets light. If it gets hold of you, you're dead. The hammer drives it off
-// (inside it takes two blows), and so does the big flashlight, in the face, while it's still at the
-// window. One that hasn't been in yet leaves you alone while the lights are on; when they're out it
-// goes for anyone it meets outside.
+// (inside it takes two blows). One that hasn't been in yet leaves you alone while the lights are on; when
+// they're out it goes for anyone it meets outside.
+//
+// The one thing it can't bear is the big flashlight in its face. While it's still at the window, or not
+// yet all the way over the sill, that sends it reeling back, screeching, hands over its mask, and it's off
+// into the woods on all fours like a frightened animal.
 import * as THREE from 'three';
 import { segmentBlocked } from '../collision.js';
-import { smoothstep } from './gait.js';
+import { smoothstep, angleDiff } from './gait.js';
 import { Walker, flat, rand, pick, pickTrunk, nearest, nearestOf } from './creature.js';
 
 export const HOLLOW = {
   name: 'hollow', snapScale: 0.15,
   gaits: { Walk: 1.3, Run: 2.8 }, stride: (v) => 1.5 * (Math.max(v, 0.3) / 1.3) ** 0.35,
   steer: { turnTime: 0.3, maxTurn: 3.2, accelTime: 0.5, brakeTime: 0.3, decel: 2.5 },
-  fades: { foot: 0.45, Peek: 0.6, Strike: 0.12, Flinch: 0.12, ClimbIn: 0.4 },
+  // (Dazzled and FallOut carry it some way themselves, so what follows them cuts in: gait.js.)
+  fades: { foot: 0.45, Peek: 0.6, Strike: 0.12, Flinch: 0.12, ClimbIn: 0.4, Dazzled: [0.08, 0], FallOut: 0, Flee: 0.2 },
+  once: ['Strike', 'Flinch', 'ClimbIn', 'Dazzled', 'FallOut'], standIn: { Dazzled: 'Flinch', FallOut: 'Flinch', Flee: 'Walk' },
+  paced: { Flee: 4.8 }, lands: { Flee: [0.05, 0.22] },
   legs: [['ThighL', 'ShinL', 'FootL', ['Toe1aL', 'Toe0aL', 'Toe2aL']], ['ThighR', 'ShinR', 'FootR', ['Toe1aR', 'Toe0aR', 'Toe2aR']]],
   neck: ['neck2', 'neck4', 'head'], look: { side: 1.1, up: 0.5, time: 0.4 }, face: [0, 0.11, 0.13],
   feet: { lift: 0.13, speed: 1.3 },
@@ -31,7 +37,9 @@ const CLIMB = 3.4;       // seconds to come through a window
 const GATHERS = 1.4;     // seconds it takes to straighten up and look round once it's in
 const AFTER = 2.6;       // ...and to look up again from somebody it has caught
 const ROAM = 16;         // one that hasn't been in goes after anyone this near the middle of the cabin
-const TOO_LATE = 0.6;    // this far over a sill, a light in its eyes won't stop it any more
+const ACROSS = 2.3;      // metres from the spot outside a window to the one inside it
+const ASTRIDE = 0.25;    // this far over a sill, it has its weight on it
+const TOO_LATE = 0.6;    // ...and this far, a light in its eyes won't stop it any more
 const LEAN = 0.5;        // metres it steps out from behind a trunk to look round it
 const LOOKS = 1.8;       // seconds it looks for
 const STARED = 7;        // seconds of being stared at, and it gives up
@@ -41,6 +49,21 @@ const STARED = 7;        // seconds of being stared at, and it gives up
 const THROUGH = new THREE.CubicInterpolant(
   [0, 0.16, 0.36, 0.58, 0.78, 0.9, 1],
   [0, 0.89, 0, 0.2, 0.88, 0.35, 0.6, 0.98, 1.25, 1.2, 1.04, 1.62, 1.95, 0.86, 1.3, 2.2, 0.72, 0.5, 2.3, 0.89, 0], 3);
+
+/**
+ * The big flashlight in its face. Dazzled: it reels back from where it stands, clawing at its mask. FallOut:
+ * it was astride the sill, and comes down on its back outside. Both then spin it round to its right and down
+ * onto its hands, `back` metres behind where it stood, as Flee begins. In seconds from their start: how long
+ * they are, when it starts to spin and when it's all but round, and what there is to hear.
+ */
+export const REELS = {
+  Dazzled: { length: 2.4, spins: 1.85, round: 2.2, back: 0.3, cries: [[0.12, 'hollow_screech'], [1.85, 'hollow_yelp']] },
+  FallOut: { length: 2.8, spins: 2.25, round: 2.6, back: 0.3, cries: [[0.12, 'hollow_screech'], [0.64, 'hollow_falls'], [2.25, 'hollow_yelp']] },
+};
+const LOUD = { hollow_screech: 1.15, hollow_yelp: 0.9, hollow_falls: 1 };
+const RUNS = { turnTime: 0.25, maxTurn: 2.6, accelTime: 0.2, keeps: 0.85 }; // how it goes on all fours (gait.js): flat out, in wide curves
+const VEER = 1.35;       // radians it can turn as it spins, besides the half circle that's in the clip
+const CARRIED = new Set(['Dazzled', 'FallOut', 'Flee']); // these hold its body and put its feet down themselves
 
 const AT_ENTRANCE = new Set(['approach', 'peek', 'attack', 'enter', 'climb']);
 const LOOKS_AT_YOU = new Set(['sighting', 'approach', 'peek', 'attack', 'enter', 'hunt', 'flinch']);
@@ -53,17 +76,33 @@ export class Hollow extends Walker {
     this.gotIn = false;   // it has been inside: now it hunts until it gets light
     this.climbT = 1;      // how far through a window, 0 to 1
     this.climbing = 0;    // how much its body is held for that
+    this.across = 0;      // metres of the way through that its feet have been moved on already
+    this.carried = 0;     // how much of how it's held is up to the clip
+    this.reel = null;     // the big flashlight has got it: how it's going (see dazzle)
+    this._since.Dazzled = this._since.FallOut = 9;
     this._spot = new THREE.Vector3();
   }
 
   // ---------- its body (everyone's game) ----------
 
+  dress(model) {
+    super.dress(model);
+    this.spine = ['pelvis', 'neck1'].map((n) => model.scene.getObjectByName(n));
+  }
+
   play(name, again = false) {
-    if (name === 'ClimbIn' && this._wanted !== name) this.climbT = 0;
+    if (name !== this._wanted) {
+      if (name === 'ClimbIn') this.climbT = 0;
+      // Off the sill half way over: its feet are back where they came from (or down on the other side already).
+      else if (this._wanted === 'ClimbIn' && this.climbT < 1) this.across = name in REELS || this.climbT < 0.5 ? 0 : ACROSS;
+      if (name === 'FallOut') { this.climbing = 0; this.carried = 1; } // (it begins on the sill)
+    }
     super.play(name, again);
   }
 
-  get afoot() { return this.climbing < 0.02; }
+  get afoot() { return this.climbing < 0.02 && !CARRIED.has(this.blend?.active); }
+
+  get going() { return this.state === 'flee' ? 'Flee' : 'Walk'; }
 
   gaze(heads) {
     if (!LOOKS_AT_YOU.has(this.state) && !(this.state === 'sneak' && Math.abs(this.gauge.speed) < 0.2)) return null;
@@ -73,17 +112,41 @@ export class Hollow extends Walker {
 
   _hold(dt, speed) {
     super._hold(dt, speed);
+    const b = this.body, { clamp } = THREE.MathUtils, reeling = this._wanted in REELS;
+    this.carried = clamp(this.carried + (CARRIED.has(this.blend?.active) ? dt / 0.1 : -dt / 0.3), 0, 1);
+    if (this.carried > 0) {
+      const own = 1 - smoothstep(this.carried);
+      b.rotation.set(b.rotation.x * own, 0, b.rotation.z * own);
+      b.position.multiplyScalar(own);
+    }
     const through = this._wanted === 'ClimbIn';
-    if (through) this.climbT = Math.min(1, this.climbT + dt / CLIMB);
-    this.climbing = THREE.MathUtils.clamp(this.climbing + (through ? dt / 0.2 : -dt / 0.3), 0, 1);
+    if (through) { this.climbT = Math.min(1, this.climbT + dt / CLIMB); this.across = ACROSS * smoothstep(this.climbT); }
+    this.climbing = clamp(this.climbing + (through ? dt / 0.2 : -dt / (reeling ? 0.12 : 0.3)), 0, 1);
     if (this.climbing <= 0) return;
     const [along, up, bend] = THROUGH.evaluate(this.climbT), k = smoothstep(this.climbing), hip = this.kind.hips;
-    const b = this.body;
     // Bent over at the hips, which go where THROUGH says; the rest of it follows them.
     b.rotation.x += (-bend - b.rotation.x) * k;
     b.position.y += (up - hip * Math.cos(bend) - b.position.y) * k;
-    b.position.z += (2.3 * smoothstep(this.climbT) - along + hip * Math.sin(bend) - b.position.z) * k;
+    b.position.z += (this.across - along + hip * Math.sin(bend) - b.position.z) * k;
   }
+
+  /** On all fours, or on its back, it's solid along its back and neck, not up from its feet. */
+  _fitHitbox() {
+    const [pelvis, neck] = this.spine || [];
+    if (this.carried < 0.5 || !pelvis || !neck) { super._fitHitbox(); return; }
+    pelvis.getWorldPosition(_v);
+    neck.getWorldPosition(_w);
+    this.hitbox[0].setEnds(_v, _w);
+    this.hitbox[1].setEnds(_w, this.facePos(_v));
+  }
+
+  /** (None of its muttering while it's screeching, or running for its life.) */
+  _sounds(dt, ctx) {
+    if (this.scared) this.nearTimer = 6;
+    super._sounds(dt, ctx);
+  }
+
+  get scared() { return this.state === 'dazzled' || this.state === 'flee'; }
 
   // ---------- orders ----------
 
@@ -113,7 +176,7 @@ export class Hollow extends Walker {
 
   /** Off back into the woods, on foot (and out of the cabin first, if it's in there). */
   leave(speed = 1.7) {
-    if (!this.busy) return;
+    if (!this.busy || this.scared) return; // (it's going as fast as it can)
     if (this.path === null && this.state === 'sneak') { this.hide(); return; } // it hadn't set out yet
     this._letGo();
     if (this.state === 'climb') { this.leaveAfter = speed; return; } // once it's down off the sill
@@ -131,6 +194,8 @@ export class Hollow extends Walker {
     this.steer.reset();
     this.path = [];
     this.hits = 0;
+    if (this.state === 'dazzled' && this._wanted in REELS) { this._reels(); return; }
+    if (this.state === 'dazzled' || this.state === 'flee') { this._runs(); return; }
     const p = this.root.position, wasIn = this.state === 'climb' || this.level.isInside(p);
     if (this.state === 'climb') p.copy(nearest(this.level.entrances.map((e) => ({ pos: e.inside })), p).pos);
     if (wasIn || this.state === 'hunt') { this.gotIn = true; this.timer = GATHERS; this._pursue(); return; }
@@ -141,7 +206,8 @@ export class Hollow extends Walker {
   hide() {
     this._letGo();
     super.hide();
-    this.entrance = null;
+    this.entrance = this.reel = null;
+    Object.assign(this.steer, { keeps: 0, ...HOLLOW.steer });
   }
 
   _letGo() { if (this.entrance?.kind === 'door') this.entrance.model.pushing = false; }
@@ -149,16 +215,31 @@ export class Hollow extends Walker {
   /** Is it at this entrance, or about to be? */
   isAt(e) { return this.entrance === e && AT_ENTRANCE.has(this.state); }
 
-  /** The big flashlight, full in the face: it can't stand that. Returns whether it ran for it. */
-  dazzle() {
-    if (this.state === 'climb' && (!this.sill.inward || this.sill.t > TOO_LATE)) return false;
-    if (!this.hit()) return false;
-    this.hits = 2; // no staggering on: it goes
+  /**
+   * The big flashlight, full in the face, from over there: it can't stand that. It reels, and runs for its
+   * life. Returns whether it did.
+   */
+  dazzle(light = null) {
+    const { root, state, sill } = this, climbing = state === 'climb';
+    if (!root.visible || this.scared || (climbing && (!sill.inward || sill.t > TOO_LATE))) return false;
+    this._letGo();
+    if (climbing) { // back to the spot outside, square to the window
+      const { outside, normal } = sill.entrance;
+      root.position.set(outside.x, sill.from.y, outside.z);
+      root.rotation.y = Math.atan2(normal.x, normal.z);
+    }
+    this.state = 'dazzled';
+    this.strikeIn = -1;
+    this.steer.reset();
+    this.play(climbing && sill.t > ASTRIDE ? 'FallOut' : 'Dazzled', true);
+    const { x, z } = root.position;
+    this._reels(light && !climbing ? Math.atan2(x - light.x, z - light.z) : null);
     return true;
   }
 
   /** Hit by the hammer. Outside, one blow drives it off. Inside, the first staggers it, the second drives it out. */
   hit() {
+    if (this.scared) { this.sfx.play('hollow_hurt', this.facePos(_v), { volume: 0.7 }); return false; } // it's as good as gone
     if (!this.root.visible || ['away', 'flinch', 'leave'].includes(this.state) && this._since.Flinch < 1.2) return false;
     this.hits += 1;
     this._letGo();
@@ -199,6 +280,8 @@ export class Hollow extends Walker {
       case 'hunt': this._hunt(dt, ctx); break;
       case 'flinch': this._flinch(dt, ctx); break;
       case 'leave': this._leave(dt, ctx); break;
+      case 'dazzled': this._reeling(ctx); return; // (the clip does)
+      case 'flee': this._flee(dt, ctx); break;
     }
     if (this.busy && this.state !== 'climb') this._settle(dt);
   }
@@ -390,7 +473,7 @@ export class Hollow extends Walker {
   _climb(dt, ctx) {
     const s = this.sill, p = this.root.position;
     s.t = Math.min(1, s.t + dt / CLIMB);
-    if (s.t > 0.3) ctx.overSill(s.entrance);
+    if (s.t > (s.inward ? TOO_LATE : 0.3)) ctx.overSill(s.entrance); // (that's where it's over whatever is clamped there)
     const k = smoothstep(s.t);
     p.x = s.from.x + (s.to.x - s.from.x) * k;
     p.z = s.from.z + (s.to.z - s.from.z) * k;
@@ -515,6 +598,72 @@ export class Hollow extends Walker {
     if (ctx.isInside(p)) { this._getOut(dt, ctx, this.awayTo, Math.min(this.speed, 2)); return; }
     if (this._lostToSight(ctx)) { this.hide(); return; }
     if (this._travel(dt, this.awayTo, this.speed, ctx, { stop: false, reach: 1 })) this.awayTo = this._treeAway(ctx);
+  }
+
+  // ---------- the big flashlight ----------
+
+  /** It has begun to reel (or this game has just taken over the night half way through that). */
+  _reels(toward = null) {
+    const yaw = this.root.rotation.y, t = this._since[this._wanted];
+    this.reel = {
+      yaw, veer: null, // the way it faces to begin with, and how much further round than the clip it goes to run
+      toward: toward === null ? 0 : THREE.MathUtils.clamp(angleDiff(yaw, toward), -VEER, VEER), // the light came from there
+      cry: REELS[this._wanted].cries.filter(([at]) => at < t).length,
+    };
+  }
+
+  _reeling(ctx) {
+    const { reel, root } = this, clip = REELS[this._wanted], t = this._since[this._wanted];
+    if (reel.veer === null) reel.veer = t > clip.spins ? 0 : this._wayOff(ctx, reel.yaw + reel.toward + Math.PI);
+    for (; clip.cries[reel.cry]?.[0] <= t; reel.cry++) this._cry(clip.cries[reel.cry][1]);
+    const part = (from, to) => smoothstep(THREE.MathUtils.clamp((t - from) / (to - from), 0, 1));
+    root.rotation.y = angleDiff(0, reel.yaw + reel.toward * part(0, 0.25) + reel.veer * part(clip.spins, clip.round));
+    if (t < clip.length) return;
+    // It's down on its hands with its back to where it stood, and off.
+    const yaw = root.rotation.y;
+    root.position.x += Math.sin(yaw) * clip.back;
+    root.position.z += Math.cos(yaw) * clip.back;
+    root.rotation.y = angleDiff(0, yaw + Math.PI);
+    this._runs();
+    this.steer.speed = HOLLOW.paced.Flee;
+    this._carryOn('Flee', ctx.heads);
+  }
+
+  /**
+   * Where it will run to, about the way the clip leaves it facing (away from the light), and how much
+   * further it has to turn to set off for that.
+   */
+  _wayOff(ctx, yaw) {
+    const p = this.root.position;
+    this.awayTo = this._treeAway(ctx, _v.set(-Math.sin(yaw), 0, -Math.cos(yaw)));
+    const first = ctx.ways.offPorch(p, this.kind.room) || ctx.ways.route(p, this.awayTo)?.[0] || this.awayTo;
+    return THREE.MathUtils.clamp(angleDiff(yaw, Math.atan2(p.x - first.x, p.z - first.z)), -VEER, VEER);
+  }
+
+  _runs() {
+    this.state = 'flee';
+    this.entrance = this.exit = this.reel = null;
+    this.gotIn = false;
+    this.cries = [rand(0.4, 0.8), rand(1.3, 2.2)]; // it goes on yelping for a bit
+    Object.assign(this.steer, RUNS);
+    this.steer.reset();
+    this._afresh();
+  }
+
+  /** Off like a frightened animal until it's out of sight, and never mind who's in the way. */
+  _flee(dt, ctx) {
+    const p = this.root.position, speed = HOLLOW.paced.Flee;
+    if (this._lostToSight(ctx)) { this.hide(); return; }
+    this.cries = this.cries.map((t) => t - dt).filter((t) => { if (t <= 0) this._cry('hollow_yelp'); return t > 0; });
+    if (!this.awayTo) this.awayTo = this._treeAway(ctx);
+    if (ctx.ways.close(p)) { // off the porch by the gap in its railing, and well clear of that, all in one go
+      const gap = ctx.ways.offPorch(p, this.kind.room);
+      this._step(dt, gap && flat(p, gap) > 0.9 ? gap : this.awayTo, speed, { stop: false });
+    } else if (this._travel(dt, this.awayTo, speed, ctx, { stop: false, reach: 1 })) this.awayTo = this._treeAway(ctx);
+  }
+
+  _cry(name) {
+    this.sfx.play(name, name === 'hollow_falls' ? this.root.position : this.facePos(_v), { volume: LOUD[name], rate: rand(0.95, 1.05) });
   }
 
   /** From inside, on its way to somewhere outside: by a door that will open, else it breaks out. */

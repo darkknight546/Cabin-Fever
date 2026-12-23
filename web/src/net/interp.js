@@ -54,19 +54,19 @@ export class SampleBuffer {
   clear() { this.items.length = 0; }
 
   /**
-   * The samples either side of time t and how far between them (0..1).
+   * The samples either side of time t, how far between them (0..1), and how long that gap is.
    * Before the first sample: the first. After the last: the last (no guessing ahead).
    */
   bracket(t) {
     const a = this.items;
     if (!a.length) return null;
-    if (t <= a[0].t) return { a: a[0].v, b: a[0].v, k: 0 };
+    if (t <= a[0].t) return { a: a[0].v, b: a[0].v, k: 0, gap: 0 };
     const last = a[a.length - 1];
-    if (t >= last.t) return { a: last.v, b: last.v, k: 0 };
+    if (t >= last.t) return { a: last.v, b: last.v, k: 0, gap: 0 };
     let i = a.length - 2;
     while (i > 0 && a[i].t > t) i--;
     const s0 = a[i], s1 = a[i + 1];
-    return { a: s0.v, b: s1.v, k: (t - s0.t) / Math.max(1e-6, s1.t - s0.t) };
+    return { a: s0.v, b: s1.v, k: (t - s0.t) / Math.max(1e-6, s1.t - s0.t), gap: s1.t - s0.t };
   }
 }
 

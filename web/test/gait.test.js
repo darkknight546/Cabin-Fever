@@ -214,6 +214,25 @@ test('with a band, it changes gait at one speed and back at a lower one, each ga
   assert.ok(mixed <= 0.35, `the change is a short crossfade (${mixed.toFixed(2)} s)`);
 });
 
+test('a gallop goes on exactly as far as the creature does, frame by frame', () => {
+  const { mixer, actions } = rig(), g = new SpeedGauge(), p = new THREE.Vector3();
+  actions.Flee = mixer.clipAction(actions.Run.getClip().clone());
+  const blend = new ClipBlend(mixer, actions, { gaits: { Walk: 1.2 }, paced: { Flee: 4 } });
+  blend.play('Peek');
+  blend.play('Flee');
+  g.update(DT, p, 0);
+  let far = 0;
+  for (let i = 0; i < 50; i++) {
+    const step = 0.02 + 0.01 * ((i * 7) % 5); // now faster, now slower
+    far += step; p.z -= step;
+    blend.update(DT, g.update(DT, p, 0), g.gone);
+    assert.ok(Math.abs(actions.Flee.time - (far / 4) % 0.8) < 1e-6, `${far.toFixed(2)} m on it is ${actions.Flee.time.toFixed(3)} s in`);
+  }
+  p.x += 3; // put somewhere else
+  g.update(DT, p, 0);
+  assert.equal(g.gone, 0);
+});
+
 test('a missing clip falls back to its stand-in, or is ignored', () => {
   const { mixer, actions } = rig();
   delete actions.Strike;

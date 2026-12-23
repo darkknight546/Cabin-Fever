@@ -1,11 +1,11 @@
 # Cabin Fever sound licenses
 
-Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12-20 to 2026-12-22. Each source page lists its license as
+Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12-20 to 2026-12-23. Each source page lists its license as
 **CC0 1.0 (public domain dedication)**: https://creativecommons.org/publicdomain/zero/1.0/ .
 CC0 needs no credit, but the authors are listed so they can be credited in the game anyway.
 
 Changes made: converted to Ogg Vorbis, mixed to mono for one-shot sounds, resampled to 32 kHz (music 44.1 kHz),
-and loudness-normalised; the generator's engine was cut to a stretch that loops, and the lock, the door blows, the flash and the crates are short stretches of longer recordings. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
+and loudness-normalised; the generator's engine was cut to a stretch that loops, and the lock, the door blows, the flash, the crates, and the Hollow's screeches, yelps and fall are short stretches of longer recordings. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
 
 | Files | Source pack | Author | License |
 |---|---|---|---|
@@ -59,3 +59,7 @@ and loudness-normalised; the generator's engine was cut to a stretch that loops,
 | `lamp/charge.ogg` | [Camera shutter and flash combined](https://freesound.org/people/montclairguy/sounds/353044/) | montclairguy | CC0 |
 | `wood/crate_open_1.ogg` | [Treasure Chest Open](https://freesound.org/people/steprock/sounds/771164/) | steprock | CC0 |
 | `wood/crate_open_2.ogg` | [Wooden Chest Open](https://freesound.org/people/The_Frisbee_of_Peace/sounds/573654/) | The_Frisbee_of_Peace | CC0 |
+| `screams/screech_1.ogg`, `screams/screech_2.ogg` | [Shrieker_Screeching_Screaming_Nazgul_Demon_Voice_byTiffanyMarz.wav](https://freesound.org/people/Voices_Of_Marz/sounds/433735/) | Voices_Of_Marz | CC0 |
+| `screams/screech_3.ogg` | [Screech](https://freesound.org/people/Phorgador/sounds/788212/) | Phorgador | CC0 |
+| `screams/yelp_1.ogg`, `screams/yelp_2.ogg`, `screams/yelp_3.ogg`, `screams/yelp_4.ogg` | [R01-69-Long Pig Squeals.wav](https://freesound.org/people/craigsmith/sounds/479660/) | craigsmith | CC0 |
+| `monster/body_fall.ogg` | [BODY FALL - V HVY - DIRT](https://freesound.org/people/leonelmail/sounds/504626/) | leonelmail | CC0 |

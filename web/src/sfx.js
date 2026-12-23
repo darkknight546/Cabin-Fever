@@ -17,6 +17,10 @@ export const SOUND_FILES = {
   door_push: many('monster', ['ghost_moan_1', 'ghost_moan_2', 'ghost_moan_3']),
   hollow_near: many('murmurs', ['whisper_1', 'whisper_2', 'whisper_3', 'whisper_4', 'chanting_chant1', 'chanting_chant10', 'chanting_chant11', 'chanting_chant14', 'chanting_chant15']),
   hollow_hurt: many('monster', ['snarl_monster_snarl_5', 'snarl_monster_snarls_2']),
+  // ...with the big flashlight in its face, and running from it
+  hollow_screech: many('screams', ['screech_1', 'screech_2', 'screech_3']),
+  hollow_yelp: many('screams', ['yelp_1', 'yelp_2', 'yelp_3', 'yelp_4']),
+  hollow_falls: many('monster', ['body_fall']),
   // The Stilt
   stilt_spotted: many('ambience', ['ghost_wail_distant']),
   stilt_near: [...many('ambience', ['tree_creak']), ...many('murmurs', ['ghost_breath', 'horror_breathing'])],
@@ -85,11 +89,16 @@ export const SOUND_FILES = {
 
 // Loaded first, in the background, so the first ones aren't silent.
 const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
-  'stilt_spotted', 'hollow_hurt', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
+  'stilt_spotted', 'hollow_hurt', 'hollow_screech', 'hollow_yelp', 'hollow_falls', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
   'door_unlock', 'door_locked', 'lock_pick', 'lock_tug', 'lock_rattle', 'door_slap', 'generator_start', 'generator_stop', 'generator_lever', 'breaker_dead',
   'lamp_flash', 'lamp_charge', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat'];
+
+// It has only the one throat: a screech or a yelp cuts off whatever else it was in the middle of (its snarls
+// at the boards go on for up to 19 seconds). Anything of those within a few metres is its own.
+const VOICE = new Set(['hollow_strike', 'hollow_hurt', 'hollow_near', 'door_push', 'hollow_screech', 'hollow_yelp']);
+const CUTS_OFF = new Set(['hollow_screech', 'hollow_yelp']), ITS_OWN = 4;
 
 export class Sfx {
   constructor(listenerObject) {
@@ -97,6 +106,7 @@ export class Sfx {
     this.ctx = null;
     this.buffers = new Map(); // file -> AudioBuffer | Promise | null
     this.loops = new Map();
+    this.voices = new Set(); // {at, gain, src}: what the Hollows are in the middle of
     this.master = null;
   }
 
@@ -156,6 +166,18 @@ export class Sfx {
     if (position) node = node.connect(this._panner(position));
     node.connect(this.master);
     src.start();
+    if (position && VOICE.has(name)) this._speak(name, { at: { x: position.x, z: position.z }, gain, src });
+  }
+
+  _speak(name, voice) {
+    const now = this.ctx.currentTime, { at } = voice;
+    if (CUTS_OFF.has(name)) for (const v of this.voices) if (Math.hypot(v.at.x - at.x, v.at.z - at.z) < ITS_OWN) {
+      v.gain.gain.setTargetAtTime(0, now, 0.03);
+      v.src.stop(now + 0.2);
+      this.voices.delete(v);
+    }
+    this.voices.add(voice);
+    voice.src.onended = () => this.voices.delete(voice);
   }
 
   _panner(position, refDistance = 1.5) {

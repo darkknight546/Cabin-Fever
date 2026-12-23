@@ -49,6 +49,7 @@ const RED = '#ff5040', WARM = '#ffd9a0';
 const STRAYED = 12, HOME = 9; // metres from the middle of the cabin: out here the Stilt follows you, back here it lets you go
 const VISIT_ENDS = 120;       // seconds one visit may take before the monster gives up and goes
 const BEAM = 12;              // metres off that the big flashlight is still too much for a Hollow
+const GOING = new Set(['leave', 'dazzled', 'flee']); // a Hollow on its way home
 const PICKS = { 3: 4, 4: 3, 5: 2 }; // times the crawler goes at a lock before it gives, 4 s each, by night
 const EMPTY = 10;             // seconds with nobody left alive in the room before the night is lost
 
@@ -332,7 +333,7 @@ export class Director {
 
   /**
    * The big flashlight has gone off at this window. A Hollow that gets it in the eyes, there or a little
-   * way out, runs from it. The crawler only laughs.
+   * way out, reels and runs for its life. The crawler only laughs.
    */
   flashed(e) {
     const from = _v.copy(e.center).addScaledVector(e.normal, 0.3).setY(e.bottom + 0.3);
@@ -343,8 +344,8 @@ export class Director {
         && !segmentBlocked(this.ctx.world, from, to.add(from), (c) => c.blocksSight && c.owner?.kind !== 'board'); // it shines between those
     };
     for (const a of this.attackers) {
-      if (!(a.entrance === e && ['peek', 'attack', 'climb'].includes(a.state)) && (['leave', 'flinch'].includes(a.state) || !lit(a))) continue;
-      if (a.dazzle()) this.nextVisit = Math.max(this.nextVisit, rand(8, 14));
+      if (!(a.entrance === e && ['peek', 'attack', 'climb'].includes(a.state)) && (a.state === 'flinch' || GOING.has(a.state) || !lit(a))) continue;
+      if (a.dazzle(from)) this.nextVisit = Math.max(this.nextVisit, rand(8, 14));
     }
     if (this.crawler.isAt(e) || lit(this.crawler)) this.ctx.sfx.play('crawler_laugh', this.crawler.facePos(_w), { volume: 1.1 });
   }
@@ -498,7 +499,7 @@ export class Director {
       if (a.busyFor > VISIT_ENDS && ['sneak', 'approach', 'sighting'].includes(a.state)) a.leave();
     }
     // One at a time, until deep night, when two can come at once. (One on its way home doesn't count.)
-    const at = this.attackers.filter((a) => a.busy && a.state !== 'leave');
+    const at = this.attackers.filter((a) => a.busy && !GOING.has(a.state));
     const cr = this.attackers.find((a) => !a.busy);
     if (!cr || at.length >= (phase === 'deepnight' ? 2 : 1)) return;
     this.nextVisit -= dt;

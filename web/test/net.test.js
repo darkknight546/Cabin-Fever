@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { packPose, unpackPose, cleanRoomCode, randomRoomCode, levelKey, parseLevelKey } from '../src/net/codec.js';
 import { ClockSync, SampleBuffer, slerpQ, lerpAngle } from '../src/net/interp.js';
+import { CabinMirror, ANIMS, CREATURE_STATES } from '../src/net/cabin-sync.js';
 import { NetSession, PROTOCOL } from '../src/net/session.js';
 import { LoopbackHub } from '../src/net/transport-loopback.js';
 import { GameSync, cleanSeed } from '../src/net/sync.js';
@@ -61,10 +62,10 @@ test('room codes are 4 digits', () => {
 test('samples are found either side of a moment, even out of order', () => {
   const b = new SampleBuffer(10);
   b.push(100, 'a'); b.push(300, 'c'); b.push(200, 'b'); b.push(200, 'dup');
-  assert.deepEqual(b.bracket(50), { a: 'a', b: 'a', k: 0 });
+  assert.deepEqual(b.bracket(50), { a: 'a', b: 'a', k: 0, gap: 0 });
   const mid = b.bracket(250);
-  assert.equal(mid.a, 'b'); assert.equal(mid.b, 'c'); assert.ok(near(mid.k, 0.5));
-  assert.deepEqual(b.bracket(999), { a: 'c', b: 'c', k: 0 });
+  assert.equal(mid.a, 'b'); assert.equal(mid.b, 'c'); assert.ok(near(mid.k, 0.5)); assert.equal(mid.gap, 100);
+  assert.deepEqual(b.bracket(999), { a: 'c', b: 'c', k: 0, gap: 0 });
 });
 
 test('clock sync settles on the least-delayed message', () => {
@@ -592,4 +593,25 @@ test("what's said to one headset alone goes no further, and gets through on a gu
   guest.sync.inLevelUpdate = false;
   assert.deepEqual(said(guest), ['EVERYONE', 'YOU ARE DEAD']);
   assert.deepEqual(said(host), ['YOU ARE DEAD', 'EVERYONE']);
+});
+
+test('a monster glides from one place to the next, but is put where a clip that carries it ends', () => {
+  const root = new THREE.Group(), cr = { root, state: 'away', _wanted: '', play(name) { this._wanted = name; }, animate() {}, _sounds() {} };
+  const level = new FakeCabin([]), clock = { t: 0 }, player = { headPos: new THREE.Vector3() };
+  level.director.creatures = [cr];
+  const mirror = new CabinMirror(level, { ctx: { player }, now: () => clock.t, renderTime: () => clock.t });
+  const buf = mirror.creatureBufs[0], row = (x, yaw, clip, state) => [1, x * 1000, 0, 0, yaw * 1000, ANIMS.indexOf(clip), CREATURE_STATES.indexOf(state), 0];
+  const at = (t) => { clock.t = t; mirror.update(0.01); return { x: root.position.x, yaw: root.rotation.y, clip: cr._wanted, state: cr.state }; };
+  buf.push(1000, row(4, 0, 'Dazzled', 'dazzled'));
+  buf.push(1100, row(4, 0.4, 'Dazzled', 'dazzled'));
+  buf.push(1200, row(4.3, 3.5, 'Flee', 'flee'));
+  buf.push(1300, row(4.78, 3.5, 'Flee', 'flee'));
+  buf.push(1700, row(6.7, 3.5, 'Flee', 'flee')); // (a gap in the line)
+  buf.push(1800, row(16, 3.5, 'Flee', 'flee'));
+  assert.ok(near(at(1050).yaw, 0.2), 'it turns as it reels');
+  assert.deepEqual(at(1140), { x: 4, yaw: 0.4, clip: 'Dazzled', state: 'dazzled' }, 'no turning round on the spot');
+  assert.deepEqual(at(1160), { x: 4.3, yaw: 3.5, clip: 'Flee', state: 'flee' }, 'clip and place change together');
+  assert.ok(near(at(1250).x, 4.54) && near(at(1500).x, 5.74), 'it runs, and goes on running over a gap');
+  assert.equal(at(1740).x, 6.7, 'but that was a jump');
+  assert.equal(at(1760).x, 16);
 });

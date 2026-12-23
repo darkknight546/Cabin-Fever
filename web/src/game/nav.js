@@ -10,6 +10,7 @@
  * @property {number[]} porch  [x0, x1, z0, z1]: the deck (inside the box)
  * @property {{x:number, z:number}} gate     just outside the gap in the railing
  * @property {{x:number, z:number}} porchIn  just inside it, on the deck
+ * @property {number[]} [gap]  [x0, x1, z]: the posts either side of the gap (z: the railing's)
  */
 
 const EPS = 0.01;
@@ -275,6 +276,24 @@ export class Ways {
    * @param inside  (p) => is this point inside the cabin?
    */
   constructor({ nav, floor, doors, inside }) { Object.assign(this, { nav, floor, doors, inside }); }
+
+  /** Is this right by the cabin, or on its porch (where nothing goes in a straight line)? */
+  close(p) { return inBox(this.nav.box, p); }
+
+  /**
+   * Off the porch at a run, in one go: the point in the gap in its railing to make for, so as to pass
+   * the post on the way with `room` to spare. null for somewhere that isn't on the porch.
+   */
+  offPorch(from, room) {
+    const { porch, gap } = this.nav;
+    if (!gap || !inBox(porch, from)) return null;
+    const [x0, x1, z] = gap, side = from.x < x0 + room ? 1 : from.x > x1 - room ? -1 : 0;
+    if (!side) return { x: from.x, z };
+    const dx = ((side > 0 ? x0 : x1) - from.x) * side, dz = z - from.z;
+    const a = Math.atan2(dz, dx) - Math.asin(Math.min(1, room / Math.hypot(dx, dz)));
+    const along = a > 0.05 ? dz / Math.tan(a) : Infinity;
+    return { x: Math.min(x1 - room, Math.max(x0 + room, from.x + side * Math.min(along, x1 - x0 + dx))), z };
+  }
 
   /**
    * The points to visit on the way, in order, or null if there's no way in (or out). The middle of a

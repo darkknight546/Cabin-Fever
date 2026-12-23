@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import { CollisionWorld } from '../src/collision.js';
 import { Walker } from '../src/game/creature.js';
-import { Hollow } from '../src/game/hollow.js';
+import { Hollow, HOLLOW, REELS } from '../src/game/hollow.js';
 import { Stilt } from '../src/game/stilt.js';
 import { Crawler, easedOpen, easedFor } from '../src/game/crawler.js';
 import { Entrance } from '../src/game/barricade.js';
-import { FloorMap, Ways } from '../src/game/nav.js';
+import { FloorMap, Ways, inBox } from '../src/game/nav.js';
 import { ANIMS, CREATURE_STATES } from '../src/net/cabin-sync.js';
 import { seeded } from '../src/levels/build.js';
 
@@ -39,7 +39,7 @@ function night() {
   const e = opening('left-window', 'window', 3, V(-1, 0, 0), { inside: V(-1.7, 0, 0) }), doors = [doorway('back-door', V(0, 0, -1)), doorway('front-door', V(0, 0, 1))];
   const isInside = (p) => Math.abs(p.x) < 3 && Math.abs(p.z) < 3;
   const level = { world, forest, group: new THREE.Group(), entrances: [e, ...doors], addCollider: (c) => world.add(c), groundAt: () => 0, isInside, forceDoor: (d, open) => { d.model.openness = open; } };
-  const heard = [], sfx = { play: (name) => heard.push(name) };
+  const heard = [], sfx = { play: (name, at) => { heard.push(name); heard.at = at?.clone?.(); } };
   const me = { id: 'me', pos: V(0, 0.7, 0), dir: V(0, 0, -1) };
   const ctx = {
     heads: [me], sight: 26, world, ears: me.pos, powerOn: true, prey: null, isInside, doors,
@@ -66,7 +66,7 @@ function night() {
  * returning true.
  */
 function run(cr, ctx, seconds, each = () => false, { fastest = 4.6 } = {}) {
-  const carried = (at) => at === 'climb' || at === 'burst'; // over a sill, or through a door: the clip does the moving
+  const carried = (at) => ['climb', 'burst', 'dazzled'].includes(at); // over a sill, through a door, reeling: the clip does the moving
   const p = cr.root.position, was = V(0, 0, 0);
   let shown = cr.root.visible, state = cr.state, far = 0, wrong = 0, seq = cr.seq, over = 0;
   was.copy(p);
@@ -296,30 +296,118 @@ test('the hammer: one blow outside, two inside', () => {
   assert.equal(second.state, 'leave', 'the second drives it out');
 });
 
-test('the big flashlight in its face: a Hollow runs from the window, or drops back off the sill, unless it is nearly in', () => {
-  const at = (state) => {
-    const { level, sfx, ctx, me, e } = night(), hollow = new Hollow(level, sfx);
-    me.pos.set(2, 0.7, 2);
-    hollow._comeFrom({ x: -4, z: 0 }, e.center);
-    Object.assign(hollow, { state, entrance: e, visitKind: 'attack', timer: 20, attackSeconds: 20, strikeEvery: 2, strikeWait: 1, hits: 0 });
-    return { hollow, ctx, e };
-  };
-  const { hollow, ctx } = at('attack');
+/** A Hollow pulling at the boards of the window, somebody in there with the big flashlight on its sill. */
+function atTheWindow() {
+  const all = night(), { level, sfx, ctx, me, e } = all, hollow = new Hollow(level, sfx);
+  me.pos.set(-1.5, 0.7, 0);
+  hollow._comeFrom({ x: -4, z: 0 }, e.center);
+  Object.assign(hollow, { state: 'attack', entrance: e, visitKind: 'attack', timer: 20, attackSeconds: 20, strikeEvery: 2, strikeWait: 1, hits: 0 });
   run(hollow, ctx, 1);
-  assert.equal(hollow.dazzle(), true);
-  run(hollow, ctx, 1.1);
-  assert.equal(hollow.state, 'leave');
-  assert.ok(!ctx.got);
+  all.heard.length = 0;
+  return { ...all, hollow, light: V(-3.3, 1.1, 0), cries: () => all.heard.filter((n) => /screech|yelp|falls/.test(n)) };
+}
 
-  for (const [through, stopped] of [[0.3, true], [0.9, false]]) {
-    const c = at('attack');
-    c.hollow._mount(c.e, true);
-    c.hollow.gotIn = true;
-    run(c.hollow, c.ctx, 10, () => c.hollow.sill.t > through);
-    assert.equal(c.hollow.dazzle(), stopped, `${through * 100}% of the way over`);
-    run(c.hollow, c.ctx, 4, () => ['leave', 'hunt'].includes(c.hollow.state));
-    assert.equal(c.hollow.state, stopped ? 'leave' : 'hunt');
-    assert.equal(c.ctx.isInside(c.hollow.root.position), !stopped);
+test('the big flashlight in its face: a Hollow reels, screeching, and runs for its life on all fours', () => {
+  const { hollow, ctx, light, heard, cries } = atTheWindow(), p = hollow.root.position, { length, back } = REELS.Dazzled;
+  const from = p.clone();
+  assert.equal(hollow.dazzle(light), true);
+  assert.equal(hollow._wanted, 'Dazzled');
+  assert.equal(hollow.dazzle(light), false, 'it has had it already');
+  hollow.leave();
+  assert.equal(hollow.hit(), false);
+  assert.ok(heard.includes('hollow_hurt'), 'a hammer still hurts it');
+  run(hollow, ctx, length - 0.1, () => { assert.ok(p.distanceTo(from) < 1e-6, 'it reels on the spot'); });
+  assert.equal(hollow.state, 'dazzled', 'whatever else happens');
+  assert.deepEqual(cries(), ['hollow_screech', 'hollow_yelp']);
+  assert.ok(!hollow.isAt(ctx.wayOut()), 'the window is free');
+
+  let t0 = 0;
+  run(hollow, ctx, 0.3, () => hollow.state === 'flee');
+  assert.equal(hollow._wanted, 'Flee');
+  assert.ok(Math.abs(p.distanceTo(from) - back) < 1e-6 && p.x < from.x, 'off from where the clip puts it down');
+  assert.ok(Math.sin(hollow.root.rotation.y) > 0.2, 'with its back to the window');
+  const far = run(hollow, ctx, 12, (t) => { t0 = t; return !hollow.busy; }, { fastest: HOLLOW.paced.Flee + 0.1 });
+  assert.equal(hollow.state, 'away', 'and is gone');
+  assert.ok(far > 20 && far / t0 > 4, `at a run: ${far.toFixed(0)} m in ${t0.toFixed(1)} s`);
+  assert.equal(cries().filter((n) => n === 'hollow_yelp').length, 3, 'yelping as it goes');
+  assert.ok(!ctx.got && !ctx.dead);
+  assert.equal(hollow.steer.maxTurn, HOLLOW.steer.maxTurn, 'and next time it walks as it always did');
+});
+
+test('caught half way over the sill it falls back out of the window, unless it is nearly in', () => {
+  for (const [through, clip] of [[0.1, 'Dazzled'], [0.4, 'FallOut'], [0.9, null]]) {
+    const { hollow, ctx, e, light, cries } = atTheWindow(), { outside } = e;
+    hollow._mount(e, true);
+    hollow.gotIn = true;
+    run(hollow, ctx, 10, () => hollow.sill.t > through);
+    assert.equal(hollow.dazzle(light), !!clip, `${through * 100}% of the way over`);
+    if (clip) {
+      assert.equal(hollow._wanted, clip);
+      assert.ok(hollow.root.position.distanceTo(outside) < 1e-6 && Math.abs(hollow.root.rotation.y + Math.PI / 2) < 1e-6, 'from outside, square to the window');
+      assert.equal(ctx.isInside(hollow.root.position), false);
+    }
+    run(hollow, ctx, 4, () => ['flee', 'hunt'].includes(hollow.state));
+    assert.equal(hollow.state, clip ? 'flee' : 'hunt');
+    if (clip) assert.deepEqual(cries(), REELS[clip].cries.map(([, name]) => name));
+    run(hollow, ctx, 12, () => !hollow.busy, { fastest: 5 });
+    if (clip) assert.equal(hollow.state, 'away');
+  }
+});
+
+test('hit by the beam further out, it turns to the light first, and then away from it', () => {
+  const { level, sfx, ctx, me, e } = night(), hollow = new Hollow(level, sfx), light = V(-3.3, 1.1, 0);
+  me.pos.set(-1.5, 0.7, 0);
+  hollow._comeFrom({ x: -8, z: 1.5 }, { x: -8, z: -20 });
+  Object.assign(hollow, { state: 'sneak', path: [], entrance: e });
+  assert.equal(hollow.dazzle(light), true);
+  const faces = (p) => { const r = hollow.root, d = Math.hypot(p.x - r.position.x, p.z - r.position.z); return -((p.x - r.position.x) * Math.sin(r.rotation.y) + (p.z - r.position.z) * Math.cos(r.rotation.y)) / d; };
+  run(hollow, ctx, 1);
+  assert.ok(faces(light) > 0.95, `it faces the light (${faces(light).toFixed(2)})`);
+  run(hollow, ctx, 3, () => hollow.state === 'flee');
+  run(hollow, ctx, 1, undefined, { fastest: 5 });
+  assert.ok(faces(light) < -0.5 && hollow.root.position.x < -10, 'and runs from it');
+});
+
+test('from the front window it goes along the porch and out by the gap in the railing, clear of the posts', () => {
+  for (const [x, side] of [[-1.6, 1], [0.4, 0], [2.9, -1]]) for (let i = 0; i < 12; i++) {
+    const { level, sfx, ctx, me, e } = night(), hollow = new Hollow(level, sfx), p = hollow.root.position;
+    // (As the cabin in the game has it.)
+    const nav = { box: [-3.82, 3.82, -3.32, 4.83], porch: [-3.38, 3.38, 2.63, 4.38], gate: { x: 0.8, z: 5.08 }, porchIn: { x: 0.8, z: 3.88 }, gap: [-0.38, 1.98, 4.23] };
+    ctx.ways = new Ways({ nav, floor: ctx.ways.floor, doors: [], inside: (q) => Math.abs(q.x) < 2.87 && Math.abs(q.z) < 2.37 });
+    me.pos.set(x, 0.7, 1.2);
+    const front = { ...e, id: 'front-window', center: V(x, 1.26, 2.5), normal: V(0, 0, 1), outside: V(x, 0, 3.5) };
+    hollow._comeFrom({ x, z: 3.5 }, front.center);
+    Object.assign(hollow, { state: 'attack', entrance: front, visitKind: 'attack', timer: 20, attackSeconds: 20, strikeEvery: 2, strikeWait: 1, hits: 0 });
+    hollow.dazzle(V(x, 1.1, 2.8));
+    let nearest = Infinity, crossed = null;
+    const was = p.clone();
+    run(hollow, ctx, 12, () => {
+      for (const post of [-0.38, 1.98]) nearest = Math.min(nearest, Math.hypot(p.x - post, p.z - 4.23));
+      if (was.z < 4.23 && p.z >= 4.23) crossed ??= p.x;
+      if (p.z < 4.2 && inBox(nav.porch, p)) assert.ok(p.z > 3.3, `not into the wall (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
+      was.copy(p);
+      return !hollow.busy;
+    }, { fastest: 5 });
+    assert.equal(hollow.state, 'away');
+    assert.ok(crossed > -0.38 && crossed < 1.98, `out by the gap (at x ${crossed?.toFixed(2)}, from the ${['right', 'middle', 'left'][side + 1]})`);
+    assert.ok(nearest > 0.3, `${nearest.toFixed(2)} m from a post`);
+  }
+});
+
+test('a game that takes over the night goes on with it, reeling or running', () => {
+  for (const after of [1, 2.1, 3]) {
+    const { hollow, level, sfx, ctx, light } = atTheWindow(), heir = new Hollow(level, sfx);
+    hollow.dazzle(light);
+    heir.root.visible = true;
+    // (What it has been seeing of it until now.)
+    run(hollow, ctx, after, () => { heir.root.position.copy(hollow.root.position); heir.root.rotation.y = hollow.root.rotation.y; heir.state = hollow.state; heir.play(hollow._wanted); heir.animate(DT); }, { fastest: 5 });
+    heir.resume();
+    assert.equal(heir.state, after > REELS.Dazzled.length ? 'flee' : 'dazzled');
+    const yaw = heir.root.rotation.y;
+    heir.update(DT, ctx);
+    assert.ok(Math.abs(Math.sin((heir.root.rotation.y - yaw) / 2)) < 0.05 || heir.state === 'flee', 'no jerk');
+    run(heir, ctx, 14, () => !heir.busy, { fastest: 5 });
+    assert.equal(heir.state, 'away');
   }
 });
 

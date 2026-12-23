@@ -299,10 +299,18 @@ try {
   await waitFor(ash, () => window.__ctx.level.flashlight.slot?.entrance.id === 'left-window', null, "And clamp it to the left window's sill");
   await get(ash, () => { const h = window.__ctx.level.director.attackers[0], e = window.__way('left-window'); h.root.position.copy(e.outside).addScaledVector(e.normal, 1.5); h.state = 'approach'; }); // (not all the way from the trees)
   await waitFor(ash, () => window.__ctx.level.director.attackers[0].state === 'attack', null, 'The Hollow is at the boards there', 30000);
+  for (const page of [ash, birch]) await get(page, () => { const { net } = window.__ctx, play = net._play; window.__heard = []; net._play = (name, ...a) => { window.__heard.push(name); play(name, ...a); }; });
   await get(birch, () => window.__ctx.level.flashlight.pull());
   check(await get(birch, () => window.__ctx.level.flashlight.charge < 0.5), 'Birch pulls the trigger: it goes off at once');
-  await waitFor(ash, () => ['flinch', 'leave', 'away'].includes(window.__ctx.level.director.attackers[0].state), null, 'And the Hollow runs from it');
+  const hollow = ([state, clip]) => { const h = window.__ctx.level.director.attackers[0]; return h.state === state && h._wanted === clip; };
+  await Promise.all([
+    waitFor(ash, hollow, ['dazzled', 'Dazzled'], 'And the Hollow reels from it'),
+    waitFor(birch, hollow, ['dazzled', 'Dazzled'], 'For Birch as well'),
+  ]);
   check(await get(ash, () => window.__ctx.level.flashlight.charge < 1), 'Ash saw the flash too');
+  await Promise.all([ash, birch].map((page, i) => waitFor(page, () => window.__heard.includes('hollow_screech'), null, `${['Ash', 'Birch'][i]} hears it screech`)));
+  await waitFor(birch, hollow, ['flee', 'Flee'], 'Then it runs for its life');
+  await waitFor(birch, () => { const h = window.__ctx.level.director.attackers[0], e = window.__way('left-window'); return !h.root.visible || h.root.position.distanceTo(e.outside) > 8; }, null, 'Away into the woods');
   // Nobody is defending the cabin in this test: send the Hollows back and keep them away while the
   // rest is checked.
   await get(ash, () => { const d = window.__ctx.level.director; for (const a of d.attackers) a.hide(); d.nextVisit = d.crawlerTimer = d.outages.timer = 1e6; });
