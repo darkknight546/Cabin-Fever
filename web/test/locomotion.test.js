@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { ArmLocomotion, defaultSettings } from '../src/locomotion.js';
-import { CollisionWorld, BoxCollider } from '../src/collision.js';
+import { CollisionWorld, BoxCollider, PostCollider } from '../src/collision.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const DT = 1 / 72;
@@ -321,4 +321,76 @@ test('you lie still on a gentle slope and slide off a steep one', () => {
   };
   assert.ok(Math.abs(slope(25)) < 0.02, `crept ${slope(25).toFixed(3)} m down a 25 degree slope`);
   assert.ok(slope(58) > 2, `only slid ${slope(58).toFixed(2)} m down a 58 degree slope`);
+});
+
+// ---------- hands don't get stuck ----------
+
+/** Lying on the floor, eyes 0.6 m up, moving the right hand from place to place (seen from your eyes) at an ordinary speed. */
+function reaching(world, ...places) {
+  const s = defaultSettings(), loco = new ArmLocomotion(world, s, V(0, -1, 0)), rest = V(-0.3, 1.3, 0.1);
+  let at = HEAD.clone().add(places[0]);
+  for (let i = 0; i < 72; i++) loco.step(DT, HEAD, rest, at);
+  const start = loco.root.clone();
+  let most = 0;
+  for (const p of places.slice(1)) {
+    const from = at, to = HEAD.clone().add(p), n = Math.max(2, Math.round(from.distanceTo(to) / 1.5 / DT));
+    for (let i = 1; i <= n; i++) { at = from.clone().lerp(to, i / n); loco.step(DT, HEAD, rest, at); most = Math.max(most, loco.root.distanceTo(start)); }
+    at = to;
+  }
+  for (let i = 0; i < 15; i++) { loco.step(DT, HEAD, rest, at); most = Math.max(most, loco.root.distanceTo(start)); }
+  return { loco, moved: most, off: loco.right.position.distanceTo(loco.root.clone().add(at)) };
+}
+
+test('a hand comes back up from under a table', () => {
+  const w = floorWorld();
+  w.add(new BoxCollider(V(0.3, 0.42, 0.75), V(0.5, 0.02, 0.35))); // a low table top
+  const { loco, off } = reaching(w, V(0.25, -0.1, 0.2), V(0.25, -0.35, 0.3), V(0.25, -0.4, 0.6), V(0.25, 0.1, 0.5));
+  assert.ok(off < 0.01 && !loco.right.isTouching, `${off.toFixed(2)} m behind the controller`);
+});
+
+test('a hand comes back over a chair, or from behind it, without hauling you along', () => {
+  const w = floorWorld();
+  w.add(new BoxCollider(V(0.3, 0.45, 0.5), V(0.22, 0.25, 0.015))); // its back
+  const { loco, moved, off } = reaching(w, V(0.25, 0.25, 0.2), V(0.25, 0.25, 0.65), V(0.25, -0.1, 0.7), V(0.25, -0.1, 0.2));
+  assert.ok(moved < 0.02, `dragged ${moved.toFixed(3)} m`);
+  assert.ok(off < 0.01 && !loco.right.isTouching, `${off.toFixed(2)} m behind the controller`);
+});
+
+test('a hand goes round something slight instead of pushing off it, but still stands on top of it', () => {
+  const leg = (at) => { const w = floorWorld(); w.add(new PostCollider(V(at, 0, 0.45), V(at, 0.4, 0.45), 0.03)); return w; };
+  for (const at of [0.24, 0.25, 0.26, 0.3]) {
+    const { loco, moved, off } = reaching(leg(at), V(0.25, -0.35, 0.2), V(0.25, -0.35, 0.7));
+    assert.ok(moved < 0.01, `pushed ${moved.toFixed(3)} m by a leg at ${at}`);
+    if (at !== 0.25) assert.ok(off < 0.01 && !loco.right.isTouching);
+  }
+  const { loco, moved } = reaching(leg(0.25), V(0.25, 0, 0.45), V(0.25, -0.35, 0.45));
+  assert.ok(loco.right.isTouching && moved > 0.1, 'leaning on the end of it lifts you');
+});
+
+test('but you can still pull yourself along by the far side of a wall, and hang from a sill', () => {
+  const w = floorWorld();
+  w.add(new BoxCollider(V(1.0, 0.6, 0.5), V(0.6, 0.6, 0.13))); // a wall that ends beside you
+  const { loco, moved } = reaching(w, V(0.2, 0, 0.2), V(0.2, 0, 0.8), V(0.5, 0, 0.75), V(0.5, 0, 0.35));
+  assert.ok(moved > 0.1 && loco.head.z > 0.1, `pulled ${moved.toFixed(2)} m`);
+
+  const sill = floorWorld();
+  sill.add(new BoxCollider(V(0, 0.4, 0.6), V(1, 0.4, 0.13)));
+  const hang = new ArmLocomotion(sill, defaultSettings(), V(0, -1, 0)), up = V(-0.3, 2.1, 0);
+  for (let i = 0; i < 72; i++) hang.step(DT, HEAD, up, V(0.2, 2.0, 0.5));
+  for (let i = 1; i <= 72; i++) hang.step(DT, HEAD, up, V(0.2, 2.0 - 0.75 * i / 72, 0.55)); // down onto it, and pull
+  assert.ok(hang.right.isTouching && hang.head.y > 1.1, `eyes ${hang.head.y.toFixed(2)} m up`);
+  for (let i = 0; i < 144; i++) hang.step(DT, HEAD, up, V(0.2, 1.25, 0.55));
+  assert.ok(hang.right.isTouching && hang.head.y > 1.1, 'and stays there');
+});
+
+test('put down somewhere with a hand low, it starts on top of the floor and not under it', () => {
+  const w = new CollisionWorld();
+  w.add(new BoxCollider(V(0, 0, 0), V(5, 0.05, 5))); // boards with nothing under them
+  const loco = new ArmLocomotion(w, defaultSettings(), V(0, 0, 0));
+  loco.teleport(V(0, -0.95, 0)); // eyes 0.65 m up, the right controller 15 cm under the boards
+  const low = V(0.25, 0.85, 0.2), rest = V(-0.3, 1.4, 0.1);
+  loco.step(DT, HEAD, rest, low);
+  assert.ok(loco.right.position.y > 0.09, `the hand is at ${loco.right.position.y.toFixed(2)}`);
+  for (let i = 0; i < 40; i++) loco.step(DT, HEAD, rest, low);
+  assert.ok(loco.right.position.y > 0.09 && loco.right.isTouching);
 });

@@ -5,7 +5,7 @@ Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12
 CC0 needs no credit, but the authors are listed so they can be credited in the game anyway.
 
 Changes made: converted to Ogg Vorbis, mixed to mono for one-shot sounds, resampled to 32 kHz (music 44.1 kHz),
-and loudness-normalised; the generator's engine was cut to a stretch that loops, and the lock, the door blows, the flash, the crates, the monsters' snarls, hisses, screeches, yelps and fall, the electric shock, the nails being pried out, the shaken flashlight and the lamps going out are short stretches of longer recordings. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
+and loudness-normalised; the generator's engine was cut to a stretch that loops, and the lock, the door blows, the flash, the crates, the monsters' snarls, hisses, screeches, yelps and fall, the electric shock, the nails being pried out, the shaken flashlight and the lamps going out are short stretches of longer recordings. The Stilt's howls are two of these recordings at once, slowed down. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
 
 | Files | Source pack | Author | License |
 |---|---|---|---|
@@ -32,6 +32,7 @@ and loudness-normalised; the generator's engine was cut to a stretch that loops,
 | `murmurs/whisper_1.ogg`, `murmurs/whisper_2.ogg`, `murmurs/whisper_3.ogg`, `murmurs/whisper_4.ogg`, `murmurs/demon_voice_1.ogg`, `murmurs/demon_voice_2.ogg`, `murmurs/demon_voice_3.ogg`, `murmurs/demon_voice_4.ogg` | [Dialog vocal samples](https://opengameart.org/content/dialog-vocal-samples) | MirceaKitsune | CC0 |
 | `monster/ghost_moan_1.ogg`, `monster/ghost_moan_2.ogg`, `monster/ghost_moan_3.ogg`, `monster/ghost_moan_4.ogg`, `monster/ghost_moan_5.ogg` | [Ghost Monster Voice Moaning & Growling](https://opengameart.org/content/ghost-monster-voice-moaning-growling) | qubodup | CC0 |
 | `monster/deep_roar.ogg` | [CC0 Deep Monster Roar](https://opengameart.org/content/cc0-deep-monster-roar) | trazzz123 | CC0 |
+| `monster/stilt_howl_1.ogg`, `monster/stilt_howl_2.ogg`, `monster/stilt_howl_3.ogg` | [Horror scream1](https://opengameart.org/content/horror-scream1) and [CC0 Deep Monster Roar](https://opengameart.org/content/cc0-deep-monster-roar) | Vinrax, trazzz123 | CC0 |
 | `monster/hungry_ghoul.ogg` | [Hungry ghoul](https://opengameart.org/content/hungry-ghoul) | Darsycho | CC0 |
 | `monster/snarl_1.ogg`, `monster/snarl_2.ogg`, `monster/snarl_3.ogg`, `monster/snarl_4.ogg`, `monster/snarl_5.ogg`, `monster/snarl_6.ogg`, `monster/snarl_7.ogg`, `monster/snarl_8.ogg`, `monster/hurt_1.ogg`, `monster/hurt_2.ogg`, `monster/hurt_3.ogg` | [Monster snarls](https://opengameart.org/content/monster-snarls) | Darsycho | CC0 |
 | `stingers/jumpscare.ogg` | [Jumpscare sound](https://opengameart.org/content/jumpscare-sound) | Orcblood Finegold | CC0 |

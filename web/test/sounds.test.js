@@ -79,8 +79,9 @@ test("a monster's growl goes where the monster goes, and is over the moment it's
 test('nothing a monster does can be heard from one end of the woods to the other', () => {
   for (const name of Object.keys(SOUND_FILES)) {
     let was = 1;
+    const far = name === 'stilt_howl' ? 130 : 60; // it has heard somebody run, wherever it was: that they should know
     assert.equal(carried(name, 3).gain, 1);
-    for (let d = 0; d <= 60; d += 0.5) { const { gain, edge } = carried(name, d); assert.ok(gain <= was + 1e-9 && gain >= 0 && edge >= 900, `${name} at ${d} m`); was = gain; }
+    for (let d = 0; d <= far; d += 0.5) { const { gain, edge } = carried(name, d); assert.ok(gain <= was + 1e-9 && gain >= 0 && edge >= 900, `${name} at ${d} m`); was = gain; }
     assert.equal(was, 0, name);
   }
   assert.ok(carried('hollow_screech', 25).gain > carried('hollow_near', 14).gain, 'a screech carries, a murmur does not');

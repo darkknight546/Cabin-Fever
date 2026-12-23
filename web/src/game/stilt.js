@@ -8,6 +8,10 @@
 // that up for long: run, and it has to fall back and start again. Get back to the clearing and it
 // lets you go. The generator starting up right beside it, or a blow from the hammer, drives it off
 // for a while.
+//
+// But when the generator is down it listens. Whoever runs out there then, faster than a jog, sets it off:
+// it howls and comes straight for them, wherever it was, faster than ever and without tiring. Nothing
+// but getting out of the woods ends that. The hammer and the generator only hold it up for a moment.
 import * as THREE from 'three';
 import { Walker, flat, rand, pick, pickTrunk, nearest } from './creature.js';
 
@@ -28,6 +32,8 @@ const CATCH = 1.2;       // metres
 const COMES = 6;         // this near, it stops hiding
 const RISES = 1.8;       // seconds it stands over you before it runs
 const TIRES = 6.5;       // seconds it can run for
+const HOWLS = 0.9;       // seconds it stands and howls before it comes for a runner
+const CALM = new Set(['roam', 'lurk', 'rise', 'charge']); // what it leaves at once for somebody who runs
 const PEEK_SIDE = -0.1;  // metres off the middle of a trunk it hides behind (minus: to its right, the side it peeks round)
 
 const _v = new THREE.Vector3();
@@ -56,6 +62,21 @@ export class Stilt extends Walker {
     if (this.state === 'arrive') { this.hide(); return; }
     this.state = 'leave';
     this.awayTo = null;
+    this._afresh();
+  }
+
+  /** It has heard someone run. (The director says who, the one it's following, and how fast it comes: ctx.rage.) */
+  enrage() {
+    if (!this.root.visible || this.state === 'leave' || this.state === 'flinch') return; // (it comes as soon as it can: see update)
+    this._rage(HOWLS);
+    this.say('stilt_howl', { volume: 1.3 });
+  }
+
+  _rage(wait = 0) {
+    this.state = 'rage';
+    this.timer = wait;
+    this.breath = rand(2.5, 4);
+    this.tree = null;
     this._afresh();
   }
 
@@ -90,24 +111,29 @@ export class Stilt extends Walker {
 
   /**
    * @param ctx  heads, sight, world, ears (see creature.js), ways, prey: the head it's following (or
-   *   null), run: how fast it runs tonight, caught(head), near(head): it's close behind them
+   *   null), run: how fast it runs tonight, rage: how fast it comes for a runner (0: nobody has set it off),
+   *   caught(head), near(head): it's close behind them
    */
   update(dt, ctx) {
     this.animate(dt, ctx.heads);
     this._sounds(dt, ctx);
     if (!this.busy) return;
     if (this.state === 'arrive') { this._arrive(dt, ctx); return; }
+    if (ctx.rage && ctx.prey && CALM.has(this.state)) this.enrage(); // it wasn't here yet when they ran
     const seen = this.seen(ctx);
     switch (this.state) {
       case 'roam': this._wander(dt, ctx, seen); break;
       case 'lurk': this._follow(dt, ctx, seen); break;
       case 'rise': this._rise(dt, ctx); break;
       case 'charge': this._charge(dt, ctx); break;
+      case 'rage': this._raging(dt, ctx); break;
       case 'backoff': this._backoff(dt, ctx); break;
       case 'flinch':
         this.timer -= dt;
         this.steer.halt(dt);
-        if (this.timer <= 0) { this.play('Idle'); this.driveOff(nearest(ctx.heads, this.root.position).pos, 14); }
+        if (this.timer > 0) break;
+        this.play('Idle');
+        if (ctx.rage) this._rage(0.4); else this.driveOff(nearest(ctx.heads, this.root.position).pos, 14);
         break;
       case 'leave': this._leave(dt, ctx); break;
     }
@@ -226,11 +252,27 @@ export class Stilt extends Walker {
     this._travel(dt, _v.copy(prey.pos).setY(0), ctx.run, ctx, { stop: false, reach: 0.3 });
   }
 
+  /** After someone who ran: straight for them, howling, until it has them or they're out of the woods. */
+  _raging(dt, ctx) {
+    const prey = ctx.prey, p = this.root.position;
+    if (!ctx.rage || !prey) { // they've got away
+      this.say('stilt_spotted');
+      this.driveOff(prey?.pos ?? _v.set(0, 0, 0), rand(8, 13));
+      return;
+    }
+    if (flat(prey.pos, p) < CATCH) { ctx.caught(prey); return; }
+    this.timer -= dt;
+    if (this.timer > 0) { this._stand(dt); this.steer.face(prey.pos); return; }
+    this.breath -= dt;
+    if (this.breath <= 0) { this.breath = rand(3, 5); this.say('stilt_rage', { volume: 1.2, rate: rand(0.92, 1.06) }); }
+    this._travel(dt, _v.copy(prey.pos).setY(0), ctx.rage, ctx, { stop: false, reach: 0.3 });
+  }
+
   // ---------- going ----------
 
   _backoff(dt, ctx) {
     this.timer -= dt;
-    if (this.timer <= 0) { this._roam(); return; }
+    if (this.timer <= 0) { if (ctx.rage && ctx.prey) this._rage(); else this._roam(); return; }
     const p = this.root.position;
     if (!this.awayTo) {
       const dx = p.x - this.scare.x, dz = p.z - this.scare.z, d = Math.hypot(dx, dz) || 1;

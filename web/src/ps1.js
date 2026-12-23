@@ -52,7 +52,7 @@ export function openSky() {
   uniforms.uSpill.value.setRGB(0, 0, 0);
 }
 /** Metres out from the house that it starts to get dark, and that it's as dark as it gets. */
-export const EDGE = [5, 13];
+export const EDGE = [4, 10];
 const SPILLS = 9; // and how far the light from inside reaches
 
 export const settings = {
@@ -174,18 +174,24 @@ uniform vec2 uShade;
 uniform vec3 uSpill;
 varying vec3 vAffineUv;
 varying vec3 vPs1World;
-// Metres out from the house (-1 in it).
-float ps1Out() {
+vec3 ps1Faces = vec3( 0.0 ); // which way this bit of surface faces, in the world
+// Metres out from the house (0 in it).
+float ps1Out() { return length( max( abs( vPs1World.xz ) - uHouse.xy, 0.0 ) ); }
+// How much it's in the house. What's just inside a wall but faces out (the front of a door that's being pushed
+// in) still has the outdoors on it.
+float ps1In() {
   vec2 q = abs( vPs1World.xz ) - uHouse.xy;
-  return max( q.x, q.y ) < 0.0 && vPs1World.y < uHouse.z ? -1.0 : length( max( q, 0.0 ) );
+  float deep = -max( q.x, q.y );
+  if ( deep <= 0.0 || vPs1World.y >= uHouse.z ) return 0.0;
+  vec2 f = ps1Faces.xz * sign( vPs1World.xz );
+  return 1.0 - smoothstep( 0.1, 0.6, q.x > q.y ? f.x : f.y ) * smoothstep( 1.1, 0.2, deep );
 }
 float ps1Sky() {
-  float d = ps1Out();
-  return d < 0.0 ? uShade.x : mix( 1.0, uShade.y, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, d ) );
+  return mix( mix( 1.0, uShade.y, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, ps1Out() ) ), uShade.x, ps1In() );
 }
 vec3 ps1Spill() {
-  float d = ps1Out(), near = max( 0.0, 1.0 - d / ${SPILLS.toFixed(1)} );
-  return d < 0.0 ? vec3( 0.0 ) : uSpill * near * near * smoothstep( 3.4, 1.2, vPs1World.y );
+  float near = max( 0.0, 1.0 - ps1Out() / ${SPILLS.toFixed(1)} );
+  return uSpill * near * near * smoothstep( 3.4, 1.2, vPs1World.y ) * ( 1.0 - ps1In() );
 }
 float ps1Bayer( vec2 p ) {
   // 4x4 ordered dither, returns -0.5..0.5
@@ -213,6 +219,10 @@ const FRAG_MAP = /* glsl */`
 export const LIGHTS = THREE.ShaderChunk.lights_pars_begin
   .replace('light.color = directionalLight.color;', 'light.color = directionalLight.color * ps1Sky();')
   .replace(/(hemiDiffuseWeight \);\s*)return irradiance;/, '$1return irradiance * ps1Sky() + ps1Spill();');
+const FRAG_NORMAL = /* glsl */`
+#include <normal_fragment_maps>
+ps1Faces = ( vec4( normal, 0.0 ) * viewMatrix ).xyz;
+`;
 const FRAG_END = /* glsl */`
 #include <dithering_fragment>
 if ( uGrain > 0.0 ) {
@@ -242,10 +252,11 @@ export function material(opts = {}) {
     shader.vertexShader = VERT_HEAD + shader.vertexShader.replace('#include <project_vertex>', VERT_PROJECT);
     shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
       .replace('#include <map_fragment>', FRAG_MAP)
+      .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
       .replace('#include <lights_pars_begin>', LIGHTS)
       .replace('#include <dithering_fragment>', FRAG_END);
   };
-  mat.customProgramCacheKey = () => 'ps1c-' + snapScale + '-' + warpScale + '-' + lift;
+  mat.customProgramCacheKey = () => 'ps1d-' + snapScale + '-' + warpScale + '-' + lift;
   return mat;
 }
 

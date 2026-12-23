@@ -37,10 +37,11 @@ const MAX_PUSH = 2.6; // both hands of one player on a door (SHOVE in levels/cab
 /**
  * A player's pose for one moment.
  * @param {object} p {t, lv: level key, head: {pos, quat}, left/right: {pos, quat, grip, trigger},
- *                    voice: 0..1, vr: bool, held: [{i, a, pos, quat}], doors: [[entranceId, push]], torch: 0..1}
+ *                    voice: 0..1, vr: bool, held: [{i, a, pos, quat}], doors: [[entranceId, push]], torch: 0..1, lever: 0..1}
  *   held: items in their hands: item index, anchor (0 left hand, 1 right hand, 2 head) and
  *   the item's position and rotation relative to that anchor, so it moves exactly with it.
  *   doors: the ones they're pushing shut, and how hard. torch: how much is left in their own flashlight.
+ *   lever: how far down they have the one on the generator.
  */
 export function packPose(p) {
   const hand = (h) => [...packPQ(h.pos, h.quat), r(clamp01(h.grip) * 100), r(clamp01(h.trigger) * 100)];
@@ -56,6 +57,7 @@ export function packPose(p) {
   if (p.held?.length) out.hi = p.held.map(it => [it.i, it.a | 0, ...packPQ(it.pos, it.quat)]);
   if (p.doors?.length) out.d = p.doors.map(([id, push]) => [id, r(push * 100)]);
   if (p.torch > 0) out.f = r(clamp01(p.torch) * 100);
+  if (p.lever > 0) out.g = r(clamp01(p.lever) * 100);
   return out;
 }
 
@@ -75,6 +77,7 @@ export function unpackPose(o) {
     doors: Array.isArray(o.d) ? o.d.filter(d => Array.isArray(d) && typeof d[0] === 'string').slice(0, 4)
       .map(([id, push]) => [id, Math.min(MAX_PUSH, Math.max(0, push / 100 || 0))]) : [],
     torch: clamp01(o.f / 100),
+    lever: clamp01(o.g / 100),
   };
 }
 

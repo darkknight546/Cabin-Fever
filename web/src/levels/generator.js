@@ -3,11 +3,12 @@
 // The cabin's lights run off an old diesel set in a lean-to a good way out in the back woods. Its
 // orange cable leaves the cabin through the back wall behind the breaker box and runs off between the
 // trees, hung on low stakes with a band of reflective tape on each. Now and then the thing breaks down:
-// then follow the wire to the end and throw the lever.
+// then follow the wire to the end and pull down the lever (lever.js).
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { paintedPanel } from './common.js';
 import { Batch, box, log, projectUV, between, xform, seeded, solids } from './build.js';
+import { Lever } from './lever.js';
 
 /** Where the lean-to stands. Its open side (+Z before turning) faces back down the trail. */
 export const GENERATOR = { x: 17.6, z: -56.3, yaw: -0.24, clearing: 5.2 };
@@ -64,7 +65,7 @@ export function buildWire(b, level) {
     from = hook;
   });
   // Down off the last stake, across the ground and up into the bottom of the control box.
-  const end = new THREE.Vector3(1.15, 0.78, 0.47).applyMatrix4(generatorMatrix()).toArray();
+  const end = new THREE.Vector3(1.15, 0.58, 0.47).applyMatrix4(generatorMatrix()).toArray();
   const down = [from[0] + (end[0] - from[0]) * 0.3, 0.035, from[2] + (end[2] - from[2]) * 0.3];
   cable([from, [(from[0] + down[0]) / 2, 0.22, (from[2] + down[2]) / 2], down, [end[0] - 0.12, 0.035, end[2] + 0.3], [end[0], 0.12, end[2]], end]);
 
@@ -93,7 +94,6 @@ export class Generator {
     const place = (p) => new THREE.Vector3(...p).applyMatrix4(G), S = solids(b, level, G);
     this.pos = place([0, 0.6, 0]);
     this.on = null;
-    this.throwT = 0; // the lever, 0 down (off) to 1 up (on)
     this.shake = 0;
     this.time = 0;
 
@@ -165,41 +165,39 @@ export class Generator {
     this.enginePos = this.engine.position.clone();
 
     // ---------- the control box and its lever ----------
-    const cx = 1.15, cz = 0.5;
-    for (const s of [-0.17, 0.17]) S.box('paint', [0.04, 0.8, 0.04], xform([cx + s, 0.4, cz]), 0x26282a, 1);
-    S.box('paint', [0.46, 0.6, 0.17], xform([cx, 1.06, cz]), 0x4c5450, 1, solid);
-    S.box('paint', [0.5, 0.03, 0.22], xform([cx, 1.375, cz + 0.01]), 0x3a403d, 1);
-    b.add('paint', box(0.1, 0.36, 0.012, 1), at([cx, 0.98, cz + 0.09]), 0x161817); // the lever's slot
+    const cx = 1.15, cz = 0.5, py = 0.8; // (py: how high the lever's pivot is)
+    for (const s of [-0.17, 0.17]) S.box('paint', [0.04, 0.6, 0.04], xform([cx + s, 0.3, cz]), 0x26282a, 1);
+    S.box('paint', [0.46, 0.6, 0.17], xform([cx, py + 0.08, cz]), 0x4c5450, 1, solid);
+    S.box('paint', [0.5, 0.03, 0.22], xform([cx, py + 0.395, cz + 0.01]), 0x3a403d, 1);
+    b.add('paint', box(0.1, 0.36, 0.012, 1), at([cx, py, cz + 0.09]), 0x161817); // the lever's slot
     for (const s of [-0.13, 0.13]) {
-      b.add('paint', new THREE.CylinderGeometry(0.048, 0.048, 0.02, 14), at([cx + s, 1.27, cz + 0.09], [Math.PI / 2, 0, 0]), 0x1a1c1b);
-      b.add('paint', new THREE.CircleGeometry(0.04, 14), at([cx + s, 1.27, cz + 0.102]), 0xcfc7a8);
-      b.add('paint', box(0.004, 0.032, 0.002, 1), at([cx + s, 1.28, cz + 0.104], [0, 0, 0.8 * Math.sign(s)]), 0x701010);
+      b.add('paint', new THREE.CylinderGeometry(0.048, 0.048, 0.02, 14), at([cx + s, py + 0.29, cz + 0.09], [Math.PI / 2, 0, 0]), 0x1a1c1b);
+      b.add('paint', new THREE.CircleGeometry(0.04, 14), at([cx + s, py + 0.29, cz + 0.102]), 0xcfc7a8);
+      b.add('paint', box(0.004, 0.032, 0.002, 1), at([cx + s, py + 0.3, cz + 0.104], [0, 0, 0.8 * Math.sign(s)]), 0x701010);
     }
     const plate = paintedPanel(0.3, 0.42, (g, W, H) => {
       g.clearRect(0, 0, W, H);
       g.fillStyle = '#d9cfae'; g.textAlign = 'center';
       g.font = `bold ${Math.round(H * 0.11)}px system-ui, sans-serif`;
-      g.fillText('ON', W * 0.16, H * 0.24); g.fillText('OFF', W * 0.16, H * 0.92);
+      g.fillText('OFF', W * 0.16, H * 0.24); g.fillText('ON', W * 0.16, H * 0.92);
     }, { px: 192 });
     plate.material.transparent = true; plate.material.alphaTest = 0.4;
-    plate.applyMatrix4(at([cx, 0.98, cz + 0.0935]));
+    plate.applyMatrix4(at([cx, py, cz + 0.0935]));
     level.group.add(plate);
     this.leverMat = PS1.material({ color: 0xb02a18, emissive: 0x3a0a04 });
-    const lever = this.lever = new THREE.Group();
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.2).translate(0, 0, 0.1), level.mats.bolt);
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.13, 8).rotateZ(Math.PI / 2).translate(0, 0, 0.2), this.leverMat);
+    const lever = new THREE.Group();
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.26).translate(0, 0, 0.13), level.mats.bolt);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.13, 8).rotateZ(Math.PI / 2).translate(0, 0, 0.26), this.leverMat);
     lever.add(arm, grip);
-    lever.applyMatrix4(at([cx, 0.98, cz + 0.085]));
+    lever.applyMatrix4(at([cx, py, cz + 0.085]));
     lever.rotation.order = 'YXZ';
     level.group.add(lever);
-    this.leverPos = place([cx, 1.0, cz + 0.2]);
-    // The lever itself, wherever it is: touch it to throw it.
-    this.leverArm = level.solidPost([0, 0, 0], [0, 1, 0], 0.016, 0.016, { owner: 'generator', thin: true });
-    this.leverGrip = level.solidPost([0, 0, 0], [0, 1, 0], 0.03, 0.03, { owner: 'generator', thin: true });
+    this.leverPos = place([cx, py, cz + 0.2]);
+    this.lever = new Lever(level, lever, { arm: 0.26, bar: 0.065, thick: 0.02 });
     // A pilot light: green while it runs, blinking red when it's stopped. It shows a long way off.
     this.pilotMats = { on: new THREE.MeshBasicMaterial({ color: 0x3fae4a }), off: new THREE.MeshBasicMaterial({ color: 0xff2a14, fog: false }), dark: new THREE.MeshBasicMaterial({ color: 0x240805 }) };
     this.pilot = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), this.pilotMats.on);
-    this.pilot.position.copy(place([cx, 1.27, cz + 0.1]));
+    this.pilot.position.copy(place([cx, py + 0.29, cz + 0.1]));
     // The work lamp under the front of the roof (its light is lent by the cabin: see CabinLevel).
     b.add('paint', new THREE.ConeGeometry(0.13, 0.1, 10, 1, true), at([0.75, 2.12, 1.12]), 0x2a3a34);
     b.add('paint', box(0.03, 0.1, 0.1, 1), at([0.75, 2.18, 1.06]), 0x222222);
@@ -221,19 +219,11 @@ export class Generator {
     }
   }
 
-  /** Every frame: the lever, the shudder of the engine, the pilot light. on: is it running? */
-  update(dt, on) {
+  /** Every frame: the lever, the shudder of the engine, the pilot light. on: is it running? pulled: how far down somebody else has the lever. */
+  update(dt, on, pulled = 0) {
     this.time += dt;
     this.on = on;
-    this.throwT += ((on ? 1 : 0) - this.throwT) * Math.min(1, dt * 14);
-    const tilt = 0.8 - 1.6 * this.throwT;
-    if (tilt !== this.lever.rotation.x) {
-      this.lever.rotation.x = tilt;
-      this.lever.updateMatrix();
-      const at = (x, z) => new THREE.Vector3(x, 0, z).applyMatrix4(this.lever.matrix);
-      this.leverArm.setEnds(at(0, 0), at(0, 0.2));
-      this.leverGrip.setEnds(at(-0.065, 0.2), at(0.065, 0.2));
-    }
+    this.lever.update(dt, on, pulled);
     this.shake += ((on ? 1 : 0) - this.shake) * Math.min(1, dt * 2.5);
     const s = this.shake * 0.0035, t = this.time * 52;
     this.engine.position.set(this.enginePos.x + Math.sin(t) * s, this.enginePos.y + Math.abs(Math.sin(t * 0.73)) * s, this.enginePos.z + Math.cos(t * 1.13) * s);

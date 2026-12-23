@@ -22,7 +22,9 @@ export const CREATURE_STATES = ['away',
   // the Hollows', once the big flashlight has got one
   'dazzled', 'flee',
   // the crawler's, shoved out of a door, and with the current in it
-  'frenzy', 'shocked'];
+  'frenzy', 'shocked',
+  // the Stilt's, once it has heard someone running
+  'rage'];
 const CUTS = new Set(['BurstIn', 'Dazzled', 'FallOut', 'Shocked'].map(n => ANIMS.indexOf(n))); // these carry the body some way themselves: it's put where that leaves it
 const JUMP = 1, FASTEST = 6; // metres (or metres a second): two snapshots further apart than this are a jump, not a glide
 const PREDICT_MS = 900; // a slot you just changed yourself is left alone this long, until the host catches up

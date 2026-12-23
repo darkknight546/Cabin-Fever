@@ -159,6 +159,13 @@ export class GameSync {
     return sum;
   }
 
+  /** How far down another player has the lever on the generator, 0 to 1. */
+  leverPull() {
+    let most = 0;
+    for (const p of this.remotes.all()) if (p.present) most = Math.max(most, p.latest?.lever ?? 0);
+    return most;
+  }
+
   /** How much is left in another player's own flashlight, 0 to 1 (their game keeps count of it). */
   torchOf(id) {
     const p = this.remotes.get(id);
@@ -494,7 +501,7 @@ export class GameSync {
     this.session.send('po', packPose({
       t: now, lv: this.levelKey, head, left: hand(p.left), right: hand(p.right),
       voice: this.voice?.localLevel() || 0, vr: !!this.ctx.renderer?.xr?.isPresenting,
-      held, doors: this.mirror?.localDoors, torch: torch?.power,
+      held, doors: this.mirror?.localDoors, torch: torch?.power, lever: this.level.generator?.lever.mine,
     }));
   }
 

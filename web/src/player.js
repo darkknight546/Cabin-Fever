@@ -279,7 +279,7 @@ export class Player {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(r);
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) move.sub(r);
     if (move.lengthSq()) {
-      move.normalize().multiplyScalar(3 * dt);
+      move.normalize().multiplyScalar((this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 4.6 : 3) * dt); // (run, or walk)
       const head = this.rig.position.clone().add(this.camera.position);
       this.rig.position.add(this.loco._sweepSlide(head, move, 0.25).moved);
     }

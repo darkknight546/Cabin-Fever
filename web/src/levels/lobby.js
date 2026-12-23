@@ -370,7 +370,7 @@ export class LobbyLevel extends Level {
         'Doors push open, or pull by the handle. To bolt one: hand on the bolt inside, and trigger.',
         'Hollows come through the windows. The big flashlight clamps onto any sill: pull its trigger, and the flash sends them running.',
         'From night 3 the crawler picks the locks on the doors. Throw the bolt again, or flick the switch by the door while it has hold of the lock. If the door gives, shove it shut.',
-        'If the lights die, follow the glowing wire from behind the cabin to the generator and slap its lever. The woods are pitch dark: shake your flashlight to power it.',
+        'If the lights die, follow the glowing wire from behind the cabin to the generator, take hold of its lever and pull it all the way down. The woods are pitch dark: shake your flashlight to power it. And walk: the Stilt hears running, and then nothing stops it.',
         `A run is ${NIGHTS} nights in the same cabin. If one gets in it hunts you until sunrise. Whoever it catches is dead until then. When everyone is dead, the night is lost.`,
         'To begin, throw the log or the sticks into the fire.',
       ];

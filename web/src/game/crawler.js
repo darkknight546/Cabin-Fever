@@ -51,6 +51,7 @@ const CATCH = 0.6;         // its face this close to your head (across the groun
 const UNDER = 0.55;        // or you're right underneath it
 const LANDS = 0.45;        // seconds into Strike that the claws hit
 const INSIDE = 0.6;        // indoors it goes this much of its speed: there's room to swing at it
+const COMES = 0.68;        // ...and on its way in from the dark, or to a door, before it's after anybody
 const LANDED_PAUSE = 1.4;  // seconds it crouches, looking for you, once it's in
 const AFTER = 2.6;         // ...and with somebody it has caught
 const GIVES_UP = 45;       // seconds it chases someone outdoors for, if it hasn't been in yet
@@ -451,7 +452,7 @@ export class Crawler extends Walker {
   _come(dt, ctx, target, outside, inside) {
     const p = this.root.position;
     if (!target || ctx.isInside(target.pos)) { this._lost(ctx, outside, inside); return; }
-    if (flat(p, target.pos) >= 15) { this._run(dt, target.pos, ctx.speed * 0.8, ctx); return; }
+    if (flat(p, target.pos) >= 15) { this._run(dt, target.pos, ctx.speed * COMES, ctx); return; }
     this.state = 'emerge';
     this.timer = 3.2; // gives up waiting to be noticed after this
     this.seenFor = 0;
@@ -534,7 +535,7 @@ export class Crawler extends Walker {
   _goToDoor(dt, ctx) {
     const e = this.entrance, m = e.model;
     if (m.openness > 0.8 && !m.boardCount) { this._goIn(); return; } // it's standing wide open
-    if (!this._run(dt, this._spot(e, 0.6, _v), ctx.speed * 0.8, ctx, { stop: true, reach: 0.12 })) return;
+    if (!this._run(dt, this._spot(e, 0.6, _v), ctx.speed * COMES, ctx, { stop: true, reach: 0.12 })) return;
     this.steer.face(this._spot(e, 0, _v));
     if (m.openness > EASED && !m.boardCount) { this.state = 'barge'; return; } // or half open
     this.say('crawler_laugh', { volume: 0.9 });
@@ -549,7 +550,7 @@ export class Crawler extends Walker {
     const e = this.entrance, m = e.model, p = this.root.position;
     if (m.openness < EASED && flat(p, e.center) > 0.6) { this._toDoor(e); return; } // shut in its face
     if (flat(p, e.center) < 1.5) ctx.moveDoor(e, m.openness + dt * 4);
-    if (this._step(dt, e.center, ctx.speed * 0.8, { stop: false, reach: 0.3 })) this._goIn();
+    if (this._step(dt, e.center, ctx.speed * COMES, { stop: false, reach: 0.3 })) this._goIn();
   }
 
   /** Tearing off what's nailed across it. */

@@ -56,7 +56,7 @@ const CLAW = { reach: 0.05, square: 0.35, pull: 0.11, takes: 0.45 };
 // The yard around the cabin that the woods keep clear of: x0, x1, z0, z1.
 const YARD = [-4.3, 5.3, -4.0, 4.9];
 const PLAYERS = 8;      // as many as fit in a room: each has a hammer and a small flashlight of their own
-const TORCH = 26;       // how bright one of those is, shaken right up
+const TORCH = 16;       // how bright one of those is, shaken right up
 const DARK = 1.7;       // seconds it stays black when you die, or come back
 const BREAKERS = new THREE.Vector3(2.5, 1.17, -IN_Z); // the middle of the breaker box's back, on the back wall
 // Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1. The table, the bed, the stove.
@@ -449,9 +449,9 @@ export class CabinLevel extends Level {
     return true;
   }
 
-  /** Squeezing grip by the flashlight on its sill, a crate's lid or a door handle (nothing else to pick up there): take hold of it. */
+  /** Squeezing grip by the flashlight on its sill, the generator's lever, a crate's lid or a door handle (nothing else to pick up there): take hold of it. */
   grabFixture(h) {
-    if (this.flashlight.takeHold(h)) return true;
+    if (this.flashlight.takeHold(h) || this.generator.lever.take(h)) return true;
     const crate = this.crates.lidAt(h.position);
     if (crate >= 0) { this.openCrate(crate); return true; }
     for (const e of this.entrances) {
@@ -469,6 +469,7 @@ export class CabinLevel extends Level {
 
   releaseFixture(h) {
     const e = h.fixture?.door;
+    h.fixture?.lever?.letGo(h);
     h.fixture = null;
     if (e && h.loco.through === e.door.collider) h.loco.through = null;
   }
@@ -532,8 +533,9 @@ export class CabinLevel extends Level {
   /** How hard everyone inside is pushing this door shut, together. */
   shoveOn(e) { return e.door.shove + (this.ctx.net?.doorShove(e.id) ?? 0); }
 
-  /** Where one of your hands is drawn, if it's on a door: there it stays, however far on you're reaching. */
+  /** Where one of your hands is drawn, if it's on a door or the lever: there it stays, however far on you're reaching. */
   showHand(h) {
+    if (h.fixture?.lever) { h.fixture.lever.showHand(h); return; }
     for (const e of this.entrances) {
       const d = e.door;
       if (!d || h.loco.through !== d.collider) continue;
@@ -796,8 +798,8 @@ export class CabinLevel extends Level {
   }
 
   /**
-   * Every frame, host or not: the generator out in the woods, whether its power gets here, and your
-   * hands on its lever (or on the breaker box, which can't help you).
+   * Every frame, host or not: the generator out in the woods and its lever, whether its power gets here,
+   * and your hands on the breaker box, which can't help you.
    */
   _electrics(dt) {
     const on = this.director.powerOn, gen = this.generator, sfx = this.ctx.sfx, player = this.ctx.player;
@@ -808,16 +810,14 @@ export class CabinLevel extends Level {
       }
       sfx.loop('generator', on ? 1 : 0, on ? 2 : 0.5, gen.pos);
     }
-    gen.update(dt, on);
+    gen.update(dt, on, this.ctx.net?.leverPull() ?? 0);
     this.flashlight.update(dt, on);
     for (const e of this.doors) e.shock.update(dt, on);
     if (this.breakers.pilot) this.breakers.pilot.material = on ? this.mats.pilotOn : this.mats.pilotOff;
     this.breakers.told = Math.max(0, this.breakers.told - dt);
 
     for (const h of player.hands) {
-      if (!h.touchedThisFrame || on || player.watching) continue;
-      if (h.collider?.owner === 'generator') { this.director.restorePower(); player.buzz(h, 1, 180); }
-      if (h.collider?.owner === 'breakers') this._breakersAreFine();
+      if (h.touchedThisFrame && !on && !player.watching && h.collider?.owner === 'breakers') this._breakersAreFine();
     }
   }
 
@@ -1225,7 +1225,7 @@ export class CabinLevel extends Level {
     if (crate >= 0) { this.openCrate(crate); return; }
     const torch = held?.kind === 'torch' ? held : null;
     if (held && !torch) return;
-    if (!this.power && head.distanceTo(this.generator.leverPos) < 2.2) { this.director.restorePower(); return; }
+    if (this.generator.lever.pull(head)) return;
     if (!this.power && head.distanceTo(BREAKERS) < 1.8) { this._breakersAreFine(); return; }
     // By a door with your hands free: open it, or shut it.
     const e = this._nearestDoor(head, 1.8);

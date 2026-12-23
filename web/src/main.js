@@ -33,7 +33,8 @@ ctx.player = new Player(ctx);
 ctx.sfx = new Sfx(ctx.player.camera);
 
 // What the players' small flashlights shine with: one light for all of them, wherever it's needed (levels/cabin.js).
-const torch = new THREE.SpotLight(0xfff0d2, 0, 24, Math.PI / 6.5, 0.6, 1.2);
+// It's a poor thing: a yellow pool of light a few metres ahead, and nothing beyond that.
+const torch = new THREE.SpotLight(0xffdc9e, 0, 12, 0.4, 1, 1.35);
 scene.add(torch, torch.target);
 ctx.torch = torch;
 

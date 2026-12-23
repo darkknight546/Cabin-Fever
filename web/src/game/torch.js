@@ -32,9 +32,9 @@ function parts() {
   if (shape) return shape;
   const drum = (front, back, length, z, hex, sides = 12) => [new THREE.CylinderGeometry(back, front, length, sides).rotateX(Math.PI / 2).translate(0, 0, z), hex];
   const black = 0x1b1c1e, olive = 0x4a4f34;
-  const beam = new THREE.CylinderGeometry(0.02, 1.15, 4.2, 18, 1, true).rotateX(Math.PI / 2).translate(0, 0, -LENS - 2.1).toNonIndexed();
+  const beam = new THREE.CylinderGeometry(0.02, 0.62, 2.6, 18, 1, true).rotateX(Math.PI / 2).translate(0, 0, -LENS - 1.3).toNonIndexed();
   const p = beam.attributes.position, col = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) col.fill(p.getZ(i) > -LENS - 2 ? 1 : 0, i * 3, i * 3 + 3);
+  for (let i = 0; i < p.count; i++) col.fill(p.getZ(i) > -LENS - 1 ? 1 : 0, i * 3, i * 3 + 3);
   beam.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return shape = {
     body: coloured([
@@ -153,7 +153,7 @@ export class Torch extends Grabbable {
     this.glass.color.setRGB(0.08 + 0.92 * k, 0.08 + 0.86 * k * (0.7 + 0.3 * k), 0.06 + 0.7 * k * k);
     this.beam.visible = this.star.visible = k > 0.01;
     if (k <= 0.01) return;
-    this.beam.material.color.setRGB(0.11 * k, 0.103 * k, 0.083 * k);
+    this.beam.material.color.setRGB(0.085 * k, 0.073 * k, 0.05 * k);
     // The glare of it, when it's pointing at you.
     this.aim(_u, _d);
     const at = _d.sub(_u).dot(_v.copy(eye).sub(_u).normalize());

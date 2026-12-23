@@ -415,7 +415,12 @@ export class PlayerAvatar {
     }
   }
 
-  /** Rest-space axes of a thumb: `bend` folds it toward the palm, `swing` brings it in beside the fingers. */
+  /**
+   * Rest-space axes of a thumb: `bend` folds it toward its own pad, the way its knuckles hinge, and `swing` brings it
+   * in beside the fingers. A thumb lies turned on its side: its nail faces up and out, about 55 degrees round from the
+   * fingers' nails (the model's builder, av3_hand2.py, has it 0.55 up and 0.83 out), so its pad faces down and in
+   * toward the fingers. Folded straight down like a finger, it bent sideways at its joints and looked twisted.
+   */
   _thumbAxes(s) {
     this.thumbAxes ||= {};
     const P = (n) => this.bone(n)?.userData.restPos;
@@ -424,8 +429,10 @@ export class PlayerAvatar {
     const along = t2.clone().sub(t0).normalize();
     const fingers = m.clone().sub(h).normalize();
     const palm = new THREE.Vector3(0, -1, 0);                       // rest pose: palms down
+    const out = new THREE.Vector3().crossVectors(along, palm).multiplyScalar(SIGN[s]).normalize(); // level, away from the fingers
+    const pad = out.multiplyScalar(-0.83).addScaledVector(palm, 0.55).normalize();
     return (this.thumbAxes[s] = {
-      bend: new THREE.Vector3().crossVectors(along, palm).normalize(),
+      bend: new THREE.Vector3().crossVectors(along, pad).normalize(),
       swing: new THREE.Vector3().crossVectors(along, fingers).normalize(),
     });
   }

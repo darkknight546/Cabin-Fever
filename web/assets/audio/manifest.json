@@ -282,6 +282,24 @@
   "original": "monster_roar.wav"
  },
  {
+  "file": "monster/stilt_howl_1.ogg",
+  "category": "monster",
+  "source": "horror-scream1 + cc0-deep-monster-roar",
+  "original": "scream_horror1_0.mp3 + monster_roar.wav"
+ },
+ {
+  "file": "monster/stilt_howl_2.ogg",
+  "category": "monster",
+  "source": "horror-scream1 + cc0-deep-monster-roar",
+  "original": "scream_horror1_0.mp3 + monster_roar.wav"
+ },
+ {
+  "file": "monster/stilt_howl_3.ogg",
+  "category": "monster",
+  "source": "horror-scream1 + cc0-deep-monster-roar",
+  "original": "scream_horror1_0.mp3 + monster_roar.wav"
+ },
+ {
   "file": "monster/hungry_ghoul.ogg",
   "category": "monster",
   "source": "hungry-ghoul",

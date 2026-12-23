@@ -44,7 +44,7 @@ function night() {
   const me = { id: 'me', pos: V(0, 0.7, 0), dir: V(0, 0, -1) };
   const ctx = {
     heads: [me], sight: 26, world, ears: me.pos, powerOn: true, prey: null, isInside, doors,
-    run: 3.6, pace: 1.6, speed: 3.2, strikeEvery: 2, picks: 2,
+    run: 3.6, rage: 0, pace: 1.6, speed: 3.2, strikeEvery: 2, picks: 2,
     strike: () => { e.model.breached = true; }, clawAt: (d) => { d.model.removeBoard(d.model.slots.findIndex((x) => x.state !== 'empty')); return !d.model.boardCount; },
     wayOut: () => e, windowNear: () => e,
     openDoor: (d, dt) => { d.model.openness = Math.min(1, d.model.openness + dt); return true; },
@@ -189,6 +189,53 @@ test('close behind you it rises up before it runs, and it cannot run for long', 
   run(stilt, ctx, 12, () => { me.pos.z -= 3.2 * DT; ran += stilt.state === 'charge' ? DT : 0; return stilt.state === 'backoff'; });
   assert.equal(stilt.state, 'backoff');
   assert.ok(ran < 7 && !ctx.dead, `it gives up after ${ran.toFixed(1)} s`);
+});
+
+test('whoever runs has it after them howling, faster than ever, and it never tires', () => {
+  const { level, sfx, heard, ctx, me } = night(), stilt = new Stilt(level, sfx);
+  me.pos.set(20, 0.7, 60);
+  stilt._comeFrom({ x: 24, z: 82 }, me.pos);
+  stilt.state = 'lurk';
+  Object.assign(ctx, { prey: me, rage: 4.8 });
+  me.dir.set(4, 0, 22).normalize(); // staring it down is no use now
+  stilt.enrage();
+  assert.equal(heard.filter((n) => n === 'stilt_howl').length, 1, 'you hear it');
+  let still = 0, top = 0, raged = 0;
+  run(stilt, ctx, 9, (t) => {
+    me.pos.z -= 4.2 * DT; // you run for it: any other time that would have tired it out
+    if (stilt.gauge.speed < 0.2 && t < 2) still += DT;
+    top = Math.max(top, stilt.gauge.speed);
+    raged += stilt.state === 'rage' ? DT : 0;
+  }, { fastest: 5 });
+  assert.ok(still > 0.6 && still < 1.5, `it stands and howls for ${still.toFixed(1)} s`);
+  assert.ok(top > 4.5, `then it comes at ${top.toFixed(1)} m/s`);
+  assert.ok(raged > 8.9 && !ctx.dead, `and after ${raged.toFixed(0)} s it is still coming`);
+  assert.ok(heard.includes('stilt_rage'), 'howling as it goes');
+  run(stilt, ctx, 40, () => { me.pos.z -= 1.5 * DT; return ctx.dead; }, { fastest: 5 }); // you can't keep it up
+  assert.equal(ctx.dead, me);
+});
+
+test('the hammer and the generator only hold up a furious Stilt, and getting out of the woods is the end of it', () => {
+  const { level, sfx, ctx, me } = night(), stilt = new Stilt(level, sfx);
+  me.pos.set(20, 0.7, 40);
+  stilt._comeFrom({ x: 20, z: 46 }, me.pos);
+  stilt.state = 'lurk';
+  Object.assign(ctx, { prey: me, rage: 4.8 });
+  run(stilt, ctx, 0.1, undefined, { fastest: 5 });
+  assert.equal(stilt.state, 'rage', 'it needs no telling, if it only just got here');
+  stilt.hit();
+  run(stilt, ctx, 1, undefined, { fastest: 5 });
+  assert.equal(stilt.state, 'rage', 'a blow stops it for a second');
+  stilt.driveOff(me.pos, 3);
+  run(stilt, ctx, 2.8, undefined, { fastest: 5 });
+  assert.equal(stilt.state, 'backoff');
+  run(stilt, ctx, 0.4, undefined, { fastest: 5 });
+  assert.equal(stilt.state, 'rage', 'the generator starting up for three');
+  Object.assign(ctx, { prey: null, rage: 0 }); // you're out of the woods (Director._stiltTurn)
+  me.pos.set(0, 0.7, 0);
+  run(stilt, ctx, 30, undefined, { fastest: 5 });
+  assert.equal(stilt.state, 'roam');
+  assert.ok(!ctx.dead && Math.hypot(stilt.root.position.x, stilt.root.position.z) > 15, 'it keeps to the woods');
 });
 
 test('when you get back to the clearing the Stilt lets you go', () => {

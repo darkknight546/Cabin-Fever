@@ -11,6 +11,8 @@
 //  - Now and then the generator out in the woods breaks down. Then there are no lamps and no big
 //    flashlight, and the Hollows go for anyone they meet outside, until somebody follows the wire out
 //    there and starts it again. The breaker box in the cabin never breaks.
+//  - On that walk, and at no other time, the Stilt goes by ear. Whoever runs out there while the
+//    generator is down has it after them, furious, until they're out of the woods.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { RoundClock, Outages, PHASES, NIGHTS, tuning, crawlerActive, isNight } from './round.js';
@@ -29,12 +31,12 @@ import { PlayerAvatar } from '../avatar.js';
 const LOOKS = {
   day: { sky: 0x98a4a3, hemi: 0xc6cfce, ground: 0x5a5546, hemiI: 1.45, sun: 0xe6e0cc, sunI: 0.95, near: 14, far: 74, woods: 1, indoors: 1 },
   dusk: { sky: 0xc77a4a, hemi: 0xffb27a, ground: 0x3a2618, hemiI: 1.0, sun: 0xffa060, sunI: 1.1, near: 14, far: 68, woods: 1, indoors: 1 },
-  nightfall: { sky: 0x2b2140, hemi: 0x5a4a80, ground: 0x120c10, hemiI: 0.85, sun: 0x7a78b0, sunI: 1.0, near: 8, far: 45, woods: 0.045, indoors: 0.5 },
+  nightfall: { sky: 0x2b2140, hemi: 0x5a4a80, ground: 0x120c10, hemiI: 0.85, sun: 0x7a78b0, sunI: 1.0, near: 8, far: 45, woods: 0.012, indoors: 0.5 },
   midnight: { sky: 0x05070a, hemi: 0x2a3c54, ground: 0x07080a, hemiI: 0.95, sun: 0x8298d0, sunI: 1.5, near: 4, far: 28, woods: 0.012, indoors: 0.22 },
   deepnight: { sky: 0x020304, hemi: 0x202c3e, ground: 0x040506, hemiI: 0.85, sun: 0x7688bc, sunI: 1.2, near: 3, far: 22, woods: 0.01, indoors: 0.22 },
   sunrise: { sky: 0xe3a27e, hemi: 0xffd6aa, ground: 0x40301e, hemiI: 1.15, sun: 0xffc896, sunI: 1.3, near: 22, far: 90, woods: 1, indoors: 1 },
 };
-const BLACK = 0.07;         // how much of the sky's own colour is left when you look up from in among the trees at night
+const BLACK = 0.015;        // how much of the sky's own colour is left when you look up from in among the trees at night
 const WIRE = 2.6;           // how much brighter the cable out to the generator and the tape on its stakes glow then
 const AMBIENCE = {
   day: { wind: 0.3 },
@@ -51,6 +53,8 @@ const mixHex = (a, b, t, out) => out.copy(ca.setHex(a)).lerp(cb.setHex(b), t);
 const RED = '#ff5040', WARM = '#ffd9a0';
 
 const STRAYED = 12, HOME = 9; // metres from the middle of the cabin: out here the Stilt follows you, back here it lets you go
+const RUNS = 3.3;             // metres a second across the ground for a second or two: that's faster than anyone jogs
+const PUT = 1.5;              // metres in a single frame: nobody runs that, they've been put somewhere else
 const VISIT_ENDS = 120;       // seconds one visit may take before the monster gives up and goes
 const BEAM = 12;              // metres off that the big flashlight is still too much for a Hollow
 const GOING = new Set(['leave', 'dazzled', 'flee']); // a Hollow on its way home
@@ -111,6 +115,8 @@ export class Director {
     this.nextFalseAlarm = rand(15, 25);
     this.crawlerTimer = rand(8, 16);
     this.strayed = null;            // which player the Stilt is following
+    this.raging = false;            // ...and has it heard them run?
+    this.paces = new Map();         // how fast everyone has been getting about lately, by id
     this.warned = new Set();        // players already told something is following them tonight
     this.alarmed = -Infinity;       // when everyone was last told that one got in
     this.empty = 0;                 // seconds there has been nobody left alive
@@ -122,6 +128,7 @@ export class Director {
     this.outages = new Outages(c.night, c.lengthScale);
     this.nextVisit = Math.max(this.nextVisit, 6);
     this.empty = 0;
+    this.raging = false;
     if (c.state === 'won' && this.endTimer < 0) { if (c.lastNight) this.endTimer = 10; else this.dayTimer = 8; }
     for (const cr of this.creatures) cr.resume();
     this.teammate.group.visible = false;
@@ -229,22 +236,22 @@ export class Director {
     if (c.state === 'lost') return [`Night ${c.night}`, c.lostReason, ''];
     const s = Math.ceil(c.timeLeft), mm = Math.floor(s / 60), ss = String(s % 60).padStart(2, '0');
     const hint = this.out.has(this.ctx.player.id) ? 'You are dead until sunrise. Watch over the others.'
-      : this.powerOn ? c.phase.hint : 'The generator is down. Shake your flashlight, follow the wire.';
+      : this.powerOn ? c.phase.hint : 'The generator is down. Shake your flashlight, follow the wire, and walk: the Stilt hears running.';
     return [c.is('day') ? `Day ${c.night}` : `Night ${c.night} · ${c.phase.name}`, `${mm}:${ss}`, hint];
   }
 
   // ---------- the power ----------
 
-  /** Someone has thrown the lever on the generator. */
+  /** Someone has pulled down the lever on the generator. */
   restorePower() {
     if (this.powerOn || this.clock.state === 'lost') return;
     this.powerOn = true;
     this.outages.restored();
     this.ctx.sfx.play('power_on', this.level.breakers.pos);
     this.ctx.player.banner('', 'The power is back on.', '#b8e0a8');
-    // The din of it starting up drives off whatever followed you out there.
+    // The din of it starting up drives off whatever followed you out there. Not for long, if you ran.
     const at = this.level.generator.pos;
-    if (flat(this.stilt.position, at) < 24) this.stilt.driveOff(at, 12);
+    if (flat(this.stilt.position, at) < 24) this.stilt.driveOff(at, this.raging ? 3 : 12);
   }
 
   /** The generator has broken down. */
@@ -253,7 +260,7 @@ export class Director {
     this.powerOn = false;
     this.flicker = 0;
     this.ctx.sfx.play('power_off', this.level.breakers.pos);
-    this.ctx.player.banner('THE GENERATOR BROKE DOWN', 'No lamps, no shock switches. Take your own flashlight and follow the wire out back.', RED);
+    this.ctx.player.banner('THE GENERATOR BROKE DOWN', 'No lamps, no shock switches. Take your own flashlight and follow the wire out back. Do not run out there: the Stilt will hear you.', RED);
   }
 
   _power(dt) {
@@ -322,8 +329,9 @@ export class Director {
     k.sight = Math.min(36, this.ctx.scene.fog.far * 0.92); // how far off anyone could make something out
     k.powerOn = this.powerOn;
     k.pace = 1.5 + 0.1 * night;                           // how fast a Hollow comes for you indoors
-    k.speed = { 3: 3.0, 4: 3.4, 5: 3.8 }[night] ?? 3.0;   // ...and the crawler, out of doors
+    k.speed = { 3: 3.5, 4: 3.9, 5: 4.3 }[night] ?? 3.5;   // ...and the crawler, out of doors
     k.run = 3.4 + 0.2 * night;                            // ...and the Stilt, once it stops hiding
+    k.rage = this.raging ? 4.4 + 0.15 * night : 0;        // ...or after somebody who ran
     k.strikeEvery = 2.0 * tuning(night).strike;           // its claws: a little slower than the Hollows, time to answer with the hammer
     k.picks = PICKS[night] ?? PICKS[3];                   // ...and how often it goes at a lock
     k.prey = this.strayed === null ? null : k.heads.find((h) => idOf(h) === this.strayed) || null;
@@ -407,6 +415,7 @@ export class Director {
   _win() {
     this._ambience();
     this.out.clear(); // everyone is back
+    this.raging = false;
     for (const c of this.creatures) c.leave(); // back to wherever they came from, on foot
     this.teammate.group.visible = false;
     const c = this.clock;
@@ -474,7 +483,7 @@ export class Director {
     if (this.living().length) {
       this.empty = 0;
       this._schedule(dt);
-      this._stiltTurn();
+      this._stiltTurn(dt);
       this._crawlerTurn(dt);
     } else if ((this.empty += dt) > EMPTY) { this._lose('Everyone is dead.'); return; } // whoever was left has gone
     this._power(dt);
@@ -535,17 +544,47 @@ export class Director {
 
   /**
    * Once it's dark the Stilt is somewhere out in the woods. Anyone who goes out past the clearing it
-   * follows, whoever has gone furthest, until they're back near the cabin.
+   * follows, whoever has gone furthest, until they're back near the cabin. Anyone who runs out there
+   * while the generator is down it goes for at once, and nothing but getting out of the woods stops it
+   * (not even the power coming back).
    */
-  _stiltTurn() {
+  _stiltTurn(dt) {
     if (!isNight(this.clock.phase.id)) return;
     this.stilt.arrive();
     const heads = this.living(), out = (h) => Math.hypot(h.pos.x, h.pos.z);
+    const runners = heads.filter((h) => this._pace(h, dt) > RUNS && out(h) > STRAYED);
     const followed = this.strayed !== null && heads.find((h) => idOf(h) === this.strayed);
-    if (followed && out(followed) > HOME) return;
+    const stillOut = !!followed && out(followed) > HOME;
+    if (!stillOut) this.raging = false;
+    if (runners.length && !this.powerOn && !this.raging) { this._heard(runners.includes(followed) ? followed : runners[0]); return; }
+    if (stillOut) return;
     this.strayed = null;
     const far = heads.reduce((a, b) => (out(b) > out(a) ? b : a));
     if (out(far) > STRAYED) this.strayed = idOf(far);
+  }
+
+  /**
+   * How fast somebody has been getting about, metres a second across the ground, over the last second
+   * or so. Shaking a flashlight or looking about on the spot comes to nothing, and nor is one leap a run.
+   */
+  _pace(head, dt) {
+    const id = idOf(head), { x, z } = head.pos, p = this.paces.get(id);
+    if (!p || Math.hypot(x - p.x, z - p.z) > PUT) { this.paces.set(id, { x, z, vx: 0, vz: 0 }); return 0; }
+    const k = dt > 0 ? (1 - Math.exp(-dt)) / dt : 0, fade = Math.exp(-dt);
+    p.vx = p.vx * fade + (x - p.x) * k;
+    p.vz = p.vz * fade + (z - p.z) * k;
+    p.x = x; p.z = z;
+    return Math.hypot(p.vx, p.vz);
+  }
+
+  /** The Stilt has heard this one run. */
+  _heard(head) {
+    this.strayed = idOf(head);
+    this.raging = true;
+    this.stilt.enrage();
+    this._bannerFor(head.id, 'IT HEARD YOU RUN', 'The Stilt is coming for you. Get out of the woods!', RED);
+    const name = this.ctx.net?.nameOf(this.strayed) ?? 'someone';
+    for (const h of this._heads()) if (idOf(h) !== this.strayed) this._bannerFor(h.id, '', `${name} ran in the woods, and the Stilt heard it. It is after them.`, RED);
   }
 
   /**
