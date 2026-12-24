@@ -116,6 +116,29 @@ export const SOUND_FILES = {
   stove: many('ambience', ['campfire_loop']),
   stove_creak: many('wood', ['door_creak_1', 'door_creak_2']),
   stove_shut: many('wood', ['metal_clank_1']),
+  // The freezer in the cellar: its hum, and its lid
+  freezer: many('freezer', ['hum_loop']),
+  freezer_open: many('freezer', ['lid_open']),
+  freezer_creak: many('freezer', ['lid_creak_1', 'lid_creak_2']),
+  freezer_shut: many('freezer', ['lid_shut']),
+  // The trapdoor to the attic: pushed up, on its hinges, right over, and shut
+  hatch_open: many('attic', ['hatch_groan']),
+  hatch_creak: many('attic', ['hatch_creak_1', 'hatch_creak_2', 'hatch_creak_3']),
+  hatch_slam: many('attic', ['hatch_slam']),
+  hatch_shut: many('attic', ['hatch_shut']),
+  // The rope to the attic: pulled, running loose, and the tray that comes down on it
+  rope_pull: many('pulley', ['rope_1', 'rope_2', 'rope_3', 'rope_4', 'rope_5']),
+  rope_run: many('pulley', ['rope_run']),
+  tray_down: many('pulley', ['tray_fall']),
+  tray_fall: many('pulley', ['tray_fall']),
+  // The spiders out of the attic: all the small ones together, one of them running past, a big one up close and its feet,
+  // what it lets out when it rears up or is hit, and the old doll that its head is from, laughing much too slowly
+  spider_swarm: many('spiders', ['swarm_loop']),
+  spider_shrill: many('spiders', ['shrill_loop']),
+  spider_scurry: many('spiders', ['scurry_1', 'scurry_2', 'scurry_3', 'scurry_4', 'scurry_5']),
+  spider_tap: many('spiders', ['tap_1', 'tap_2', 'tap_3', 'tap_4', 'tap_5', 'tap_6']),
+  spider_hiss: many('spiders', ['hiss_1', 'hiss_2', 'hiss_3', 'hiss_4', 'hiss_5', 'hiss_6']),
+  spider_doll: many('spiders', ['doll']),
   // What's yours when you call for it, and the lid of a supply crate
   hammer_out: many('wood', ['metal_clank_1']),
   torch_out: many('lamp', ['shake_2']),
@@ -175,19 +198,21 @@ const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'crea
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
   'door_unlock', 'door_locked', 'lock_pick', 'lock_tug', 'lock_rattle', 'door_slap', 'generator_start', 'generator_stop', 'generator_lever', 'breaker_dead',
   'lamp_flash', 'lamp_charge', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat',
-  'nail_pry', 'nail_out', 'shock_buzz', 'shock_spark', 'torch_shake'];
+  'nail_pry', 'nail_out', 'shock_buzz', 'shock_spark', 'torch_shake', 'freezer_open', 'freezer_creak', 'freezer_shut',
+  'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut', 'rope_pull', 'rope_run', 'tray_fall',
+  'spider_swarm', 'spider_shrill', 'spider_scurry', 'spider_tap', 'spider_hiss', 'spider_doll'];
 
 // A monster has only the one throat. What comes out of it, and how much that matters: the next thing it says
 // cuts off the last, but it doesn't start to mutter in the middle of a screech.
 const THROAT = {
-  hollow_near: 1, stilt_near: 1, crawler_near: 1, teammate: 1,
+  hollow_near: 1, stilt_near: 1, crawler_near: 1, teammate: 1, spider_doll: 1,
   hollow_strike: 2, reach: 2, crawler_laugh: 2, crawler_hiss: 2, stilt_spotted: 2,
-  hollow_hurt: 3, crawler_hurt: 3, stilt_hurt: 3, hollow_yelp: 4, stilt_rage: 4, stilt_howl: 5, crawler_shriek: 5, hollow_screech: 5, crawler_screech: 5,
+  hollow_hurt: 3, crawler_hurt: 3, stilt_hurt: 3, spider_hiss: 3, hollow_yelp: 4, stilt_rage: 4, stilt_howl: 5, crawler_shriek: 5, hollow_screech: 5, crawler_screech: 5,
 };
 // How far off a monster can still be heard, metres. It's at its full loudness up to a CLOSE one.
 const CLOSE = 5, HEARD = 28;
 const CARRIES = {
-  creature_step: 20, crawler_step: 20, hollow_near: 16, crawler_near: 16, stilt_near: 24,
+  creature_step: 20, crawler_step: 20, hollow_near: 16, crawler_near: 16, stilt_near: 24, spider_tap: 10, spider_doll: 13, spider_hiss: 18,
   crawler_laugh: 40, stilt_spotted: 45, stilt_rage: 60, stilt_howl: 130, hollow_yelp: 40, hollow_screech: 50, crawler_screech: 50, crawler_shriek: 50,
 };
 const { max, min, hypot, floor } = Math;

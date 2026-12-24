@@ -44,6 +44,18 @@ export const BREAKERS = new THREE.Vector3(3.3, 1.17, -IN_Z);
 export const BED = { x: IN_X - 0.45, z: IN_Z - 0.89 }, STOVE = { x: -IN_X + 0.42, z: CHIMNEY.z };
 /** The opening in the floor for the stairs down to the cellar (cellar.js): they go down towards the back. */
 export const STAIRS = { x0: -4.75, x1: -3.85, z0: -3.05, z1: -0.95 };
+/** The attic (attic.js), a small room in the middle under the ridge: half its width, half its depth, and how high its floor is. */
+export const ATTIC = { x: 2, z: 2.2, floor: H + 0.2 };
+/**
+ * The trapdoor up to it, over the very middle of the cabin: two leaves, their hinges on the left and on the right (x).
+ * Each is two of the boards that the ceiling is made of anyway: [x0, x1, z0, z1]. In their picture
+ * (FloorBoards.png) a board is 0.2 wide, and ends where a dark line crosses it. So do these, and shut there's
+ * nothing to be seen of it. Round it (`pit`) the ceiling is only as thick as those boards.
+ */
+export const HATCH = {
+  leaves: [[[-0.4, -0.2, -0.827, 0.373], [-0.2, 0, -0.603, 0.597]], [[0, 0.2, -0.735, 0.465], [0.2, 0.4, -0.58, 0.62]]],
+  x: 0.4, z0: -0.75, z1: 0.55, pit: [-0.92, 0.92, -1, 0.8], thick: 0.04,
+};
 /** The stack of boards in the cabin: beside the wall round that. */
 export const STACK = { x: STAIRS.x1 + 0.195, z: -2 };
 /** What stands about in the yard for others to walk round: [x, z, how wide]. The chopping block, the rain barrel, the chimney. */
@@ -70,6 +82,8 @@ export function cabinMaterials() {
     firewood: m(tex('camp/Firewood', 1, 1, 'Bark')),
     rug: m(tex('cabin/Rug', 1, 1, '#6a4a3a'), { alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     fabric: m(tex('cabin/Curtain', 1, 1, '#8a8470'), { side: THREE.DoubleSide }),
+    web: m(tex('cabin/Web'), { side: THREE.DoubleSide, transparent: true, depthWrite: false }),
+    wrap: m(tex('cabin/Web')),
     paint: PS1.material({ vertexColors: true }),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
   };
@@ -185,7 +199,8 @@ export function buildWall(b, level, wall, ops) {
 
 /** The beams under the ceiling, from the front to the back. (None over the middle of the room.) */
 export const BEAMS = [-4.2, -2.6, -1, 1, 2.6, 4.2];
-const underY = (z) => H + 0.02 + (OUT_Z - Math.abs(z)) * Math.tan(PITCH);
+export const CEILING = 0.6; // how light its boards are
+export const underY = (z) => H + 0.02 + (OUT_Z - Math.abs(z)) * Math.tan(PITCH); // the underside of the roof
 
 export function buildRoof(b, level) {
   const S = solids(b, level);
@@ -237,8 +252,9 @@ export function buildRoof(b, level) {
     b.add('paint', box(0.03, 0.34, 0.44, 1), xform([sx * (HALF_X + 0.06), H + 1.25, 0]), 0x141414);
   }
 
-  // Ceiling inside: planks on joists, with beams across.
-  plates(b, level, 'boards', [-OUT_X, OUT_X, -OUT_Z, OUT_Z], H, H + 0.2, 0.6);
+  // Ceiling inside: planks on joists, with beams across. (The leaves of the trapdoor in it are in attic.js.)
+  plates(b, level, 'boards', [-OUT_X, OUT_X, -OUT_Z, OUT_Z], H, ATTIC.floor, CEILING, [HATCH.pit]);
+  plates(b, level, 'boards', HATCH.pit, H, H + HATCH.thick, CEILING, HATCH.leaves.flat());
   for (const x of BEAMS) {
     b.add('log', box(0.16, 0.2, 2 * IN_Z, 1), xform([x, H - 0.1, 0]), 0.65);
     level.solidBox([0.16, 0.2, 2 * IN_Z], xform([x, H - 0.1, 0]));
@@ -251,10 +267,14 @@ export function buildRoof(b, level) {
  */
 function plates(b, level, key, whole, y0, y1, shade, holes = [], tile = 1.2) {
   for (const [x0, x1, z0, z1] of cutOut(whole, holes)) {
-    const size = [x1 - x0, y1 - y0, z1 - z0], at = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
-    b.add(key, projectUV(box(...size, tile).translate(...at), tile), null, shade);
-    level.solidBox(size, xform(at));
+    b.add(key, plate([x0, x1, z0, z1], y0, y1, tile), null, shade);
+    level.solidBox([x1 - x0, y1 - y0, z1 - z0], xform([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2]));
   }
+}
+
+/** One such piece. */
+export function plate([x0, x1, z0, z1], y0, y1, tile = 1.2) {
+  return projectUV(box(x1 - x0, y1 - y0, z1 - z0, tile).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), tile);
 }
 
 // ---------- porch ----------

@@ -234,7 +234,7 @@ float ps1Out() { return length( max( abs( vPs1World.xz ) - uHouse.xy, 0.0 ) ); }
 float ps1In() {
   vec2 q = abs( vPs1World.xz ) - uHouse.xy;
   float deep = -max( q.x, q.y );
-  if ( deep <= 0.0 || vPs1World.y >= uHouse.z + 0.13 - q.y * ${PITCH.toFixed(4)} ) return 0.0; // (on the roof)
+  if ( deep <= 0.0 || vPs1World.y >= uHouse.z + 0.21 - q.y * ${PITCH.toFixed(4)} ) return 0.0; // (on the roof)
   vec2 f = ps1Faces.xz * sign( vPs1World.xz );
   return 1.0 - smoothstep( 0.1, 0.6, q.x > q.y ? f.x : f.y ) * smoothstep( 1.1, 0.2, deep );
 }

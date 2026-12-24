@@ -1170,6 +1170,234 @@
   "original": "Blowflies!"
  },
  {
+  "file": "freezer/lid_open.ogg",
+  "category": "freezer",
+  "source": "freesound-452634",
+  "original": "freezer lid open squeak big creak.wav"
+ },
+ {
+  "file": "freezer/lid_creak_1.ogg",
+  "category": "freezer",
+  "source": "freesound-489546",
+  "original": "Freezer close (squeaky).m4a"
+ },
+ {
+  "file": "freezer/lid_creak_2.ogg",
+  "category": "freezer",
+  "source": "freesound-489546",
+  "original": "Freezer close (squeaky).m4a"
+ },
+ {
+  "file": "freezer/lid_shut.ogg",
+  "category": "freezer",
+  "source": "freesound-11582",
+  "original": "freezer close.WAV"
+ },
+ {
+  "file": "freezer/hum_loop.ogg",
+  "category": "freezer",
+  "source": "freesound-200978",
+  "original": "Freezer hum.wav"
+ },
+ {
+  "file": "attic/hatch_creak_1.ogg",
+  "category": "attic",
+  "source": "freesound-813164",
+  "original": "attic hatch with springs squeaking - slow opening"
+ },
+ {
+  "file": "attic/hatch_creak_2.ogg",
+  "category": "attic",
+  "source": "freesound-813164",
+  "original": "attic hatch with springs squeaking - slow opening"
+ },
+ {
+  "file": "attic/hatch_creak_3.ogg",
+  "category": "attic",
+  "source": "freesound-813164",
+  "original": "attic hatch with springs squeaking - slow opening"
+ },
+ {
+  "file": "attic/hatch_shut.ogg",
+  "category": "attic",
+  "source": "freesound-813164",
+  "original": "attic hatch with springs squeaking - slow opening"
+ },
+ {
+  "file": "attic/hatch_groan.ogg",
+  "category": "attic",
+  "source": "freesound-672069",
+  "original": "ancient-hatch.wav"
+ },
+ {
+  "file": "attic/hatch_slam.ogg",
+  "category": "attic",
+  "source": "freesound-672069",
+  "original": "ancient-hatch.wav"
+ },
+ {
+  "file": "pulley/rope_1.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/rope_2.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/rope_3.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/rope_4.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/rope_5.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/rope_run.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/tray_fall.ogg",
+  "category": "pulley",
+  "source": "freesound-167917",
+  "original": "Hard steel chain plate drop"
+ },
+ {
+  "file": "spiders/swarm_loop.ogg",
+  "category": "spiders",
+  "source": "freesound-380769",
+  "original": "BS _Swarm of roaches.wav"
+ },
+ {
+  "file": "spiders/shrill_loop.ogg",
+  "category": "spiders",
+  "source": "freesound-732883",
+  "original": "Bug Insect Swarm"
+ },
+ {
+  "file": "spiders/scurry_1.ogg",
+  "category": "spiders",
+  "source": "freesound-874461",
+  "original": "Scuttling in the Bushes"
+ },
+ {
+  "file": "spiders/scurry_2.ogg",
+  "category": "spiders",
+  "source": "freesound-874461",
+  "original": "Scuttling in the Bushes"
+ },
+ {
+  "file": "spiders/scurry_3.ogg",
+  "category": "spiders",
+  "source": "freesound-874461",
+  "original": "Scuttling in the Bushes"
+ },
+ {
+  "file": "spiders/scurry_4.ogg",
+  "category": "spiders",
+  "source": "freesound-874461",
+  "original": "Scuttling in the Bushes"
+ },
+ {
+  "file": "spiders/scurry_5.ogg",
+  "category": "spiders",
+  "source": "freesound-874461",
+  "original": "Scuttling in the Bushes"
+ },
+ {
+  "file": "spiders/hiss_1.ogg",
+  "category": "spiders",
+  "source": "freesound-811205",
+  "original": "Insects - Madagascar Hissing Cockroach, Several Hisses"
+ },
+ {
+  "file": "spiders/hiss_2.ogg",
+  "category": "spiders",
+  "source": "freesound-811205",
+  "original": "Insects - Madagascar Hissing Cockroach, Several Hisses"
+ },
+ {
+  "file": "spiders/hiss_3.ogg",
+  "category": "spiders",
+  "source": "freesound-811205",
+  "original": "Insects - Madagascar Hissing Cockroach, Several Hisses"
+ },
+ {
+  "file": "spiders/hiss_4.ogg",
+  "category": "spiders",
+  "source": "freesound-811205",
+  "original": "Insects - Madagascar Hissing Cockroach, Several Hisses"
+ },
+ {
+  "file": "spiders/hiss_5.ogg",
+  "category": "spiders",
+  "source": "freesound-811205",
+  "original": "Insects - Madagascar Hissing Cockroach, Several Hisses"
+ },
+ {
+  "file": "spiders/hiss_6.ogg",
+  "category": "spiders",
+  "source": "freesound-811205",
+  "original": "Insects - Madagascar Hissing Cockroach, Several Hisses"
+ },
+ {
+  "file": "spiders/tap_1.ogg",
+  "category": "spiders",
+  "source": "freesound-544264",
+  "original": "rapping-accel.wav"
+ },
+ {
+  "file": "spiders/tap_2.ogg",
+  "category": "spiders",
+  "source": "freesound-544264",
+  "original": "rapping-accel.wav"
+ },
+ {
+  "file": "spiders/tap_3.ogg",
+  "category": "spiders",
+  "source": "freesound-544264",
+  "original": "rapping-accel.wav"
+ },
+ {
+  "file": "spiders/tap_4.ogg",
+  "category": "spiders",
+  "source": "freesound-544264",
+  "original": "rapping-accel.wav"
+ },
+ {
+  "file": "spiders/tap_5.ogg",
+  "category": "spiders",
+  "source": "freesound-544264",
+  "original": "rapping-accel.wav"
+ },
+ {
+  "file": "spiders/tap_6.ogg",
+  "category": "spiders",
+  "source": "freesound-544264",
+  "original": "rapping-accel.wav"
+ },
+ {
+  "file": "spiders/doll.ogg",
+  "category": "spiders",
+  "source": "freesound-730521",
+  "original": "Toy Doll Laugh"
+ },
+ {
   "file": "lake/water_loop.ogg",
   "category": "lake",
   "source": "freesound-318064",

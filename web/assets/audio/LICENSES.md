@@ -5,7 +5,7 @@ Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12
 CC0 needs no credit, but the authors are listed so they can be credited in the game anyway.
 
 Changes made: converted to Ogg Vorbis, mixed to mono for one-shot sounds, resampled to 32 kHz (music 44.1 kHz),
-and loudness-normalised; the generator's engine and the flies were cut to a stretch that loops, and the lock, the door blows, the flash, the crates, the monsters' snarls, hisses, screeches, yelps and fall, the electric shock, the nails being pried out, the shaken flashlight, the creaking ropes and the lamps going out are short stretches of longer recordings. The Stilt's howls are two of these recordings at once, slowed down. Of the lake's (`lake/`, `under/`, `swim/`, `fishing/`) most are short stretches too; the bells, some moans, groans, voices and chains are slowed down, what is under water has its high notes taken out, and the loons have the hiss taken out from round them. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
+and loudness-normalised; the generator's engine, the flies, the freezer's hum and the two swarms of insects were cut to a stretch that loops, and the lock, the door blows, the flash, the crates, the monsters' snarls, hisses, screeches, yelps and fall, the electric shock, the nails being pried out, the shaken flashlight, the creaking ropes, the freezer's lid, the attic's trapdoor, the pulley's rope and tray, the spiders' scurrying, hissing and tapping, the doll's laugh and the lamps going out are short stretches of longer recordings. The Stilt's howls are two of these recordings at once, slowed down. Of the lake's (`lake/`, `under/`, `swim/`, `fishing/`) most are short stretches too; the bells, some moans, groans, voices and chains are slowed down, what is under water has its high notes taken out, and the loons have the hiss taken out from round them. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
 
 | Files | Source pack | Author | License |
 |---|---|---|---|
@@ -76,6 +76,20 @@ and loudness-normalised; the generator's engine and the flies were cut to a stre
 | `ambience/flies_loop.ogg` | [Blowflies!](https://freesound.org/people/kangaroovindaloo/sounds/324590/) | kangaroovindaloo | CC0 |
 | `wood/rope_creak_1.ogg`, `wood/rope_creak_2.ogg`, `wood/rope_creak_3.ogg`, `wood/rope_creak_4.ogg` | [26.07.04- Creaky Playground Swing - Rope Friction 2](https://freesound.org/people/Valerie-Vivegnis/sounds/862996/) | Valerie-Vivegnis | CC0 |
 | `wood/rope_creak_5.ogg` | [26.07.04- Creaky Playground Swing - Rope Friction 1](https://freesound.org/people/Valerie-Vivegnis/sounds/862995/) | Valerie-Vivegnis | CC0 |
+| `freezer/lid_open.ogg` | [freezer lid open squeak big creak.wav](https://freesound.org/people/kyles/sounds/452634/) | kyles | CC0 |
+| `freezer/lid_creak_1.ogg`, `freezer/lid_creak_2.ogg` | [Freezer close (squeaky).m4a](https://freesound.org/people/TiidWunduniik/sounds/489546/) | TiidWunduniik | CC0 |
+| `freezer/lid_shut.ogg` | [freezer close.WAV](https://freesound.org/people/samplecat/sounds/11582/) | samplecat | CC0 |
+| `freezer/hum_loop.ogg` | [Freezer hum.wav](https://freesound.org/people/NHumphrey/sounds/200978/) | NHumphrey | CC0 |
+| `attic/hatch_creak_1.ogg`, `attic/hatch_creak_2.ogg`, `attic/hatch_creak_3.ogg`, `attic/hatch_shut.ogg` | [attic hatch with springs squeaking - slow opening](https://freesound.org/people/gis_sweden/sounds/813164/) | gis_sweden | CC0 |
+| `attic/hatch_groan.ogg`, `attic/hatch_slam.ogg` | [ancient-hatch.wav](https://freesound.org/people/ilmari_freesound/sounds/672069/) | ilmari_freesound | CC0 |
+| `pulley/rope_1.ogg`, `pulley/rope_2.ogg`, `pulley/rope_3.ogg`, `pulley/rope_4.ogg`, `pulley/rope_5.ogg`, `pulley/rope_run.ogg` | [Large rope pulley operated.wav](https://freesound.org/people/mikewest/sounds/394222/) | mikewest | CC0 |
+| `pulley/tray_fall.ogg` | [Hard steel chain plate drop](https://freesound.org/people/ani_music/sounds/167917/) | ani_music | CC0 |
+| `spiders/swarm_loop.ogg` | [BS _Swarm of roaches.wav](https://freesound.org/people/szczur_banshee/sounds/380769/) | szczur_banshee | CC0 |
+| `spiders/shrill_loop.ogg` | [Bug Insect Swarm](https://freesound.org/people/shatterstars/sounds/732883/) | shatterstars | CC0 |
+| `spiders/scurry_1.ogg`, `spiders/scurry_2.ogg`, `spiders/scurry_3.ogg`, `spiders/scurry_4.ogg`, `spiders/scurry_5.ogg` | [Scuttling in the Bushes](https://freesound.org/people/FairhavenCollection/sounds/874461/) | FairhavenCollection | CC0 |
+| `spiders/hiss_1.ogg`, `spiders/hiss_2.ogg`, `spiders/hiss_3.ogg`, `spiders/hiss_4.ogg`, `spiders/hiss_5.ogg`, `spiders/hiss_6.ogg` | [Insects - Madagascar Hissing Cockroach, Several Hisses](https://freesound.org/people/TheKingOfGeeks360/sounds/811205/) | TheKingOfGeeks360 | CC0 |
+| `spiders/tap_1.ogg`, `spiders/tap_2.ogg`, `spiders/tap_3.ogg`, `spiders/tap_4.ogg`, `spiders/tap_5.ogg`, `spiders/tap_6.ogg` | [rapping-accel.wav](https://freesound.org/people/sadlyshoe/sounds/544264/) | sadlyshoe | CC0 |
+| `spiders/doll.ogg` | [Toy Doll Laugh](https://freesound.org/people/Jerimee/sounds/730521/) | Jerimee | CC0 |
 | `lake/water_loop.ogg` | [Water_Lapping_River.wav](https://freesound.org/people/ceich93/sounds/318064/) | ceich93 | CC0 |
 | `lake/frogs_loop.ogg` | [FrogsAndCrickets_ExcerptB_JMA_24Bit_48k.wav](https://freesound.org/people/greysound/sounds/32655/) | greysound | CC0 |
 | `lake/loon_1.ogg`, `lake/loon_2.ogg`, `lake/loon_3.ogg`, `lake/loon_4.ogg` | [loonsnippets.ogg](https://freesound.org/people/stackpool/sounds/39339/) | stackpool | CC0 |

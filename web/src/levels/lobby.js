@@ -1,7 +1,7 @@
 // The main area: a campsite in a clearing at night. You warm up your arms here (logs, stumps
 // and a boulder to climb), then choose by throwing an offering into the fire: the big log for
-// a run of full nights, the bundle of sticks for short ones, and, once you've got past the first
-// night, the black straw doll to carry on from the night you reached.
+// a run of seven full nights, the bundle of sticks for five short ones, and, once you've got past the
+// first night, the black straw doll to carry on from the night you reached.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { Level, tex, paintedPanel, wrapText } from './common.js';
@@ -11,12 +11,12 @@ import { buildTent } from './tent.js';
 import { Campfire } from '../game/fire.js';
 import { Offering } from '../game/offering.js';
 import { Mirror } from '../mirror.js';
-import { NIGHTS, nightMinutes } from '../game/round.js';
+import { nightsIn, nightMinutes } from '../game/round.js';
 import { loadProgress } from '../game/progress.js';
 
 export const OPTIONS = {
-  full: { lengthScale: 1.0, title: 'FULL NIGHTS', sub: `${NIGHTS} nights, about ${nightMinutes(1)} minutes each`, shape: 'log', how: 'throw the log into the fire' },
-  short: { lengthScale: 0.5, title: 'SHORT NIGHTS', sub: `${NIGHTS} nights, about ${nightMinutes(0.5)} minutes each`, shape: 'sticks', how: 'throw the sticks into the fire' },
+  full: { lengthScale: 1.0, title: 'FULL NIGHTS', sub: `${nightsIn(1)} nights, about ${nightMinutes(1)} minutes each`, shape: 'log', how: 'throw the log into the fire' },
+  short: { lengthScale: 0.5, title: 'SHORT NIGHTS', sub: `${nightsIn(0.5)} nights, about ${nightMinutes(0.5)} minutes each`, shape: 'sticks', how: 'throw the sticks into the fire' },
   carry: { carry: true, title: 'CARRY ON', sub: 'from the night you reached', shape: 'doll', how: 'throw the doll into the fire' },
 };
 
@@ -371,7 +371,8 @@ export class LobbyLevel extends Level {
         'Hollows come through the windows. The big flashlight clamps onto any sill: pull its trigger, and the flash sends them running.',
         'From night 3 the crawler picks the locks on the doors. Throw the bolt again, or flick the switch by the door while it has hold of the lock. If the door gives, shove it shut.',
         'If the lights die, follow the glowing wire from behind the cabin to the generator, take hold of its lever and pull it all the way down. The woods are pitch dark: shake your flashlight to power it. And walk: the Stilt hears running, and then nothing stops it.',
-        `A run is ${NIGHTS} nights in the same cabin. If one gets in it hunts you until sunrise. Whoever it catches is dead until then. When everyone is dead, the night is lost.`,
+        'Something sleeps in the attic. In the long game it wants a fish from the lake every day from day 3 on: lay it on the stone in the middle of the cabin, and pull it up with the rope. If they get none, be out of the cabin at midnight, and stay out until sunrise.',
+        `A run is ${nightsIn(1)} long nights or ${nightsIn(0.5)} short ones in the same cabin. If one gets in it hunts you until sunrise. Whoever it catches is dead until then. When everyone is dead, the night is lost.`,
         'To begin, throw the log or the sticks into the fire.',
       ];
       // The biggest writing that still fits on the paper.
@@ -512,7 +513,7 @@ export class LobbyLevel extends Level {
 
   statusLines() {
     if (this.chosen) return ['Campfire', OPTIONS[this.chosen.id].title, 'Night is coming...'];
-    return ['Campfire', 'Throw the log or sticks', `into the fire to start ${NIGHTS} nights`];
+    return ['Campfire', 'Throw the log into the fire', `for ${nightsIn(1)} long nights, or the sticks for ${nightsIn(0.5)} short ones`];
   }
 
   dispose(scene) {

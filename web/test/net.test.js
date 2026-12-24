@@ -224,7 +224,7 @@ class FakeCabin extends FakeLevel {
     this.seed = seed;
     this.asked = [];
     const does = (name) => (...a) => { this.asked.push([name, ...a]); };
-    for (const name of ['strike', 'claw', 'hitMonster', '_nail', 'fireFlash', 'showFlash', 'openCrate', 'toggleLock', 'workBolt', '_setDoorOpen', '_clampLamp', ...EVERY_FRAME]) this[name] = does(name);
+    for (const name of ['strike', 'claw', 'hitMonster', 'swat', '_nail', 'fireFlash', 'showFlash', 'openCrate', 'toggleLock', 'workBolt', '_setDoorOpen', '_clampLamp', ...EVERY_FRAME]) this[name] = does(name);
     this._pry = (e, i, n) => { does('_pry')(e, i, n); return true; };
     this.fireSwitch = (e) => { does('fireSwitch')(e); e.shock.goOff(this.caught); return this.caught; };
     this.caught = false; // has the crawler got hold of the lock?
@@ -242,7 +242,9 @@ class FakeCabin extends FakeLevel {
     })]));
     this.crates = { mask: 0, tidy: does('tidy') };
     this.fish = { looks: [] };
-    this.stove = { open: 0, settle(open) { this.open = open; } };
+    this.workings = [0, 1].map(() => ({ open: 0, mine: null, settle(open) { this.open = open; } })); // (the stove's door, the freezer's lid)
+    this.pulley = { told: [-1, -1], hears(told) { this.told = told; } };
+    this.spiders = { told: [0], hears(told) { this.told = told; }, update() {} };
     this.flashlight = { slot: null, charge: 1, mine: false, clampTo(e) { this.slot = { entrance: e }; }, unclamp() { this.slot = null; }, goOff: does('goOff') };
     this.power = true;
     this.director = {
@@ -463,6 +465,7 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
     guest.sync.request({ g: 0 });                       // take a plank
     guest.sync.request({ b: 1 });                       // the lever on the generator
     guest.sync.request({ hm: 2 });                      // a blow at a monster
+    guest.sync.request({ sw: [500, 40, -1250] });       // ...and one through the small spiders
     guest.sync.request({ ct: 5 });                      // lift the lid of a crate
     guest.sync.request({ fl: 1 });                      // the big flashlight
     guest.sync.request({ lk: [1, 0] });                 // draw back a bolt
@@ -481,7 +484,8 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
   all();
   await step(1);
   assert.equal(board.heldBy, 'remote');
-  assert.deepEqual(h.news.map(([n]) => n).sort(), ['_pry', '_setDoorOpen', 'fireSwitch', 'flashed', 'goes off', 'hitMonster', 'openCrate', 'restorePower', 'showFlash', 'summon', 'toggleLock']);
+  assert.deepEqual(h.news.map(([n]) => n).sort(), ['_pry', '_setDoorOpen', 'fireSwitch', 'flashed', 'goes off', 'hitMonster', 'openCrate', 'restorePower', 'showFlash', 'summon', 'swat', 'toggleLock']);
+  assert.deepEqual(h.news.find(([n]) => n === 'swat')[1], { x: 0.5, y: 0.04, z: -1.25 });
   assert.deepEqual(h.news.find(([n]) => n === 'summon'), ['summon', 'torch', myId, 1.571]);
   assert.deepEqual(h.news.find(([n]) => n === '_pry'), ['_pry', h.entrances[1], 0, 1]);
   assert.equal(h.news.find(([n]) => n === 'flashed')[1], h.entrances[0]);
@@ -710,11 +714,14 @@ test("what's packed away isn't there on any headset, and turns up where it is wh
   assert.ok(near(theirs.object.position.x, 30, 0.01) && near(theirs.object.position.z, -40, 0.01), `${theirs.object.position.toArray()}`);
 });
 
-test('the crates, the stove, the flashlight and who is dead: every headset has them as the host does', async () => {
+test('the crates, the stove, the freezer, the flashlight and who is dead: every headset has them as the host does', async () => {
   const { h, g, clock, step } = await twoInTheCabin();
   h.crates.mask = 0b100101;
   h.fish.looks = [-1, 37];
-  h.stove.open = 1.23;
+  h.workings[0].open = 1.23;
+  h.workings[1].open = 0.4;
+  h.pulley.told = [1, 250]; // (a fish on the tray, taken a quarter of a second ago)
+  h.spiders.told = [1];
   h.flashlight.slot = { entrance: h.entrances[0] };
   h.flashlight.charge = 0.25;
   h.entrances[1].door.picked = 0.5;
@@ -722,7 +729,8 @@ test('the crates, the stove, the flashlight and who is dead: every headset has t
   await step(4);
   assert.equal(g.crates.mask, 0b100101);
   assert.deepEqual(g.fish.looks, [-1, 37]);
-  assert.equal(g.stove.open, 1.23);
+  assert.deepEqual(g.workings.map((w) => w.open), [1.23, 0.4]);
+  assert.deepEqual([g.pulley.told, g.spiders.told], [[1, 250], [1]]);
   assert.equal(g.flashlight.slot.entrance, g.entrances[0]);
   assert.equal(g.flashlight.charge, 0.25);
   assert.equal(g.entrances[1].door.picked, 0.5);

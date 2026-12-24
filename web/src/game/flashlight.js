@@ -95,14 +95,17 @@ export class Flashlight extends Grabbable {
    * @param level   the cabin: {group, ctx, entrances, power, isInside(p, spare), fireFlash(), tell(text)}
    * @param socket  where its cable comes out of the breaker box
    * @param blocks  furniture the cable lies over: [[x0, x1, y0, y1, z0, z1], ...]
+   * @param o       floor, ceiling: how high they are. walls: half the room, along x and z. stairs: the opening of
+   *                them in the floor, {x0, x1, z0, z1}. It stays in the room, whoever has it.
    */
-  constructor(level, socket, { floor = 0, walls = [2.8, 2.3], blocks = [] } = {}) {
+  constructor(level, socket, { floor = 0, ceiling = Infinity, walls = [2.8, 2.3], stairs = null, blocks = [] } = {}) {
     const g = new THREE.Group();
     level.group.add(g);
     super(g, 'flashlight',
       [[[0, 0, 0.055], [0.058, 0.058, 0.135]], [[0, 0, -0.13], [0.1, 0.1, 0.06]], [[0, 0.11, 0.03], [0.014, 0.025, 0.085]]],
       [[0, 0, -0.17], [0, 0, -0.05], [0, 0, 0.15], [0, 0.12, 0.03]]);
     this.level = level;
+    this.room = { floor, ceiling, walls, stairs };
     this.clamps = true;
     this.side.set(1, 0, 0);
     this.restHeight = 0.1;
@@ -259,8 +262,9 @@ export class Flashlight extends Grabbable {
       if (close && h.triggerDown) this.pull(h);
     }
     if (player.desktopHeld === this) to = this.sillBy(player.headPos);
-    // The cable only goes so far: not out of the cabin.
-    if (this.mine && !level.isInside(this.object.position, 0.3)) this._tugged();
+    // The cable only goes so far: not out of the cabin, nor down to the cellar or up under the roof.
+    const { y } = this.object.position, { floor, ceiling } = this.room;
+    if (this.mine && (!level.isInside(this.object.position, 0.3) || y < floor - 0.05 || y > ceiling)) this._tugged();
 
     if (to && !this.ghost.visible) for (const h of player.hands) if (h.held === this) player.buzz(h, 0.2, 20);
     this.ghost.visible = !!to;
@@ -293,11 +297,11 @@ export class Flashlight extends Grabbable {
     level.tell("The cable won't reach that far.");
   }
 
-  /** Back inside the walls, wherever it got to. */
+  /** Back inside the walls and between the floor and the ceiling, and not over the stairs, wherever it got to. */
   comeBack() {
-    const p = this.object.position, [x, z] = this.cable.walls;
-    p.x = THREE.MathUtils.clamp(p.x, -x + 0.1, x - 0.1);
-    p.z = THREE.MathUtils.clamp(p.z, -z + 0.1, z - 0.1);
+    const p = this.object.position, { floor, ceiling, walls: [x, z], stairs } = this.room, { clamp } = THREE.MathUtils;
+    p.set(clamp(p.x, -x + 0.1, x - 0.1), clamp(p.y, floor + this.restHeight, ceiling - 0.2), clamp(p.z, -z + 0.1, z - 0.1));
+    if (stairs && p.x > stairs.x0 - ASIDE && p.x < stairs.x1 + ASIDE && p.z > stairs.z0 - ASIDE && p.z < stairs.z1 + ASIDE) p.x = stairs.x1 + ASIDE;
   }
 
   // ---------- the flash ----------
@@ -354,6 +358,7 @@ export class Flashlight extends Grabbable {
   /** Every frame, whoever's game it is: how it looks. on: is there power? */
   update(dt, on) {
     this.sinceFlash += dt;
+    if (!this.slot && !this.heldBy && this.object.position.y < this.room.floor) { this.comeBack(); this.velocity.set(0, 0, 0); } // down the stairs: no
     if (on) this.charge = Math.min(1, this.charge + dt / RECHARGE);
     const k = this.slot ? this.burst : 0, warm = on ? 0.1 + 0.55 * this.charge ** 2 : 0.05;
     const ember = this.slot ? this.ember : 0;

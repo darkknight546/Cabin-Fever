@@ -28,9 +28,12 @@ const CALL_REACH = 3;        // ...and as far as that can be from the one who ca
 
 // Sounds each headset works out for itself and never sends: your own grabs, your own hand on something
 // that has no power, the defeat screen, creature footsteps and murmurs (worked out from where each
-// listener is), the current in a lock and somebody shaking a flashlight (it's told of those another way).
+// listener is), the current in a lock and somebody shaking a flashlight (it's told of those another way),
+// and lids, the trapdoor and the pulley (each headset moves its own, after whoever has it).
 export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near',
-  'shock_switch', 'shock_buzz', 'shock_spark', 'shock_dead', 'torch_shake']);
+  'shock_switch', 'shock_buzz', 'shock_spark', 'shock_dead', 'torch_shake',
+  'freezer_open', 'freezer_creak', 'freezer_shut', 'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut',
+  'rope_pull', 'rope_run', 'tray_down', 'tray_fall', 'spider_scurry', 'spider_tap', 'spider_hiss', 'spider_doll']);
 // Sounds your own headset plays straight away for what your own hands did; the host sends them
 // to everyone else.
 export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed', 'nail_out', 'nail_pry',
@@ -65,7 +68,10 @@ function levelOpts(level) {
 }
 
 /** Level options from the network, cleaned. */
-const cleanOpts = (o) => ({ ls: cleanLength(o?.ls), n: cleanNight(o?.n), s: cleanSeed(o?.s) });
+const cleanOpts = (o) => {
+  const ls = cleanLength(o?.ls);
+  return { ls, n: cleanNight(o?.n, ls), s: cleanSeed(o?.s) };
+};
 
 /** A night's length from the network: 1 = full night, 0.5 = short. */
 export const cleanLength = (ls) => (typeof ls === 'number' && ls >= 0.1 && ls <= 3 ? ls : 1);
@@ -166,10 +172,11 @@ export class GameSync {
     return most;
   }
 
-  /** How far open another player has the stove's door in their hand just now (null: nobody has). */
-  stoveDoor() {
-    for (const p of this.remotes.all()) if (p.present && Number.isFinite(p.latest?.stove)) return p.latest.stove;
-    return null;
+  /** How far another player has one of the cabin's workings (level.workings) moved just now, the furthest if it's two (null: nobody has it). */
+  working(i) {
+    let most = null;
+    for (const p of this.remotes.all()) if (p.present) for (const [k, far] of p.latest?.workings ?? []) if (k === i) most = Math.max(most ?? 0, far);
+    return most;
   }
 
   /** How much is left in another player's own flashlight, 0 to 1 (their game keeps count of it). */
@@ -292,6 +299,8 @@ export class GameSync {
     // Hitting a monster: you feel it at once; the host's is the one that flinches.
     const hitMonster = level.hitMonster.bind(level);
     level.hitMonster = (i) => { if (this.isClient) this.request({ hm: i }); else hitMonster(i); };
+    const swat = level.swat.bind(level);
+    level.swat = (p) => { swat(p); if (this.isClient) this.request({ sw: packV(p) }); };
     const nail = level._nail.bind(level);
     level._nail = (e, i, n) => {
       nail(e, i, n);
@@ -507,7 +516,8 @@ export class GameSync {
     this.session.send('po', packPose({
       t: now, lv: this.levelKey, head, left: hand(p.left), right: hand(p.right),
       voice: this.voice?.localLevel() || 0, ...this.voice?.tone.now, vr: !!this.ctx.renderer?.xr?.isPresenting,
-      held, doors: this.mirror?.localDoors, torch: torch?.power, lever: this.level.generator?.lever.mine, stove: this.level.stove?.mine,
+      held, doors: this.mirror?.localDoors, torch: torch?.power, lever: this.level.generator?.lever.mine,
+      workings: this.level.workings?.flatMap((w, i) => (w.mine === null ? [] : [[i, w.mine]])),
     }));
   }
 
@@ -775,6 +785,7 @@ export class GameSync {
     try {
       if (cabin && d.b) level.director.restorePower();
       if (cabin && Number.isInteger(d.hm)) level.hitMonster(d.hm);
+      if (cabin && Array.isArray(d.sw)) level.swat(unpackV(d.sw));
       if (cabin && Array.isArray(d.sm)) this._hostSummon(d.sm, from);
       if (flash) level.director.flashed(lamp.slot.entrance);
       if (d.sk) this.ctx.skipPhase?.();

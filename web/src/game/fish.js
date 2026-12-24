@@ -135,9 +135,10 @@ export class Fish extends Grabbable {
  * All of them: level.fish.
  *
  * Places. Anything in level.fish.places is an object with
- *   take(fish)   somebody has just let go of this one. Is it at a free spot of yours? Then put it there
+ *   take(fish, mine)  somebody has just let go of this one. Is it at a free spot of yours? Then put it there
  *                (fish.layAt, or its object's position and quaternion, and resting = true) and return true.
- *                It's asked on the host's game, and on that of whoever let go of it.
+ *                It's asked on the host's game, and on that of whoever let go of it (mine: it was in your own
+ *                hands. On a keyboard it hangs in front of your face, so standing near is near enough).
  *   keeps        true: a fish in here is still there in the morning
  * and fish.place says where one is until somebody picks it up again. The host may move one that's in a place
  * about as it likes: everyone sees it go.
@@ -183,8 +184,8 @@ export class FishStock {
   }
 
   /** Somebody has let go of it: is there a place that takes it? If not, it drops. */
-  putDown(fish) {
-    fish.place = this.places.find((p) => p.take(fish)) ?? null;
+  putDown(fish, mine = true) {
+    fish.place = this.places.find((p) => p.take(fish, mine)) ?? null;
     return !!fish.place;
   }
 

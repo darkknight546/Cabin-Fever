@@ -205,6 +205,10 @@ export class FishBody {
     }
   }
 
+  /** Can you see it just now? (Not in a freezer that's shut.) */
+  get visible() { return this.object.visible; }
+  set visible(on) { this.object.visible = on; }
+
   /** A jerk that goes right through it. hard: 1 is as hard as it can. */
   flop(hard = 1) {
     if (this.slaps.length < 4) this.slaps.push({ t: 0, hard, side: random() < 0.5 ? -1 : 1, beat: rand(23, 31) });
