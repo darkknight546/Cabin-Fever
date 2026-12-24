@@ -8,6 +8,11 @@
 // once. A hand that only grazes a wall or a trunk on the way past slides along it instead of
 // catching, so brushing things doesn't stop you dead.
 //
+// Hands don't get stuck on things. Once your real hand is out in the open, in plain sight of your eyes,
+// the hand in the game goes there, whatever it was caught on. Drawing a hand back from behind something
+// thin (a chair, a railing, a plank) or up from under a table brings it straight through, instead of
+// hauling you along by it; round something slight, like a chair's leg, it just slides.
+//
 // Launches use how fast your body moved over the last moment, flying or touching, so you keep
 // your speed through a quick touch and each push adds to the one before: swing after swing,
 // like running on your hands.
@@ -21,7 +26,9 @@
 // reach to push off with. It never tips over, and no part of it goes through anything.
 //
 // Things that give way (an unlocked door) can say so: a collider with a `yieldTo(from, to,
-// radius)` method is asked to move out of the way of a hand or head before it blocks it.
+// radius, hand)` method is asked to move out of the way of a hand or head before it blocks it. A door
+// that something is pushing at from the other side lets your hand go through it instead (hand.through):
+// how far into it you reach is how hard you push back, and it doesn't push you over.
 //
 // Each frame you pass the head and controller positions in tracking space (relative to the
 // rig). It works out where the rig should be and where each hand should be drawn.
@@ -39,10 +46,13 @@ export const defaultSettings = () => ({
   maxJumpSpeed: 8.5,
   velocityWindow: 0.09,  // seconds of body movement (flying or touching) a launch is taken from
   holdSlack: 0.0008,     // metres a frame a hand can ease off a surface (tracking jitter) and still hold
-  wallGrip: 0.15,        // on a wall, press in at least this much for every metre you drag along it
+  wallGrip: 0.25,        // on a wall, press in at least this much for every metre you drag along it
   floorNormalY: 0.6,     // surfaces facing up this much are floors and ledges: dragging along them holds
   maxStretch: 0.45,      // controller this far from a holding hand and it lets go
-  grazeAngle: 0.7,       // a free hand meeting a wall at 45 degrees or shallower slides along it (cosine)
+  grazeAngle: 0.75,      // a free hand meeting a wall any more aslant than this slides along it (cosine)
+  unstick: 0.08,         // a hand held up this far from the controller goes to it, if that's out in the open
+  unstickLedge: 0.25,    // the same for a hand on top of something: you may be hanging from it
+  hookDepth: 0.25,       // a hand comes back through what it would only have to go this far through
   freshTouchAfter: 0.15, // seconds off every surface before a touch counts as a new one (taps, buzzes)
   groundFriction: 8,     // sliding with no hand down slows you this much on the flat (m/s each second)...
   groundDrag: 2,         // ...and faster slides a bit more (this much of your speed each second)
@@ -59,7 +69,10 @@ class Hand {
     this.freshTouch = false; // touched this frame after being off every surface for a while
     this.freeFor = Infinity; // seconds since it last touched anything
     this.collider = null;    // what it's holding
+    this.met = null;         // what it came up against this frame and wasn't against before: something it holds, or something slight that it only brushes
+    this.brushes = new Map(); // the slight things it was up against a moment ago, and how many seconds ago
     this.leaving = null;     // something it just put down: it passes through that until it's clear of it
+    this.through = null;     // something it goes right through for now: a door it has by the handle, or is pushing at
     this.initialised = false;
   }
 }
@@ -69,7 +82,9 @@ const CLEAR = 0.12; // metres from something it put down that a hand is clear of
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _t = new THREE.Vector3();
+const _to = new THREE.Vector3();
 const _in = [];
+const _near = [];
 
 export class ArmLocomotion {
   constructor(world, settings = defaultSettings(), startRoot = new THREE.Vector3()) {
@@ -104,7 +119,7 @@ export class ArmLocomotion {
   release(hand, forget = false) {
     hand.isTouching = false;
     hand.collider = null;
-    if (forget) { hand.initialised = false; hand.freeFor = Infinity; }
+    if (forget) { hand.initialised = false; hand.freeFor = Infinity; hand.through = null; }
   }
 
   step(dt, headLocal, leftLocal, rightLocal) {
@@ -119,7 +134,9 @@ export class ArmLocomotion {
     const wasGripping = this.isGripping;
     for (const h of [this.left, this.right]) {
       h.touchedThisFrame = h.freshTouch = false;
+      h.met = null;
       h.freeFor += dt;
+      for (const [c, ago] of h.brushes) if (ago + dt > s.freshTouchAfter) h.brushes.delete(c); else h.brushes.set(c, ago + dt);
     }
 
     // 1. Your real head moving can't push your body into a wall, or down into the ground.
@@ -200,20 +217,21 @@ export class ArmLocomotion {
     const s = this.settings;
     const target = this._clampArm(headWorld, controllerWorld);
 
-    if (!hand.initialised) {
-      hand.position.copy(target);
+    const starting = !hand.initialised;
+    if (starting) { // out from your eyes, so that it can't start off behind something, or under the floor
+      hand.position.copy(headWorld);
       hand.initialised = true;
       hand.isTouching = false;
-      return 0;
     }
 
     if (hand.isTouching) {
       const c = hand.collider;
-      const stillThere = !c || (c.enabled && c.blocksHands !== false && this.world.has(c));
+      const stillThere = !c || (c.enabled && c.blocksHands !== false && c !== hand.through && this.world.has(c));
       if (stillThere && this._holds(hand, target)) {
         // Something that gives way (an unlocked door) is pushed instead of you.
         const pressing = -_w.copy(target).sub(hand.position).dot(hand.surfaceNormal) > s.holdSlack;
-        if (!(c?.yieldTo && pressing && c.yieldTo(hand.position, target, s.handRadius))) {
+        if (!(c?.yieldTo && pressing && c.yieldTo(hand.position, target, s.handRadius, hand))) {
+          if (this._caught(hand, target, headWorld, this.passes)) return 0;
           hand.freeFor = 0;
           offset.add(_w.copy(hand.position).sub(target));
           return 1;
@@ -222,40 +240,85 @@ export class ArmLocomotion {
       this.release(hand);
     }
 
-    // Free hand: sweep from where it was to where the controller is now. Meeting a floor, or a
-    // wall more or less head-on, it stops there and holds; grazing a wall, it slides along it.
     // Something put up over your hand (a plank) doesn't hold it: out it comes.
-    const pos = _t.copy(hand.position), through = this.world.around(pos, s.handRadius, 0.015, undefined, _in);
+    const through = this.world.around(hand.position, s.handRadius, 0.015, undefined, _in);
     through.push(...this.passes);
-    if (hand.leaving?.penetration(pos, CLEAR, _w) > 0) through.push(hand.leaving); else hand.leaving = null;
+    if (hand.through) through.push(hand.through);
+    if (hand.leaving?.penetration(hand.position, CLEAR, _w) > 0) through.push(hand.leaving); else hand.leaving = null;
+
+    this._sweepHand(hand, target, headWorld, through, !starting);
+    if (this._caught(hand, target, headWorld, through) || !hand.isTouching) return 0;
+    offset.add(_w.copy(hand.position).sub(target));
+    return 1;
+  }
+
+  /**
+   * A free hand, from where it was to where the controller is now. Meeting a floor, or a wall more or
+   * less head-on, it stops there and holds; grazing a wall, it slides along it.
+   */
+  _sweepHand(hand, target, headWorld, through, mayHold) {
+    const s = this.settings, pos = _t.copy(hand.position);
     const rest = _v.copy(target).sub(pos);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       const dist = rest.length();
       if (dist < 1e-6) break;
       const dir = rest.clone().divideScalar(dist);
       let hit = this.world.sphereCast(pos, s.handRadius, dir, dist + s.skinWidth, true, undefined, through);
-      if (hit?.collider.yieldTo?.(pos, _w.copy(pos).add(rest), s.handRadius)) {
+      if (hit?.collider.yieldTo?.(pos, _w.copy(pos).add(rest), s.handRadius, hand)) {
+        if (hand.through) through.push(hand.through);
         hit = this.world.sphereCast(pos, s.handRadius, dir, dist + s.skinWidth, true, undefined, through);
       }
       if (!hit) { pos.add(rest); break; }
       const travel = Math.max(0, hit.distance - s.skinWidth);
       pos.addScaledVector(dir, travel);
       rest.addScaledVector(dir, -travel);
-      if (hit.normal.y >= s.floorNormalY || -dir.dot(hit.normal) > s.grazeAngle) {
-        hand.position.copy(pos);
+      const ledge = hit.normal.y >= s.floorNormalY;
+      if (!ledge && this._hooked(hit, pos, headWorld)) { through.push(hand.leaving = hit.collider); continue; }
+      const c = hit.collider, meets = mayHold && (ledge || -dir.dot(hit.normal) > s.grazeAngle);
+      if (meets && (ledge || !c.slight)) {
         hand.isTouching = true;
         hand.touchedThisFrame = true;
         hand.freshTouch = hand.freeFor > s.freshTouchAfter;
         hand.freeFor = 0;
         hand.surfaceNormal.copy(hit.normal);
-        hand.collider = hit.collider;
-        offset.add(_w.copy(pos).sub(target));
-        return 1;
+        hand.collider = hand.met = c;
+        break;
+      }
+      if (meets) { // it doesn't hold on to that, but it has touched it (a key, a switch)
+        if (!hand.brushes.has(c)) hand.met = c;
+        hand.brushes.set(c, 0);
       }
       rest.addScaledVector(hit.normal, -rest.dot(hit.normal)); // slide along it
     }
     hand.position.copy(pos);
-    return 0;
+  }
+
+  /** Has a hand on its way back to you met the far side of something thin? */
+  _hooked(hit, pos, headWorld) {
+    const s = this.settings;
+    if (_w.copy(headWorld).sub(pos).dot(hit.normal) >= 0) return false;
+    for (let d = 0.05; d <= s.hookDepth + 1e-9; d += 0.05) {
+      if (hit.collider.penetration(_w.copy(pos).addScaledVector(hit.normal, -d), s.handRadius, _to) <= 0) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Is a hand held up by something that your real hand has got past? It has if there's nothing where
+   * the controller is, and nothing between it and your eyes. Then that's where the hand goes.
+   */
+  _caught(hand, target, headWorld, through) {
+    const s = this.settings;
+    const far = hand.isTouching && hand.surfaceNormal.y >= s.floorNormalY ? s.unstickLedge : s.unstick;
+    if (hand.position.distanceToSquared(target) < far * far) return false;
+    if (this.world.around(target, s.handRadius, 0, undefined, _near).some((c) => c.blocksHands && !through.includes(c))) return false;
+    const dir = _to.copy(target).sub(headWorld), dist = dir.length();
+    if (dist > 1e-3 && this.world.sphereCast(headWorld, s.handRadius * 0.6, dir.divideScalar(dist), dist, true, undefined, through)) return false;
+    if (hand.isTouching) hand.met = null;
+    this.release(hand);
+    hand.position.copy(target);
+    hand.touchedThisFrame = hand.freshTouch = false;
+    return true;
   }
 
   _clampArm(head, hand) {
@@ -320,6 +383,20 @@ export class ArmLocomotion {
       remaining = leftover.addScaledVector(hit.normal, -leftover.dot(hit.normal));
     }
     return { moved: pos.sub(origin), normals };
+  }
+
+  /** Something that moves by itself has come up against your body: back it pushes you, at most this far. Returns how it moved you. */
+  pushedBy(collider, most) {
+    const r = this.settings.headRadius, out = new THREE.Vector3();
+    let deepest = 0;
+    for (const at of this._body(r)) {
+      const deep = collider.penetration(_v.copy(this.head).add(at), r, _w);
+      if (deep > deepest) { deepest = deep; out.copy(_w); }
+    }
+    if (!deepest) return out;
+    out.copy(this._sweepSlide(this.head, out.multiplyScalar(Math.min(deepest, most)), r).moved);
+    this.root.add(out);
+    return out;
   }
 
   /** Average speed of the body over the launch window (into `out`). */

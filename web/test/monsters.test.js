@@ -1,6 +1,7 @@
 // What the monsters do, run without any drawing: they come and go on foot, keep still while you look
 // at them, leave you alone while there are lights and walls between you, and once one has been let in
-// it's after everybody until it gets light. The crawler only ever tries the doors.
+// it's after everybody until it gets light. The Hollows only ever come by the windows, the crawler by the
+// doors: there you can push back, shut them in its face, and send a current through it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +10,7 @@ import { CollisionWorld } from '../src/collision.js';
 import { Walker } from '../src/game/creature.js';
 import { Hollow, HOLLOW, REELS } from '../src/game/hollow.js';
 import { Stilt } from '../src/game/stilt.js';
-import { Crawler, easedOpen, easedFor } from '../src/game/crawler.js';
+import { Crawler, CRAWLER, easedOpen, easedFor } from '../src/game/crawler.js';
 import { Entrance } from '../src/game/barricade.js';
 import { FloorMap, Ways, inBox } from '../src/game/nav.js';
 import { ANIMS, CREATURE_STATES } from '../src/net/cabin-sync.js';
@@ -43,10 +44,12 @@ function night() {
   const me = { id: 'me', pos: V(0, 0.7, 0), dir: V(0, 0, -1) };
   const ctx = {
     heads: [me], sight: 26, world, ears: me.pos, powerOn: true, prey: null, isInside, doors,
-    run: 3.6, pace: 1.6, speed: 3.2, strikeEvery: 2, picks: 2,
+    run: 3.6, rage: 0, pace: 1.6, speed: 3.2, strikeEvery: 2, picks: 2,
     strike: () => { e.model.breached = true; }, clawAt: (d) => { d.model.removeBoard(d.model.slots.findIndex((x) => x.state !== 'empty')); return !d.model.boardCount; },
-    wayOut: () => e, entranceNear: () => e, free: () => true,
-    openDoor: (d, dt) => { d.model.openness = Math.min(1, d.model.openness + dt); return true; }, moveDoor: (d, open) => { d.model.openness = open; },
+    wayOut: () => e, windowNear: () => e,
+    openDoor: (d, dt) => { d.model.openness = Math.min(1, d.model.openness + dt); return true; },
+    moveDoor: (d, open) => { assert.ok(d.model.canOpen); d.model.openness = Math.min(1, Math.max(0, open)); },
+    shove: 0, shoveOn: () => ctx.shove, shoved: () => { ctx.shut = (ctx.shut || 0) + 1; }, // (how hard whoever is in there pushes at the door)
     pickingAt: () => { ctx.warned = (ctx.warned || 0) + 1; }, unlocked: (d) => { d.model.locked = false; },
     noteVisit() {}, comingIn() {}, overSill() { ctx.crossed = true; }, gotIn() { ctx.got = (ctx.got || 0) + 1; }, near() { ctx.followed = true; },
     caught: (head) => { ctx.dead ||= head; (ctx.out ||= []).push(head); ctx.heads = ctx.heads.filter((h) => h !== head); }, // (they're out until morning)
@@ -57,6 +60,7 @@ function night() {
     floor: new FloorMap([-3, 3, -3, 3], () => false), inside: isInside,
     doors: doors.map((d) => ({ door: d, inside: d.inside, middle: d.center, outside: d.outside, passable: (goingOut) => (goingOut ? !d.model.boardCount : d.model.openness > 0.75) })),
   });
+  ctx.shutWays = new Ways({ ...ctx.ways, doors: [] }); // what a Hollow knows: no way through a door
   return { level, sfx, heard, ctx, me, e, doors };
 }
 
@@ -66,12 +70,12 @@ function night() {
  * returning true.
  */
 function run(cr, ctx, seconds, each = () => false, { fastest = 4.6 } = {}) {
-  const carried = (at) => ['climb', 'burst', 'dazzled'].includes(at); // over a sill, through a door, reeling: the clip does the moving
+  const carried = (at) => ['climb', 'burst', 'dazzled', 'shocked'].includes(at); // over a sill, through a door, reeling, thrown off a lock: the clip does the moving
   const p = cr.root.position, was = V(0, 0, 0);
   let shown = cr.root.visible, state = cr.state, far = 0, wrong = 0, seq = cr.seq, over = 0;
   was.copy(p);
   for (let t = 0; t < seconds && ctx.heads.length; t += DT) {
-    cr.update(DT, ctx);
+    cr.update(DT, cr instanceof Crawler ? ctx : { ...ctx, ways: ctx.shutWays }); // (as Director._knows)
     const step = Math.hypot(p.x - was.x, p.z - was.z), away = Math.min(Infinity, ...ctx.heads.map((h) => Math.hypot(h.pos.x - p.x, h.pos.z - p.z)));
     if (cr.root.visible !== shown) assert.ok(away > 20, `it ${shown ? 'vanishes' : 'appears'} ${away.toFixed(1)} m away`);
     else if (shown && !carried(cr.state) && !carried(state)) {
@@ -187,6 +191,53 @@ test('close behind you it rises up before it runs, and it cannot run for long', 
   assert.ok(ran < 7 && !ctx.dead, `it gives up after ${ran.toFixed(1)} s`);
 });
 
+test('whoever runs has it after them howling, faster than ever, and it never tires', () => {
+  const { level, sfx, heard, ctx, me } = night(), stilt = new Stilt(level, sfx);
+  me.pos.set(20, 0.7, 60);
+  stilt._comeFrom({ x: 24, z: 82 }, me.pos);
+  stilt.state = 'lurk';
+  Object.assign(ctx, { prey: me, rage: 4.8 });
+  me.dir.set(4, 0, 22).normalize(); // staring it down is no use now
+  stilt.enrage();
+  assert.equal(heard.filter((n) => n === 'stilt_howl').length, 1, 'you hear it');
+  let still = 0, top = 0, raged = 0;
+  run(stilt, ctx, 9, (t) => {
+    me.pos.z -= 4.2 * DT; // you run for it: any other time that would have tired it out
+    if (stilt.gauge.speed < 0.2 && t < 2) still += DT;
+    top = Math.max(top, stilt.gauge.speed);
+    raged += stilt.state === 'rage' ? DT : 0;
+  }, { fastest: 5 });
+  assert.ok(still > 0.6 && still < 1.5, `it stands and howls for ${still.toFixed(1)} s`);
+  assert.ok(top > 4.5, `then it comes at ${top.toFixed(1)} m/s`);
+  assert.ok(raged > 8.9 && !ctx.dead, `and after ${raged.toFixed(0)} s it is still coming`);
+  assert.ok(heard.includes('stilt_rage'), 'howling as it goes');
+  run(stilt, ctx, 40, () => { me.pos.z -= 1.5 * DT; return ctx.dead; }, { fastest: 5 }); // you can't keep it up
+  assert.equal(ctx.dead, me);
+});
+
+test('the hammer and the generator only hold up a furious Stilt, and getting out of the woods is the end of it', () => {
+  const { level, sfx, ctx, me } = night(), stilt = new Stilt(level, sfx);
+  me.pos.set(20, 0.7, 40);
+  stilt._comeFrom({ x: 20, z: 46 }, me.pos);
+  stilt.state = 'lurk';
+  Object.assign(ctx, { prey: me, rage: 4.8 });
+  run(stilt, ctx, 0.1, undefined, { fastest: 5 });
+  assert.equal(stilt.state, 'rage', 'it needs no telling, if it only just got here');
+  stilt.hit();
+  run(stilt, ctx, 1, undefined, { fastest: 5 });
+  assert.equal(stilt.state, 'rage', 'a blow stops it for a second');
+  stilt.driveOff(me.pos, 3);
+  run(stilt, ctx, 2.8, undefined, { fastest: 5 });
+  assert.equal(stilt.state, 'backoff');
+  run(stilt, ctx, 0.4, undefined, { fastest: 5 });
+  assert.equal(stilt.state, 'rage', 'the generator starting up for three');
+  Object.assign(ctx, { prey: null, rage: 0 }); // you're out of the woods (Director._stiltTurn)
+  me.pos.set(0, 0.7, 0);
+  run(stilt, ctx, 30, undefined, { fastest: 5 });
+  assert.equal(stilt.state, 'roam');
+  assert.ok(!ctx.dead && Math.hypot(stilt.root.position.x, stilt.root.position.z) > 15, 'it keeps to the woods');
+});
+
 test('when you get back to the clearing the Stilt lets you go', () => {
   const { level, sfx, ctx, me } = night(), stilt = new Stilt(level, sfx);
   me.pos.set(20, 0.7, 12);
@@ -233,6 +284,25 @@ test('one that has not been in leaves you alone outside until the lights are out
   assert.equal(ctx.dead, me, 'in the dark it goes for you');
 });
 
+test('a Hollow never goes near a door, not even one that stands wide open', () => {
+  const { level, sfx, ctx, me, e, doors } = night(), hollow = new Hollow(level, sfx);
+  for (const d of doors) d.model.openness = 1;
+  ctx.powerOn = false; // in the dark it goes for anyone it meets outside
+  me.pos.set(0, 0.7, 6);
+  hollow._comeFrom({ x: 3, z: 16 }, me.pos);
+  Object.assign(hollow, { state: 'approach', entrance: e, visitKind: 'attack', attackSeconds: 60, strikeEvery: 2, speed: 1.8 });
+  let after = false, near = Infinity;
+  run(hollow, ctx, 90, () => {
+    if (hollow.state === 'hunt' && !after) { after = true; me.pos.set(0, 0.7, 1.5); } // you run in by the front door
+    if (!after) return false;
+    assert.ok(hollow.state !== 'climb' || hollow.sill.entrance === e, 'in by the window');
+    for (const d of doors) near = Math.min(near, Math.hypot(hollow.root.position.x - d.center.x, hollow.root.position.z - d.center.z));
+    return hollow.gotIn;
+  });
+  assert.ok(after && hollow.gotIn, `it went after you (${after}), and got in by the window (${hollow.state})`);
+  assert.ok(near > 1, `${near.toFixed(1)} m from a door at the nearest`);
+});
+
 test('when the lights come back it goes, unless it has been in', () => {
   for (const been of [false, true]) {
     const { level, sfx, ctx, me } = night(), hollow = new Hollow(level, sfx);
@@ -265,13 +335,15 @@ test('once it is in, it takes one of you and then the next', () => {
   }
 });
 
-test('out of the door after whoever runs for it', () => {
+test('out after whoever runs for it: a Hollow over a sill, the crawler by the door', () => {
   for (const Kind of [Hollow, Crawler]) {
     const { level, sfx, ctx, me } = night(), cr = new Kind(level, sfx);
+    let climbed = false;
     me.pos.set(0, 0.7, 7);
     inside(cr, ctx, 0, -1);
-    run(cr, ctx, 40, () => ctx.dead);
+    run(cr, ctx, 40, () => { climbed ||= cr.state === 'climb'; return ctx.dead; });
     assert.equal(ctx.dead, me, `${Kind.name} follows you out`);
+    assert.equal(climbed, Kind === Hollow);
   }
 });
 
@@ -373,7 +445,7 @@ test('from the front window it goes along the porch and out by the gap in the ra
     const { level, sfx, ctx, me, e } = night(), hollow = new Hollow(level, sfx), p = hollow.root.position;
     // (As the cabin in the game has it.)
     const nav = { box: [-3.82, 3.82, -3.32, 4.83], porch: [-3.38, 3.38, 2.63, 4.38], gate: { x: 0.8, z: 5.08 }, porchIn: { x: 0.8, z: 3.88 }, gap: [-0.38, 1.98, 4.23] };
-    ctx.ways = new Ways({ nav, floor: ctx.ways.floor, doors: [], inside: (q) => Math.abs(q.x) < 2.87 && Math.abs(q.z) < 2.37 });
+    ctx.shutWays = new Ways({ nav, floor: ctx.ways.floor, doors: [], inside: (q) => Math.abs(q.x) < 2.87 && Math.abs(q.z) < 2.37 });
     me.pos.set(x, 0.7, 1.2);
     const front = { ...e, id: 'front-window', center: V(x, 1.26, 2.5), normal: V(0, 0, 1), outside: V(x, 0, 3.5) };
     hollow._comeFrom({ x, z: 3.5 }, front.center);
@@ -488,20 +560,131 @@ test('throw the bolt home while it picks and it has to start over; four times an
   assert.equal(crawler.state, 'away', 'then it has gone back into the woods');
 });
 
-test('a door that is not bolted it just eases open; shove it shut and it has to begin again; hold it, for a while', () => {
-  const n = night(), { ctx, doors: [, front] } = n;
-  let shut = 0, held = 0;
+test('a door that is not bolted it just eases open; both hands on it shut it in its face, and then it goes wild', () => {
+  const n = night(), { ctx, heard, doors: [, front] } = n, m = front.model, went = [];
   const { states } = raid(n, front, 90, (c) => {
-    const m = front.model;
-    if (c.state === 'ease' && m.openness > 0.2 && !shut) { m.openness = 0; shut++; }
-    else if (c.state === 'ease' && shut && m.openness > 0.1) { m.held = true; held += DT; assert.ok(m.openness < 0.12, 'it gets no further'); }
-    assert.equal(c.breaksIn(front), ['force', 'burst'].includes(c.state));
+    if (c.state === 'ease' && m.openness > 0.2 && !ctx.shut) ctx.shove = 2.6;
+    else if (c.state !== 'ease') ctx.shove = 0;
+    if (ctx.shove) went.push(m.openness);
     if (c.state === 'burst') assert.ok(m.openness > 0.29, 'it pushes it as far as it would have, before it comes through');
+    assert.equal(c.breaksIn(front), c.state === 'burst');
     return c.state === 'landed';
   });
-  assert.deepEqual(states, ['toDoor', 'square', 'rear', 'ease', 'shut', 'ease', 'force', 'burst', 'landed']);
-  assert.ok(held > 3.5 && held < 4.5, `your hand holds it ${held.toFixed(1)} s`);
-  assert.ok(!ctx.warned, 'no lock to pick');
+  assert.deepEqual(states, ['toDoor', 'square', 'rear', 'ease', 'shut', 'frenzy', 'ease', 'burst', 'landed']);
+  assert.ok(went.length * DT < 1.5, `shut in ${(went.length * DT).toFixed(1)} s`);
+  for (let i = 1; i < went.length; i++) assert.ok(went[i] <= went[i - 1] && went[i - 1] - went[i] < 0.01, 'smoothly');
+  assert.equal(ctx.shut, 1, 'you are told');
+  assert.ok(heard.includes('crawler_hiss') && !ctx.warned, 'it hisses, and there is no lock to pick');
+});
+
+test('one hand is hardly more than it can push, and less than that only slows it down', () => {
+  const race = (shove) => {
+    const n = night(), { ctx, doors: [, front] } = n;
+    let t = 0, from = 0;
+    raid(n, front, 200, (c) => { t += DT; if (c.state === 'ease' && !from) from = t; if (c.state === 'ease' && front.model.openness > 0.1) ctx.shove = shove; return c.state === 'burst' || ctx.shut; });
+    return { shut: !!ctx.shut, t: t - from };
+  };
+  const [none, some, one, both] = [0, 0.6, 1.3, 2.6].map(race);
+  assert.deepEqual([none, some, one, both].map((r) => r.shut), [false, false, true, true]);
+  assert.ok(some.t > none.t * 1.2, `${none.t.toFixed(1)} s, or ${some.t.toFixed(1)} s with somebody half trying`);
+  assert.ok(one.t > both.t * 1.15, `${one.t.toFixed(1)} s with one hand, ${both.t.toFixed(1)} s with two`);
+});
+
+test('held shut it cannot get it open at all, throws itself at it, and goes wild in the end', () => {
+  const n = night(), { ctx, heard, doors: [, front] } = n;
+  ctx.shove = 2.6;
+  let held = 0;
+  const { states } = raid(n, front, 90, (c) => { if (c.state === 'ease') held += DT; assert.ok(front.model.openness < 0.02); return c.state === 'frenzy'; });
+  assert.deepEqual(states, ['toDoor', 'square', 'rear', 'ease', 'shut', 'frenzy']);
+  assert.ok(held > 4 && held < 6, `${held.toFixed(1)} s`);
+  assert.ok(heard.filter((x) => x === 'door_slap').length > 0, 'it slams against it');
+});
+
+test('wild, it goes at a bolt twice as fast, and can be locked out all the same', () => {
+  const n = night(), { ctx, doors } = n, [, front] = doors, m = front.model, took = [];
+  let t = 0, began = 0;
+  const { states } = raid(n, front, 200, (c) => {
+    t += DT;
+    ctx.shove = c.state === 'ease' && !ctx.shut ? 2.6 : 0; // shut in its face once...
+    if (c.state === 'frenzy' && !m.locked) { // ...and bolted under its hands, and again as soon as it has got it
+      if (began) took.push(t - began); else began = t;
+      m.locked = true;
+    }
+    return took.length && c.state === 'rattle';
+  });
+  assert.equal(states.at(-1), 'rattle', states.join());
+  assert.equal(ctx.warned, 1, 'you are told it is at the lock');
+  assert.ok(took[0] > 1.4 * ctx.picks && took[0] < 3 * ctx.picks, `the bolt lasts ${took[0].toFixed(1)} s, not ${4 * ctx.picks}`);
+});
+
+test('the current, through the lock: it hangs there, is thrown off, and runs for its life', () => {
+  const n = night(), { ctx, heard, doors: [back, front] } = n, { lock } = front.door, times = {};
+  front.model.locked = true;
+  let t = 0, at = null, fast = 0;
+  const { crawler, states } = raid(n, front, 120, (c) => {
+    const p = c.root.position;
+    t += DT;
+    times[c.state] ??= t;
+    if (['toDoor', 'square'].includes(c.state)) assert.equal(c.holds(front) || c.shock(front), false, 'it has not got its hands on it yet');
+    if (c.state === 'pick' && front.door.picked > 0.3) {
+      assert.equal(c.shock(back), false, 'that is the other door');
+      at = p.clone();
+      heard.length = 0;
+      assert.equal(c.shock(front), true);
+      assert.equal(front.door.picked, 0, 'the bolt drops back');
+      assert.equal(c.shock(front) || c.hit(), false, 'it has got it already');
+      c.leave();
+      assert.equal(c.state, 'shocked', 'and nothing else matters to it now');
+    } else if (c.state === 'shocked') assert.ok(p.distanceTo(at) < 1e-6, 'the clip does the moving');
+    if (c.state === 'retreat') {
+      if (times.retreat === t) {
+        assert.ok(Math.abs(p.x - at.x) < 0.01 && Math.abs(p.z - at.z - 1) < 0.06, `thrown off, straight out (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
+        assert.ok(Math.cos(c.root.rotation.y) < -0.95, 'with its back to the door');
+        assert.equal(c._wanted, 'Walk'); // (which is Run at that speed)
+        assert.equal(c.scared, front);
+      }
+      fast = Math.max(fast, c.gauge.speed);
+    }
+    return !c.busy;
+  });
+  assert.deepEqual(states, ['toDoor', 'square', 'rear', 'pick', 'shocked', 'retreat', 'away']);
+  assert.ok(Math.abs(at.x - (lock.x - 0.2)) < 0.01);
+  assert.ok(fast > CRAWLER.gaits.Run, `at ${fast.toFixed(1)} m/s`);
+  assert.equal(heard[0], 'crawler_screech');
+  assert.ok(heard.includes('crawler_shriek'), 'screeching as it goes');
+  assert.ok(!ctx.got && !ctx.dead && front.model.locked);
+  assert.ok(!crawler.entrance);
+});
+
+test('the current gets it as it rears up, pushes, goes wild, and before it is over a door shut in its face', () => {
+  for (const [state, from] of [['rear', 1.5], ['ease', 0], ['shut', 1.1], ['frenzy', 0]]) { // (from so many seconds into each)
+    const n = night(), { ctx, doors: [, front] } = n;
+    let caught = null;
+    const { states } = raid(n, front, 120, (c) => {
+      ctx.shove = c.state === 'ease' ? 2.6 : 0;
+      if (c.state !== state) return c.state === 'retreat';
+      const { clipT } = c;
+      if (c.shock(front)) caught = clipT;
+      return false;
+    });
+    assert.deepEqual(states.slice(-3), [state, 'shocked', 'retreat']);
+    assert.ok(caught >= from && caught < from + 0.05, `${state}: ${caught?.toFixed(2)} s into it`);
+  }
+});
+
+test('a game that takes over the night while the current is in it lets it run', () => {
+  const n = night(), { level, sfx, ctx, doors: [, front] } = n, { crawler } = raid(n, front, 90, (c) => c.state === 'rear' && c.shock(front)), heir = new Crawler(level, sfx);
+  assert.equal(crawler.state, 'shocked');
+  heir.root.visible = true;
+  heir.root.position.copy(crawler.root.position);
+  heir.root.rotation.y = crawler.root.rotation.y;
+  heir.state = 'shocked';
+  heir.play('Shocked');
+  heir.resume();
+  assert.equal(heir.state, 'retreat');
+  assert.equal(heir.scared, front);
+  run(heir, ctx, 40, () => !heir.busy);
+  assert.equal(heir.state, 'away');
 });
 
 test('the bolt thrown again before the door has moved locks it out as well', () => {

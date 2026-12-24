@@ -17,7 +17,7 @@ const { Flashlight, Cable, RECHARGE } = await import('../src/game/flashlight.js'
 const { Player } = await import('../src/player.js');
 const { placeCrates, CRATES, PLANKS } = await import('../src/levels/crates.js');
 const { layoutForest, walkingRound, distanceToPath } = await import('../src/levels/forest-layout.js');
-const { GENERATOR, TRAIL } = await import('../src/levels/generator.js');
+const { GENERATOR, TRAIL, PLACES } = await import('../src/levels/generator.js');
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), DT = 1 / 60;
 const model = (name) => JSON.parse(fs.readFileSync(new URL(`../assets/props/${name}.json`, import.meta.url), 'utf8'));
@@ -244,6 +244,10 @@ test('the models have the parts the game looks for', () => {
   const crate = model('supply_crate').nodes.map((n) => n.name), box = model('breaker_box').nodes.map((n) => n.name);
   for (const name of ['Body', 'Lid', ...Array.from({ length: PLANKS }, (_, k) => `Slot${k}`)]) assert.ok(crate.includes(name), `crate: ${name}`);
   for (const name of ['Body', 'Door', 'Pilot', 'NoteSpot', 'LampSocket']) assert.ok(box.includes(name), `breaker box: ${name}`);
+  const { nodes } = model('generator'), set = new Map(nodes.map((n) => [n.name, n]));
+  for (const name of ['Set', 'Flywheel', 'Fan', 'Rest', 'Needle0', 'Needle1', 'Pilot']) assert.ok(set.has(name), `generator: ${name}`);
+  // The level is built round it before it has loaded: what's written down there has to be where it is on the model.
+  for (const [name, at] of Object.entries(PLACES)) set.get(name).translation.forEach((v, i) => assert.ok(Math.abs(v - at[i]) < 0.002, `generator: ${name} is at ${set.get(name).translation}`));
   const clips = JSON.parse(fs.readFileSync(new URL('../assets/models/crawler.json', import.meta.url), 'utf8')).animations.map((a) => a.name);
   for (const name of ['Idle', 'Walk', 'Run', 'Stare', 'Strike', 'Flinch', 'RearUp', 'PickLock', 'Rattle', 'EaseDoor', 'Shut', 'BurstIn']) assert.ok(clips.includes(name), `crawler: ${name}`);
 });

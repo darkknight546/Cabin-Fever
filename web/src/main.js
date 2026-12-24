@@ -8,6 +8,7 @@ import { LobbyLevel } from './levels/lobby.js';
 import { CabinLevel } from './levels/cabin.js';
 import { VRMenu } from './vrmenu.js';
 import { BuildMenu } from './buildmenu.js';
+import { Unstuck } from './unstuck.js';
 import { DefeatScreen } from './defeat.js';
 import { Multiplayer } from './net/multiplayer.js';
 import { PlayerAvatar } from './avatar.js';
@@ -31,11 +32,10 @@ const ctx = { renderer, scene, world: new CollisionWorld(), level: null };
 ctx.player = new Player(ctx);
 ctx.sfx = new Sfx(ctx.player.camera);
 
-// A flashlight on your head, used at night: it shines the way you look, a little downward.
-const torch = new THREE.SpotLight(0xffeedd, 0, 22, Math.PI / 6, 0.5, 1.4);
-torch.position.set(0.15, -0.2, 0);
-torch.target.position.set(0.13, -0.35, -1);
-ctx.player.camera.add(torch, torch.target);
+// What the players' small flashlights shine with: one light for all of them, wherever it's needed (levels/cabin.js).
+// It's a poor thing: a yellow pool of light a few metres ahead, and nothing beyond that.
+const torch = new THREE.SpotLight(0xffdc9e, 0, 12, 0.4, 1, 1.35);
+scene.add(torch, torch.target);
 ctx.torch = torch;
 
 // ---------- loading ----------
@@ -80,17 +80,18 @@ function updateLoading(now) {
   ctx.player.setLoading(loading && renderer.xr.isPresenting ? onTheWay : null);
 }
 
-const menu = new VRMenu(ctx);
+const unstuck = new Unstuck(ctx);
+const menu = new VRMenu(ctx, unstuck);
 ctx.menu = menu;
 const build = new BuildMenu(ctx);
 ctx.buildMenu = build;
 const defeat = new DefeatScreen(ctx);
 ctx.onMenuButton = () => { if (switching || defeat.isOpen) return; build.close(); menu.toggle(); };
-/** B on the right controller: the build menu. B on the keyboard: straight to your hammer, in the air in front of you. */
-ctx.onBuildButton = () => {
+/** B on the right controller: your inventory. On the keyboard straight to one of the things on it, in the air in front of you. */
+ctx.onBuildButton = (id = 'hammer') => {
   if (switching || menu.isOpen || defeat.isOpen || ctx.player.watching) return;
   if (renderer.xr.isPresenting) build.toggle();
-  else ctx.level?.equip?.('hammer');
+  else ctx.level?.equip?.(id);
 };
 /** Start a run of nights at the cabin (night: carry on from a later night; seed: with the supply crates where someone else has them). */
 ctx.startMatch = (lengthScale, night = 1, seed) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night, seed }), 'Walking to the cabin...');
@@ -106,7 +107,7 @@ ctx.onBanner = (title, sub) => {
   $('banner').textContent = [title, sub].filter(Boolean).join(' · ');
   $('banner').classList.add('show');
   clearTimeout(ctx._bt);
-  ctx._bt = setTimeout(() => $('banner').classList.remove('show'), 4000);
+  ctx._bt = setTimeout(() => $('banner').classList.remove('show'), 4000 + 25 * (sub || '').length);
 };
 
 // Figures of players fold their robes onto whatever floor is under them.
@@ -213,6 +214,14 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+/** Stuck, on a keyboard: hold U. */
+function keyboardStuck(dt) {
+  const was = Math.ceil(unstuck.left);
+  if (unstuck.update(dt, ctx.player.keys.has('KeyU') && document.body.classList.contains('playing'))) return;
+  const left = Math.ceil(unstuck.left);
+  if (unstuck.holding && left !== was) ctx.onBanner('', `Stuck? Keep holding U: ${left}`);
+}
+
 // ---------- frame loop ----------
 
 let last = performance.now();
@@ -224,16 +233,18 @@ renderer.setAnimationLoop((t, frame) => {
   last = now;
   // Out of view (the headset's menu is up): you stop moving and your hands are hidden, but keep
   // drawing. With the in-game menu open, only your hands move (to press its buttons). Playing
-  // alone, the night waits for you; with others in the room it goes on (it's their night too).
+  // alone, the night waits for you (unless you're holding down the button for being stuck); with others
+  // in the room it goes on (it's their night too).
   const session = renderer.xr.isPresenting ? renderer.xr.getSession() : null;
   const outOfView = !!session && session.visibilityState !== 'visible';
   const together = (ctx.multiplayer?.session?.peerCount || 0) > 0;
   ctx.player.setHidden(outOfView);
   ctx.net?.beforeUpdate(dt);
   if (!outOfView) ctx.player.update(dt, frame);
-  if (!switching && (together || (!outOfView && !menu.isOpen))) ctx.level.update(dt);
+  if (!switching && (together || (!outOfView && (!menu.isOpen || menu.holding)))) ctx.level.update(dt);
   ctx.net?.afterUpdate(dt);
   menu.update(dt);
+  if (!session) keyboardStuck(dt);
   build.update(dt);
   defeat.update(dt);
   updateLoading(now);

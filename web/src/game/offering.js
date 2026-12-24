@@ -1,12 +1,13 @@
 // Things you throw into the campfire to choose what happens next: a big log for full nights,
-// a bundle of sticks for short ones, and (once you've got past the first night) a little twig
+// a bundle of sticks for short ones, and (once you've got past the first night) a black straw
 // doll to carry on from where you got to. They fly, bounce off the ground, stumps and logs, and
 // if they land in the fire pit they burn and the choice is made.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { Grabbable } from './items.js';
 import { tex } from '../levels/common.js';
-import { log as logGeo, between } from '../levels/build.js';
+import { log as logGeo } from '../levels/build.js';
+import { strawDoll, dollMaterial, DOLL, DOLL_BOXES } from './straw-doll.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const _v = new THREE.Vector3();
@@ -14,6 +15,8 @@ const _n = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _near = [];
 const GRAVITY = 9.81;
+/** From lying on its back to standing: its head (+X) up, its front (+Y) to +Z. */
+const ON_END = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0)));
 
 function barkMats() {
   const side = PS1.material({ map: tex('camp/Firewood', 1, 1, 'Bark'), color: 0xd9c8b0 });
@@ -56,59 +59,18 @@ function makeSticks(len) {
   return { object: g, materials: [side, end, twine] };
 }
 
-/**
- * A twig doll lying on its back along local X (head at +X): a stick body and legs, a crossbar
- * for arms, a head bound in twine, and a rag of stained cloth tied round its middle.
- */
+/** The black straw doll (straw-doll.js), lying on its back along local X, its head at +X. */
 function makeDoll() {
-  const { side, end } = barkMats();
-  const sides = [], caps = [];
-  const stick = (a, b, r) => {
-    const { matrix, length } = between(a, b);
-    const p = logGeo(r, length, { tile: 0.3, radial: 5 });
-    sides.push(p.side.applyMatrix4(matrix).toNonIndexed());
-    caps.push(p.caps.applyMatrix4(matrix).toNonIndexed());
-  };
-  stick([-0.05, 0, 0], [0.15, 0, 0], 0.011);                 // body, up into the head
-  stick([0.075, 0.004, -0.1], [0.06, 0.004, 0.1], 0.008);    // arms, a little crooked
-  stick([-0.03, 0, -0.012], [-0.19, 0.002, -0.05], 0.008);   // legs
-  stick([-0.03, 0, 0.012], [-0.18, -0.002, 0.045], 0.008);
-  for (const s of [-1, 1]) stick([0.07, 0.004, s * 0.08], [0.045, 0.004, s * 0.115], 0.005); // twig fingers
-  const twine = PS1.material({ color: 0x5e4c32 });
-  const cloth = PS1.material({ color: 0xb9ae96, side: THREE.DoubleSide });
-  const stain = PS1.material({ color: 0x4a2a22 });
+  const straw = dollMaterial();
   const g = new THREE.Group();
-  const doll = new THREE.Group(); // built small, shown a size bigger (the offering resets its own scale)
-  doll.scale.setScalar(DOLL_SCALE);
-  g.add(doll);
-  doll.add(new THREE.Mesh(mergeGeometries(sides), side), new THREE.Mesh(mergeGeometries(caps), end));
-  // The head: a knot of twine, wound round and round.
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), twine);
-  head.position.x = 0.15;
-  head.scale.set(1.15, 0.9, 0.95);
-  doll.add(head);
-  for (const [x, r] of [[0.075, 0.018], [0.118, 0.016]]) { // bindings at the arms and neck
-    const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.005, 4, 8).rotateY(Math.PI / 2), twine);
-    t.position.x = x;
-    doll.add(t);
-  }
-  // A rag skirt from the waist down, and a dark smear on it.
-  const rag = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.05, 0.1, 6, 1, true).rotateZ(Math.PI / 2), cloth);
-  rag.position.x = 0.0;
-  doll.add(rag);
-  const smear = new THREE.Mesh(new THREE.CircleGeometry(0.016, 5), stain);
-  smear.position.set(-0.01, 0.036, 0.006);
-  smear.rotation.set(-Math.PI / 2 + 0.35, 0, 0.6);
-  doll.add(smear);
-  return { object: g, materials: [side, end, twine, cloth, stain] };
+  g.add(new THREE.Mesh(strawDoll(), straw));
+  return { object: g, materials: [straw], boxes: DOLL_BOXES };
 }
-
-const DOLL_SCALE = 1.35;
 
 const SHAPES = {
   log: { make: () => makeLog(0.62, 0.085), halfLength: 0.31, radius: 0.085 },
   sticks: { make: () => makeSticks(0.55), halfLength: 0.275, radius: 0.05 },
-  doll: { make: makeDoll, halfLength: 0.19 * DOLL_SCALE, radius: 0.035 * DOLL_SCALE },
+  doll: { make: makeDoll, ...DOLL },
 };
 
 export class Offering extends Grabbable {
@@ -121,7 +83,7 @@ export class Offering extends Grabbable {
     const kind = SHAPES[shape] || SHAPES.sticks;
     const made = kind.make();
     parent.add(made.object);
-    super(made.object, 'offering');
+    super(made.object, 'offering', made.boxes);
     this.option = option;
     this.shape = shape;
     this.materials = made.materials;
@@ -135,9 +97,11 @@ export class Offering extends Grabbable {
     this.landed = true;
   }
 
-  setHome(position, yaw = 0) {
+  /** Where it waits for you, and comes back to: lying down, or standing on its end with its front turned to `yaw`. */
+  setHome(position, yaw = 0, standing = false) {
     this.home.position.copy(position);
     this.home.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0));
+    if (standing) this.home.quaternion.multiply(ON_END);
     this.goHome();
   }
 
@@ -156,6 +120,7 @@ export class Offering extends Grabbable {
 
   /** How far a point is from touching it. */
   distanceTo(point) {
+    if (this.boxes.length) return super.distanceTo(point);
     const local = this.object.worldToLocal(_v.copy(point));
     return Math.hypot(Math.max(0, Math.abs(local.x) - this.halfLength), Math.max(0, Math.hypot(local.y, local.z) - this.radius));
   }

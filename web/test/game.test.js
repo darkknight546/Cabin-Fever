@@ -55,38 +55,35 @@ test('a loose board falls off in one hit, a nailed one takes several', () => {
   assert.ok(w.breached);
 });
 
-test('a door bursts open if nobody holds it; a hand on it stops it, pushing it shuts it', () => {
+test('a door opens unless it is bolted or boarded up, and no blow opens it', () => {
   const d = new Entrance('d1', 'door', 2);
-  d.pushing = true;
-  for (let i = 0; i < 40; i++) d.update(0.1);
-  assert.ok(d.openness > 0.4 && !d.breached);
-  const open = d.openness;
-  d.held = true;
-  for (let i = 0; i < 20; i++) d.update(0.1);
-  assert.equal(d.openness, open);
-  d.closing = true;
-  for (let i = 0; i < 20; i++) d.update(0.1);
-  assert.equal(d.openness, 0);
-  d.held = d.closing = false;
-  for (let i = 0; i < 100; i++) d.update(0.1);
-  assert.ok(d.breached);
-});
-
-test('a bolted door takes the shoves until the bolt tears out', () => {
-  const d = new Entrance('d1', 'door', 2);
+  assert.ok(d.canOpen);
   assert.ok(d.setLocked(true));
   assert.ok(!d.canOpen);
-  const hits = [];
-  for (let i = 0; i < 5; i++) hits.push(d.strike().type);
-  assert.deepEqual(hits, ['lockHit', 'lockHit', 'lockHit', 'lockHit', 'lockBreak']);
-  assert.ok(!d.locked && d.boltBroken && d.canOpen);
-  assert.equal(d.strike().type, 'push');
-  assert.ok(!d.setLocked(true), 'a torn-out bolt does not bolt');
-  d.mendBolt();
-  assert.ok(d.setLocked(true));
-  d.pushing = true;
-  for (let i = 0; i < 100; i++) d.update(0.1);
-  assert.equal(d.openness, 0);
+  d.setLocked(false);
+  d.placeBoard(0);
+  assert.ok(!d.canOpen);
+  assert.deepEqual(d.strike(() => 0), { type: 'boardOff', slot: 0 });
+  assert.ok(d.canOpen);
+  for (let i = 0; i < 9; i++) assert.deepEqual(d.strike(() => 0), { type: 'nothing' });
+  assert.ok(!d.breached && d.openness === 0);
+  assert.ok(!new Entrance('w1', 'window', 3).canOpen, 'windows never do');
+});
+
+test('the claw pulls the nails out one by one, and what is left of it can be nailed up again', () => {
+  const d = new Entrance('d1', 'door', 2);
+  d.placeBoard(1);
+  for (const nail of [0, 1]) d.hammer(1, nail);
+  assert.equal(d.slots[1].state, 'nailed');
+  assert.equal(d.pry(1, 0), 1, 'one is still in');
+  assert.deepEqual(d.slots[1], { state: 'loose', nails: 1, home: 2, hp: 0 });
+  assert.equal(d.pry(1, 0), -1, 'that one is out');
+  assert.ok(d.hammer(1, 0), 'back in with it');
+  assert.equal(d.slots[1].hp, NAILED_HP);
+  assert.deepEqual([d.pry(1, 1), d.pry(1, 0)], [1, 0]);
+  assert.ok(d.removeBoard(1) && d.canOpen);
+  assert.equal(d.pry(1, 0), -1, 'there is no board');
+  assert.equal(d.pry(0, 0), -1);
 });
 
 test('a door only bolts when it is shut', () => {
@@ -97,25 +94,6 @@ test('a door only bolts when it is shut', () => {
   assert.ok(d.setLocked(true));
   assert.ok(d.setLocked(false));
   assert.ok(!new Entrance('w', 'window', 3).setLocked(true));
-});
-
-test('opening a door wide yourself is not a breach; the creature finding it open is', () => {
-  const d = new Entrance('d1', 'door', 2);
-  d.openness = 1;
-  for (let i = 0; i < 10; i++) d.update(0.1);
-  assert.ok(!d.breached);
-  assert.equal(d.openness, 1, 'a door stays where it was left');
-  d.pushing = true;
-  d.update(0.1);
-  assert.ok(d.breached);
-});
-
-test('boards on a door stop it being pushed open', () => {
-  const d = new Entrance('d1', 'door', 2);
-  d.placeBoard(0);
-  d.pushing = true;
-  for (let i = 0; i < 100; i++) d.update(0.1);
-  assert.equal(d.openness, 0);
 });
 
 test('creature favours entrances it has found unwatched before', () => {

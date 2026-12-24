@@ -1,9 +1,9 @@
-// The recordings: every one the game plays is there, and says where it came from. And a Hollow has only
-// the one throat.
+// The recordings: every one the game plays is there, and says where it came from. And a monster's noises are
+// the monster's: they stay with it, fade with the distance, are over when it's gone, and it has only the one throat.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { SOUND_FILES, Sfx } from '../src/sfx.js';
+import { SOUND_FILES, Sfx, carried } from '../src/sfx.js';
 
 const AUDIO = new URL('../assets/audio/', import.meta.url);
 
@@ -18,27 +18,102 @@ test('every recording the game plays is there, with its source, its author and a
   }
 });
 
-test('a screech cuts off whatever that Hollow was in the middle of, and nobody else', () => {
+test('every sound the code asks for is one there is', () => {
+  const files = fs.readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((f) => f.endsWith('.js') && f !== 'sfx.js');
+  for (const file of files) {
+    const code = fs.readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+    for (const [, name] of code.matchAll(/(?:sfx\.play|\bsay)\('(\w+)'/g)) assert.ok(SOUND_FILES[name]?.length, `${file}: ${name}`);
+  }
+});
+
+/** An Sfx whose recordings go nowhere, and a list of what was cut short. */
+function bench() {
   const sfx = new Sfx(null), cut = [];
   const node = (more) => ({ connect: (to) => to, ...more });
   sfx.ctx = {
-    currentTime: 10,
+    currentTime: 10, listener: { setPosition() {}, setOrientation() {} },
     createBufferSource: () => node({ playbackRate: {}, start() {}, stop(at) { cut.push([this.is, at]); } }),
-    createGain: () => node({ gain: { setTargetAtTime() {} } }),
-    createPanner: () => node({ setPosition() {} }),
+    createGain: () => node({ gain: { value: 1, setTargetAtTime() {} } }),
+    createBiquadFilter: () => node({ frequency: {} }),
+    createPanner: () => node({ setPosition(x, y, z) { this.at = [x, y, z]; } }),
   };
   sfx.master = node();
   sfx._buffer = () => {};
   sfx.buffers = { get: (file) => file, has: () => true };
-  const say = (name, x) => { sfx.play(name, { x, y: 1.6, z: 0 }); const v = [...sfx.voices].at(-1); if (v && !v.src.is) v.src.is = `${name} at ${x}`; };
-  say('hollow_strike', 0); say('hollow_strike', 0.3); say('hollow_strike', 8); say('board_hit', 0);
-  assert.equal(cut.length, 0, 'snarls at the boards run on into each other');
-  say('hollow_screech', 0.5);
-  assert.deepEqual(cut.map(([is]) => is), ['hollow_strike at 0', 'hollow_strike at 0.3']);
-  assert.ok(cut.every(([, at]) => at > 10 && at < 10.5), 'at once');
-  say('hollow_yelp', 1);
-  assert.equal(cut.at(-1)[0], 'hollow_screech at 0.5');
-  assert.deepEqual([...sfx.voices].map((v) => v.src.is), ['hollow_strike at 8', 'hollow_yelp at 1']);
+  const monster = (x) => ({ x, there: true, soundFrom(out, low) { return Object.assign(out, { x: this.x, y: low ? 0 : 1.6, z: 0 }); } });
+  const say = (name, of, opts) => { const n = sfx.voices.size; sfx.play(name, { x: of.x, y: 0, z: 0 }, { of, ...opts }); const v = [...sfx.voices].at(-1); if (v && !v.src.is) { v.src.is = name; return v; } return n; };
+  const listen = (x) => sfx.updateListener({ x, y: 1.6, z: 0 }, { x: 0, y: 0, z: -1 }, { x: 0, y: 1, z: 0 });
+  return { sfx, cut, monster, say, listen };
+}
+
+test("a monster's growl goes where the monster goes, and is over the moment it's gone", () => {
+  const { sfx, cut, monster, say, listen } = bench(), hollow = monster(0);
+  listen(0);
+  const growl = say('hollow_strike', hollow);
+  assert.deepEqual(growl.panner.at, [0, 1.6, 0]);
+  assert.equal(growl.far.gain.value, 1, 'close by it is as loud as it gets');
+  let was = 1, edge = growl.dull.frequency.value;
+  for (const x of [6, 12, 18, 24]) {
+    hollow.x = x;
+    listen(0);
+    assert.deepEqual(growl.panner.at, [x, 1.6, 0], 'it is where the monster is now');
+    assert.ok(growl.far.gain.value < was && growl.dull.frequency.value < edge, `fainter and duller at ${x} m`);
+    was = growl.far.gain.value; edge = growl.dull.frequency.value;
+  }
+  hollow.x = 30;
+  listen(0);
+  assert.equal(growl.far.gain.value, 0, 'out of hearing');
+  hollow.x = 8;
+  listen(0);
+  assert.ok(growl.far.gain.value > 0.7, 'and back again');
+  assert.equal(cut.length, 0);
+  hollow.there = false; // gone into the woods for good
+  listen(0);
+  assert.equal(cut.length, 1);
+  assert.ok(cut[0][1] < 10.6, 'at once');
+  assert.equal(sfx.voices.size, 0);
+  sfx.play('hollow_strike', null, { of: hollow });
+  assert.equal(sfx.voices.size, 0, 'and one that is not there says nothing');
+});
+
+test('nothing a monster does can be heard from one end of the woods to the other', () => {
+  for (const name of Object.keys(SOUND_FILES)) {
+    let was = 1;
+    const far = name === 'stilt_howl' ? 130 : 60; // it has heard somebody run, wherever it was: that they should know
+    assert.equal(carried(name, 3).gain, 1);
+    for (let d = 0; d <= far; d += 0.5) { const { gain, edge } = carried(name, d); assert.ok(gain <= was + 1e-9 && gain >= 0 && edge >= 900, `${name} at ${d} m`); was = gain; }
+    assert.equal(was, 0, name);
+  }
+  assert.ok(carried('hollow_screech', 25).gain > carried('hollow_near', 14).gain, 'a screech carries, a murmur does not');
+});
+
+test('no growl goes on for long', () => { // (some of these recordings used to be nineteen seconds)
+  const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', AUDIO), 'utf8'));
+  for (const name of ['hollow_strike', 'hollow_hurt', 'crawler_hurt', 'stilt_hurt', 'hollow_yelp', 'crawler_hiss', 'crawler_laugh', 'crawler_near', 'hollow_near', 'reach']) for (const file of SOUND_FILES[name]) {
+    const row = manifest.find((r) => r.file === file), long = oggSeconds(fs.readFileSync(new URL(file, AUDIO)));
+    assert.ok(row && long < 8, `${name}: ${file} is ${long.toFixed(1)} s`);
+  }
+});
+
+/** How long an Ogg Vorbis recording is: the position of its last page over its sampling rate. */
+function oggSeconds(data) {
+  const rate = data.readUInt32LE(data.indexOf('\x01vorbis', 0, 'latin1') + 12), last = data.lastIndexOf('OggS', undefined, 'latin1');
+  return Number(data.readBigUInt64LE(last + 6)) / rate;
+}
+
+test('a screech cuts off whatever that monster was in the middle of, and nobody else; nor does it mutter through one', () => {
+  const { sfx, cut, monster, say } = bench(), one = monster(0), other = monster(1), said = () => [...sfx.voices].map((v) => v.src.is);
+  say('hollow_strike', one); say('hollow_strike', other); say('hollow_falls', one, { low: true });
+  sfx.play('board_hit', { x: 0, y: 1, z: 0 });
+  assert.equal(cut.length, 0);
+  say('hollow_screech', one);
+  assert.deepEqual(cut.map(([is]) => is), ['hollow_strike']);
+  assert.ok(cut[0][1] > 10 && cut[0][1] < 10.5, 'at once');
+  assert.deepEqual(said(), ['hollow_strike', 'hollow_falls', 'hollow_screech'], 'the thud is not from its throat');
+  say('hollow_near', one);
+  assert.equal(sfx.voices.size, 3, 'it does not murmur in the middle of that');
+  say('hollow_screech', one);
+  assert.equal(cut.length, 2, 'the next one takes over from it');
   [...sfx.voices].at(-1).src.onended();
-  assert.equal(sfx.voices.size, 1, 'and it is forgotten once it is over');
+  assert.equal(sfx.voices.size, 2, 'and it is forgotten once it is over');
 });

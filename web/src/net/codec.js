@@ -4,6 +4,8 @@
 // Everything is sent as small JSON: positions in millimetres and quaternions times 10000,
 // rounded to integers. A player's pose is about 200 bytes; the host's world snapshot about 1 KB.
 
+import { MOODS } from './tone.js';
+
 export const MM = 1000;   // metres -> millimetres
 export const QS = 10000;  // quaternion component scale
 
@@ -30,15 +32,18 @@ export function unpackPQ(a, i = 0) {
 }
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v || 0));
+const MAX_PUSH = 2.6; // both hands of one player on a door (SHOVE in levels/cabin.js)
 
 // ---------- player pose ----------
 
 /**
  * A player's pose for one moment.
  * @param {object} p {t, lv: level key, head: {pos, quat}, left/right: {pos, quat, grip, trigger},
- *                    voice: 0..1, vr: bool, held: [{i, a, pos, quat}], doors: [entranceId]}
+ *                    voice: 0..1, mood: one of MOODS (tone.js), strength: 0..1, tone: -1..1, vr: bool, held: [{i, a, pos, quat}], doors: [[entranceId, push]], torch: 0..1, lever: 0..1, stove: radians or null}
  *   held: items in their hands: item index, anchor (0 left hand, 1 right hand, 2 head) and
  *   the item's position and rotation relative to that anchor, so it moves exactly with it.
+ *   doors: the ones they're pushing shut, and how hard. torch: how much is left in their own flashlight.
+ *   lever: how far down they have the one on the generator. stove: how far open they have its door, while they're moving it.
  */
 export function packPose(p) {
   const hand = (h) => [...packPQ(h.pos, h.quat), r(clamp01(h.grip) * 100), r(clamp01(h.trigger) * 100)];
@@ -50,15 +55,21 @@ export function packPose(p) {
     R: hand(p.right),
     v: r(clamp01(p.voice) * 100),
   };
+  const mood = Math.max(0, MOODS.indexOf(p.mood)), tone = r(Math.max(-1, Math.min(1, p.tone || 0)) * 100);
+  if (mood || tone) out.x = [mood, r(clamp01(p.strength) * 100), tone];
   if (p.vr) out.vr = 1;
   if (p.held?.length) out.hi = p.held.map(it => [it.i, it.a | 0, ...packPQ(it.pos, it.quat)]);
-  if (p.doors?.length) out.d = p.doors.slice();
+  if (p.doors?.length) out.d = p.doors.map(([id, push]) => [id, r(push * 100)]);
+  if (p.torch > 0) out.f = r(clamp01(p.torch) * 100);
+  if (p.lever > 0) out.g = r(clamp01(p.lever) * 100);
+  if (Number.isFinite(p.stove)) out.o = r(p.stove * 100);
   return out;
 }
 
 export function unpackPose(o) {
   if (!o || !Array.isArray(o.h) || !Array.isArray(o.L) || !Array.isArray(o.R)) return null;
   const hand = (a) => ({ ...unpackPQ(a), grip: (a[7] || 0) / 100, trigger: (a[8] || 0) / 100 });
+  const x = Array.isArray(o.x) ? o.x : [];
   return {
     t: +o.t || 0,
     lv: typeof o.lv === 'string' ? o.lv : '',
@@ -66,10 +77,17 @@ export function unpackPose(o) {
     left: hand(o.L),
     right: hand(o.R),
     voice: (o.v || 0) / 100,
+    mood: MOODS[x[0]] ?? MOODS[0],
+    strength: clamp01(x[1] / 100),
+    tone: Math.max(-1, Math.min(1, x[2] / 100 || 0)),
     vr: !!o.vr,
     held: Array.isArray(o.hi) ? o.hi.filter(a => Array.isArray(a) && a.length >= 9)
       .map(a => ({ i: a[0] | 0, a: a[1] | 0, ...unpackPQ(a, 2) })) : [],
-    doors: Array.isArray(o.d) ? o.d.filter(d => typeof d === 'string') : [],
+    doors: Array.isArray(o.d) ? o.d.filter(d => Array.isArray(d) && typeof d[0] === 'string').slice(0, 4)
+      .map(([id, push]) => [id, Math.min(MAX_PUSH, Math.max(0, push / 100 || 0))]) : [],
+    torch: clamp01(o.f / 100),
+    lever: clamp01(o.g / 100),
+    stove: Number.isFinite(o.o) ? Math.min(2, Math.max(0, o.o / 100)) : null,
   };
 }
 

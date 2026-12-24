@@ -70,7 +70,7 @@ function beam() {
 }
 
 /** Makes a beam soft at its edges, brightest where you look straight through it, as far as uHaze says (0 to 1). */
-function hazy(shader, uHaze) {
+export function hazy(shader, uHaze) {
   shader.uniforms.uHaze = uHaze;
   const add = (code, at, more) => code.replace(`#include <${at}>`, more);
   shader.vertexShader = add(add(shader.vertexShader, 'common', '#include <common>\nvarying vec3 vSide, vRay;'),
@@ -80,7 +80,7 @@ function hazy(shader, uHaze) {
 }
 
 /** A soft round glow. */
-function glowTexture() {
+export function glowTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);

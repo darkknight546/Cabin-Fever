@@ -25,9 +25,9 @@ test('a pose survives packing to millimetres and back', () => {
     head: { pos: { x: 1.2345, y: 1.6, z: -2.5 }, quat: q },
     left: { pos: { x: 0.1, y: 1, z: 0.2 }, quat: q, grip: 1, trigger: 0.5 },
     right: { pos: { x: -0.1, y: 0.9, z: 0.3 }, quat: q, grip: 0, trigger: 0 },
-    voice: 0.42, vr: true,
+    voice: 0.42, mood: 'scared', strength: 0.875, tone: -0.3, vr: true,
     held: [{ i: 3, a: 1, pos: { x: 0, y: 0.05, z: -0.1 }, quat: { x: 0, y: 0, z: 0, w: 1 } }],
-    doors: ['front-door'],
+    doors: [['front-door', 1.234], ['back-door', 99]], torch: 0.456,
   };
   const out = unpackPose(JSON.parse(JSON.stringify(packPose(pose))));
   assert.equal(out.lv, 'cabin:7');
@@ -36,8 +36,10 @@ test('a pose survives packing to millimetres and back', () => {
   assert.equal(out.left.grip, 1);
   assert.equal(out.left.trigger, 0.5);
   assert.equal(out.voice, 0.42);
+  assert.deepEqual([out.mood, out.strength, out.tone], ['scared', 0.88, -0.3]);
   assert.equal(out.vr, true);
-  assert.deepEqual(out.doors, ['front-door']);
+  assert.deepEqual(out.doors, [['front-door', 1.23], ['back-door', 2.6]], 'nobody pushes harder than with both hands');
+  assert.equal(out.torch, 0.46);
   assert.equal(out.held.length, 1);
   assert.equal(out.held[0].i, 3);
   assert.equal(out.held[0].a, 1);
@@ -47,6 +49,16 @@ test('a pose survives packing to millimetres and back', () => {
 test('a broken pose is rejected', () => {
   assert.equal(unpackPose(null), null);
   assert.equal(unpackPose({ h: [1, 2] }), null);
+  const whole = JSON.parse(JSON.stringify(packPose({ t: 1, lv: 'x', head: { pos: {}, quat: {} }, left: { pos: {}, quat: {} }, right: { pos: {}, quat: {} } })));
+  for (const [d, f] of [['front-door', 'x'], [['front-door', [3]], null], [[['a', 'b'], ['c'], [1, 50], null], -5], [undefined, undefined]]) {
+    const out = unpackPose({ ...whole, d, f });
+    for (const [id, push] of out.doors) assert.ok(typeof id === 'string' && push >= 0 && push <= 2.6, JSON.stringify(out.doors));
+    assert.equal(out.torch, 0);
+  }
+  for (const x of ['x', [99, 'a', {}], [-1, -5, 900], [null], 3, undefined]) {
+    const { mood, strength, tone } = unpackPose({ ...whole, x });
+    assert.ok(mood === 'neutral' && strength === 0 && tone >= -1 && tone <= 1, `${JSON.stringify(x)}: ${mood}, ${strength}, ${tone}`);
+  }
 });
 
 test('room codes are 4 digits', () => {
@@ -178,12 +190,15 @@ class FakeItem {
     this.velocity = new THREE.Vector3();
   }
   updateLoose() {}
+  setNails(home) { this.home = home; }
 }
 
 /** Nothing is drawn here, so the other players' figures do nothing. */
 class NoFigure {
   setPose() {}
-  setVoiceLevel() {}
+  setVoice() {}
+  hitTest() { return false; }
+  hurt() { this.hurts = (this.hurts ?? 0) + 1; }
   update() {}
   dispose() {}
 }
@@ -200,6 +215,8 @@ class FakeLevel {
   onRelease(it, v) { it.velocity.copy(v); it.resting = false; this.log.push(['release', this.items.indexOf(it), v.x]); }
 }
 
+const EVERY_FRAME = ['_watched', 'setLamps', '_doorHands', '_doorFrame', '_electrics', '_handiwork', '_yourself'];
+
 /** A night in the cabin, as far as the other players' games are concerned: it notes what's asked of it. */
 class FakeCabin extends FakeLevel {
   constructor(log, { seed = 1, night = 1 } = {}) {
@@ -207,35 +224,45 @@ class FakeCabin extends FakeLevel {
     this.seed = seed;
     this.asked = [];
     const does = (name) => (...a) => { this.asked.push([name, ...a]); };
-    for (const name of ['strike', 'claw', 'hitMonster', '_nail', 'fireFlash', 'showFlash', 'openCrate', 'toggleLock', 'workBolt', '_setDoorOpen', '_clampLamp', '_watched', 'setLamps', '_doorHands', '_doorFrame', '_electrics', '_handiwork', '_yourself']) this[name] = does(name);
+    for (const name of ['strike', 'claw', 'hitMonster', '_nail', 'fireFlash', 'showFlash', 'openCrate', 'toggleLock', 'workBolt', '_setDoorOpen', '_clampLamp', ...EVERY_FRAME]) this[name] = does(name);
+    this._pry = (e, i, n) => { does('_pry')(e, i, n); return true; };
+    this.fireSwitch = (e) => { does('fireSwitch')(e); e.shock.goOff(this.caught); return this.caught; };
+    this.caught = false; // has the crawler got hold of the lock?
     const slots = () => [0, 1].map(() => ({ state: 'empty', home: 0, hp: 0 }));
     this.entrances = [
-      { id: 'back-window', kind: 'window', name: 'back window', boards: [null, null], door: null, model: { openness: 0, breached: false, climb: 0, locked: false, boltBroken: false, slots: slots() } },
-      { id: 'front-door', kind: 'door', name: 'front door', boards: [null, null], door: { rattle: 0, picked: 0 }, model: { openness: 0, breached: false, climb: 0, locked: true, boltBroken: false, canOpen: true, slots: slots() } },
+      { id: 'back-window', kind: 'window', name: 'back window', boards: [null, null], door: null, model: { openness: 0, breached: false, climb: 0, locked: false, slots: slots() } },
+      { id: 'front-door', kind: 'door', name: 'front door', boards: [null, null], door: { rattle: 0, picked: 0, shove: 0 }, shock: { charge: 1, since: 9, goOff: does('goes off') }, model: { openness: 0, breached: false, climb: 0, locked: true, canOpen: true, slots: slots() } },
     ];
-    // Two of the players' own hammers, put away until somebody calls for one.
-    this.hammers = [new FakeItem('hammer', 0), new FakeItem('hammer', 0)];
-    for (const h of this.hammers) { h.belongs = null; h.object.visible = false; }
-    this.items.push(...this.hammers);
+    // Two of the players' own hammers and flashlights, put away until somebody calls for one.
+    this.own = Object.fromEntries(['hammer', 'torch'].map((kind) => [kind, [0, 1].map(() => {
+      const it = Object.assign(new FakeItem(kind, 0), { belongs: null, power: 0 });
+      it.object.visible = false;
+      this.items.push(it);
+      return it;
+    })]));
     this.crates = { mask: 0, tidy: does('tidy') };
+    this.stove = { open: 0, settle(open) { this.open = open; } };
     this.flashlight = { slot: null, charge: 1, mine: false, clampTo(e) { this.slot = { entrance: e }; }, unclamp() { this.slot = null; }, goOff: does('goOff') };
     this.power = true;
     this.director = {
       clock: { index: 3, timeInPhase: 1, state: 'running', lostReason: '', night, lengthScale: 1, phase: { id: 'midnight' } },
-      powerOn: true, flicker: 0, endTimer: -1, sunriseT: 0, time: 0, out: new Set(), creatures: [], teammate: null,
+      powerOn: true, flicker: 0, endTimer: -1, sunriseT: 0, time: 0, out: new Set(), creatures: [], teammate: null, crawler: { holds: () => this.caught, leansOn: () => false, breaksIn: () => false },
       restorePower: does('restorePower'), flashed: does('flashed'), resume: does('resume'), living: () => [], _applyLook() {}, _ambience() {},
     };
   }
-  summonHammer(id, pos, yaw) {
-    this.asked.push(['summonHammer', id, yaw]);
-    const h = this.hammers.find((x) => x.belongs === id) ?? this.hammers.find((x) => !x.belongs);
-    h.belongs = id;
-    h.object.position.copy(pos);
-    h.object.visible = true;
+  summon(kind, id, pos, yaw) {
+    this.asked.push(['summon', kind, id, yaw]);
+    const it = this.own[kind].find((x) => x.belongs === id) ?? this.own[kind].find((x) => !x.belongs);
+    it.belongs = id;
+    it.object.position.copy(pos);
+    it.object.visible = true;
   }
-  putAwayHammer(id) { for (const h of this.hammers) if (h.belongs === id) { h.belongs = h.heldBy = null; h.object.visible = false; } }
+  putAway(id) { for (const it of Object.values(this.own).flat()) if (it.belongs === id) { it.belongs = it.heldBy = null; it.object.visible = false; } }
+  _putUp(b, entrance, index) { entrance.boards[index] = b; b.slot = { entrance, index }; }
+  _takeDown(e, i) { e.boards[i].slot = null; e.boards[i] = null; }
+  update(dt) { super.update(dt); this.mirror?.update(dt); }
   /** What was asked of it, the housekeeping of every frame left out. */
-  get news() { return this.asked.filter(([n]) => !['_watched', 'setLamps', '_doorHands', '_doorFrame', '_electrics', '_handiwork', '_yourself'].includes(n)); }
+  get news() { return this.asked.filter(([n]) => !EVERY_FRAME.includes(n)); }
 }
 
 /** This game goes into the cabin. */
@@ -307,7 +334,7 @@ async function twoGames() {
     }
   };
   await step(3);
-  return { host, guest, clock, step };
+  return { host, guest, hub, clock, step };
 }
 
 test('the guest follows the host into the same place', async () => {
@@ -430,6 +457,7 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
   const { host, guest, h, step, myId } = await twoInTheCabin();
   h.flashlight.slot = { entrance: h.entrances[0] };
   const board = h.items[0];
+  h.entrances[1].boards[0] = h.items[1];
   const all = () => {
     guest.sync.request({ g: 0 });                       // take a plank
     guest.sync.request({ b: 1 });                       // the lever on the generator
@@ -438,7 +466,9 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
     guest.sync.request({ fl: 1 });                      // the big flashlight
     guest.sync.request({ lk: [1, 0] });                 // draw back a bolt
     guest.sync.request({ dm: [[1, 400]] });             // swing a door
-    guest.sync.request({ sh: [100, 1200, -300, 1571] }); // call for their own hammer
+    guest.sync.request({ sm: ['torch', 100, 1200, -300, 1571] }); // call for their own flashlight
+    guest.sync.request({ pr: [1, 0, 1] });              // pull a nail
+    guest.sync.request({ zp: 1 });                      // flick the switch by a door
   };
   h.director.out.add(myId);
   all();
@@ -450,8 +480,9 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
   all();
   await step(1);
   assert.equal(board.heldBy, 'remote');
-  assert.deepEqual(h.news.map(([n]) => n).sort(), ['_setDoorOpen', 'flashed', 'hitMonster', 'openCrate', 'restorePower', 'showFlash', 'summonHammer', 'toggleLock']);
-  assert.deepEqual(h.news.find(([n]) => n === 'summonHammer'), ['summonHammer', myId, 1.571]);
+  assert.deepEqual(h.news.map(([n]) => n).sort(), ['_pry', '_setDoorOpen', 'fireSwitch', 'flashed', 'goes off', 'hitMonster', 'openCrate', 'restorePower', 'showFlash', 'summon', 'toggleLock']);
+  assert.deepEqual(h.news.find(([n]) => n === 'summon'), ['summon', 'torch', myId, 1.571]);
+  assert.deepEqual(h.news.find(([n]) => n === '_pry'), ['_pry', h.entrances[1], 0, 1]);
   assert.equal(h.news.find(([n]) => n === 'flashed')[1], h.entrances[0]);
   // Caught with a plank in their hands: they let go of it, and the host hears that.
   h.director.out.add(myId);
@@ -487,37 +518,180 @@ test("throwing the bolt home again while the lock is being picked isn't the same
   assert.deepEqual(await asks(0), []);
 });
 
-test('everyone has a hammer of their own: only its owner can take it, and it goes when they do', async () => {
+test('everyone has a hammer and a flashlight of their own: only its owner can take it, and it goes when they do', async () => {
   const { host, guest, h, g, clock, step, myId } = await twoInTheCabin();
-  g.summonHammer(myId, new THREE.Vector3(0.1, 1.2, -0.3), 0.5); // a guest's own game doesn't do it, it asks
+  for (const kind of ['hammer', 'torch']) g.summon(kind, myId, new THREE.Vector3(0.1, 1.2, -0.3), 0.5); // a guest's own game doesn't do it, it asks
   assert.equal(g.news.length, 0);
   await step(6);
-  const own = h.hammers[0], i = h.items.indexOf(own);
-  assert.equal(own.belongs, myId);
-  assert.equal(g.hammers[0].belongs, myId, 'the guest hears whose it is');
-  assert.ok(g.hammers[0].object.visible);
-  assert.ok(near(g.hammers[0].object.position.y, 1.2, 0.01), 'and where');
-  // Out of reach: not believed.
+  for (const kind of ['hammer', 'torch']) {
+    const own = h.own[kind][0], i = h.items.indexOf(own), seen = g.own[kind][0];
+    assert.equal(own.belongs, myId);
+    assert.equal(seen.belongs, myId, 'the guest hears whose it is');
+    assert.ok(seen.object.visible);
+    assert.ok(near(seen.object.position.y, 1.2, 0.01), 'and where');
+    // One that's somebody else's stays where it is.
+    own.belongs = 'someone-else';
+    guest.sync.request({ g: i });
+    await step(1);
+    assert.equal(own.heldBy, null);
+    own.belongs = myId;
+    guest.sync.request({ g: i });
+    await step(1);
+    assert.equal(own.heldBy, 'remote');
+  }
+  // Out of reach, or nothing there is: not believed.
   h.asked.length = 0;
-  guest.sync.request({ sh: [9000, 1200, 9000, 0] });
+  for (const sm of [['hammer', 9000, 1200, 9000, 0], ['crowbar', 0, 1200, 0, 0], ['torch', 0, 1200, 0], ['torch', 'a', 'b', 'c', 'd'], [], 'torch']) guest.sync.request({ sm });
   await step(1);
-  assert.equal(h.news.length, 0);
-  // One that's somebody else's stays where it is.
-  own.belongs = 'someone-else';
-  guest.sync.request({ g: i });
-  await step(1);
-  assert.equal(own.heldBy, null);
-  own.belongs = myId;
-  guest.sync.request({ g: i });
-  await step(1);
-  assert.equal(own.heldBy, 'remote');
-  // They leave the room: it's put away, and free for the next one who needs one.
+  assert.deepEqual(h.news, []);
+  // They leave the room: both are put away, and free for the next one who needs them.
   await guest.session.leave();
-  clock.t += 100;
   for (let k = 0; k < 60; k++) { clock.t += 50; host.frame(); await flush(1); }
-  assert.equal(own.belongs, null);
-  assert.equal(own.heldBy, null);
-  assert.equal(own.object.visible, false);
+  for (const { belongs, heldBy, object } of [h.own.hammer[0], h.own.torch[0]]) assert.deepEqual([belongs, heldBy, object.visible], [null, null, false]);
+});
+
+test("how much is left in somebody's flashlight, and how hard they push at a door, everyone knows", async () => {
+  const { host, guest, h, g, step, myId } = await twoInTheCabin();
+  assert.equal(host.sync.torchOf(myId), 0);
+  assert.equal(host.sync.doorShove('front-door'), 0);
+  Object.assign(g.own.torch[1], { belongs: myId, power: 0.8 });
+  Object.assign(h.own.torch[1], { belongs: myId });
+  g.entrances[1].door.shove = 1.5;
+  await step(3);
+  assert.ok(near(host.sync.torchOf(myId), 0.8, 0.011));
+  assert.ok(near(host.sync.doorShove('front-door'), 1.5, 0.011));
+  assert.equal(host.sync.doorShove('back-window'), 0);
+  assert.equal(guest.sync.torchOf(host.session.id), 0);
+  assert.equal(host.sync.torchOf('nobody'), 0);
+  g.entrances[1].door.shove = 0;
+  await step(3);
+  assert.equal(host.sync.doorShove('front-door'), 0);
+});
+
+test('while the crawler leans on a door or comes through it, nobody else says how far it is open', async () => {
+  const { guest, h, step } = await twoInTheCabin(), { crawler } = h.director;
+  const asks = async () => { h.asked.length = 0; guest.sync.request({ dm: [[1, 100]] }); await step(1); return h.news.length; };
+  assert.equal(await asks(), 1);
+  for (const what of ['leansOn', 'breaksIn']) {
+    crawler[what] = (e) => e === h.entrances[1];
+    assert.equal(await asks(), 0, what);
+    crawler[what] = () => false;
+  }
+});
+
+test('the switch by a door: whoever flicks it sees at once what comes of it, and the host tells everybody', async () => {
+  const { guest, h, g, step } = await twoInTheCabin(), off = (level) => level.news.filter(([n]) => n === 'goes off').map(([, caught]) => caught);
+  const flick = async () => { h.asked.length = g.asked.length = 0; const saw = g.fireSwitch(g.entrances[1]); await step(1); const at = off(g).length; await step(2); await new Promise((r) => setTimeout(r, 200)); return [saw, at, off(g), off(h)]; };
+  assert.deepEqual(await flick(), [false, 1, [false, false], [false]], 'nothing had hold of the lock');
+  h.caught = g.caught = true;
+  assert.deepEqual(await flick(), [true, 1, [true, true], [true]]);
+  g.caught = false; // it had just let go here, or so it looked
+  assert.deepEqual(await flick(), [false, 1, [false, true], [true]], 'the host has the last word');
+  h.power = false;
+  assert.deepEqual((await flick())[3], [], 'no power');
+  h.power = true;
+  h.entrances[1].shock.charge = 0.5;
+  assert.deepEqual((await flick())[3], [], 'still charging');
+  for (const zp of [0, 7, -1, 1.5, 'x', [1]]) { h.asked.length = 0; guest.sync.request({ zp }); await step(1); assert.deepEqual(h.news, [], `there is no switch ${zp}`); }
+  // And how far it has charged up again comes with everything else.
+  g.entrances[1].shock.since = 9;
+  await step(3);
+  assert.equal(g.entrances[1].shock.charge, 0.5);
+  h.entrances[1].shock.charge = 1;
+  g.entrances[1].shock.since = 0.2; // (but not when it has only just gone off here)
+  await step(3);
+  assert.equal(g.entrances[1].shock.charge, 0.5);
+});
+
+test('a hammer on somebody else does nothing, but on every headset their eyes say it hurt', async () => {
+  const { host, guest, h, g, hub, clock, step, myId } = await twoInTheCabin(), hostId = host.session.id;
+  const third = fakeGame('Third', hub, clock);
+  third.frame();
+  await third.session.join('2468');
+  startNight(third, {});
+  const all = async (n) => { for (let i = 0; i < n; i++) { third.frame(); await step(1); } await new Promise((r) => setTimeout(r, 200)); };
+  await all(6);
+  const hurts = (game, id) => game.sync.remotes.get(id)?.avatar.hurts ?? 0, bonks = (game) => game.log.filter(([k, n]) => k === 'sound' && n === 'bonk').length;
+  h.asked.length = 0;
+  // The guest catches the host.
+  guest.sync.bonk(hostId);
+  assert.deepEqual([hurts(guest, hostId), bonks(guest)], [1, 1], 'at once, for the one who did it');
+  await all(4);
+  assert.deepEqual([hurts(third, hostId), bonks(third)], [1, 1], 'the others see it');
+  assert.equal(bonks(host), 1, 'the one it was hears it');
+  assert.deepEqual([hurts(guest, hostId), bonks(guest)], [1, 1], 'and only once');
+  // The host catches the guest.
+  host.sync.bonk(myId);
+  await all(4);
+  assert.deepEqual([hurts(host, myId), hurts(third, myId), bonks(guest)], [1, 1, 2]);
+  assert.deepEqual(h.news, [], 'the game goes on as if nothing had happened');
+  // Not from the other end of the woods, nor yourself, nor the dead, nor somebody who isn't there.
+  guest.player.headPos.set(30, 1, -40);
+  await all(8);
+  guest.sync.request({ hp: hostId });
+  await all(2);
+  guest.player.headPos.set(0, 1.6, 0);
+  await all(8);
+  guest.sync.request({ hp: myId });
+  guest.sync.request({ hp: 'nobody' });
+  guest.sync.request({ hp: 7 });
+  h.director.out.add(third.session.id);
+  guest.sync.request({ hp: third.session.id });
+  await all(3);
+  assert.deepEqual([bonks(host), bonks(third)], [2, 2]);
+});
+
+test('somebody a monster has got stays there for a moment, crosses for eyes, and is gone', async () => {
+  const { guest, g, step, host } = await twoInTheCabin(), id = host.session.id, seen = guest.sync.remotes.get(id), poses = [];
+  await step(4);
+  seen.avatar.setPose = (p) => poses.push(p);
+  assert.ok(seen.avatar.visible && !seen.avatar.dead);
+  g.director.out.add(id);
+  g.mirror.apply = () => {};
+  await step(4);
+  assert.ok(seen.avatar.visible && seen.avatar.dead, 'crosses');
+  assert.deepEqual(poses, [], 'where it was caught');
+  await step(40);
+  assert.equal(seen.avatar.visible, false);
+  g.director.out.clear();
+  await step(2);
+  assert.ok(seen.avatar.visible && !seen.avatar.dead, 'back in the morning');
+});
+
+test("a nail comes out for the one who pulls it at once, and only ever out of a door's boards", async () => {
+  const { guest, h, g, step } = await twoInTheCabin();
+  for (const level of [h, g]) for (const e of level.entrances) e.boards[0] = level.items[1];
+  assert.equal(g._pry(g.entrances[1], 0, 1), true);
+  assert.deepEqual(g.news.map(([n]) => n), ['_pry']);
+  await step(1);
+  assert.deepEqual(h.news, [['_pry', h.entrances[1], 0, 1]]);
+  h.asked.length = 0;
+  for (const pr of [[0, 0, 0], [1, 1, 0], [1, 0, 2], [1, 0], [9, 0, 0], []]) guest.sync.request({ pr });
+  await step(1);
+  assert.deepEqual(h.news, []);
+});
+
+test("a monster's noise says whose it is, so that it stays with it on every headset", async () => {
+  const { host, guest, h, g, step } = await twoInTheCabin(), heard = [];
+  for (const level of [h, g]) {
+    const monster = () => ({ root: new THREE.Group(), state: 'away', _wanted: 'Idle', seq: 0, play() {}, animate() {}, _sounds() {} });
+    level.director.creatures = [monster(), monster()];
+    level.director.teammate = { group: new THREE.Group(), hand: new THREE.Object3D() };
+  }
+  g.mirror.creatureBufs = []; // (nothing of them is drawn here)
+  g.mirror.update = () => {};
+  guest.sync._play = (name, pos, { of, low }) => heard.push([name, of, low]);
+  const { creatures, teammate } = h.director, at = new THREE.Vector3(1, 1, 1);
+  host.ctx.sfx.play('hollow_strike', at, { of: creatures[1] });
+  host.ctx.sfx.play('hollow_falls', at, { of: creatures[0], low: true });
+  host.ctx.sfx.play('teammate', at, { of: teammate });
+  host.ctx.sfx.play('board_hit', at);
+  await step(1);
+  await new Promise((r) => setTimeout(r, 250));
+  const theirs = g.director;
+  assert.deepEqual(heard.map(([name]) => name), ['hollow_strike', 'hollow_falls', 'teammate', 'board_hit']);
+  assert.deepEqual(heard.map(([, of]) => of), [theirs.creatures[1], theirs.creatures[0], theirs.teammate, null]);
+  assert.deepEqual(heard.map(([,, low]) => low), [false, true, false, false]);
 });
 
 test("what's packed away isn't there on any headset, and turns up where it is when it's taken out", async () => {
@@ -535,15 +709,17 @@ test("what's packed away isn't there on any headset, and turns up where it is wh
   assert.ok(near(theirs.object.position.x, 30, 0.01) && near(theirs.object.position.z, -40, 0.01), `${theirs.object.position.toArray()}`);
 });
 
-test('the crates, the flashlight and who is dead: every headset has them as the host does', async () => {
+test('the crates, the stove, the flashlight and who is dead: every headset has them as the host does', async () => {
   const { h, g, clock, step } = await twoInTheCabin();
   h.crates.mask = 0b100101;
+  h.stove.open = 1.23;
   h.flashlight.slot = { entrance: h.entrances[0] };
   h.flashlight.charge = 0.25;
   h.entrances[1].door.picked = 0.5;
   h.director.out.add('birch');
   await step(4);
   assert.equal(g.crates.mask, 0b100101);
+  assert.equal(g.stove.open, 1.23);
   assert.equal(g.flashlight.slot.entrance, g.entrances[0]);
   assert.equal(g.flashlight.charge, 0.25);
   assert.equal(g.entrances[1].door.picked, 0.5);

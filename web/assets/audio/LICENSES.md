@@ -5,7 +5,7 @@ Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12
 CC0 needs no credit, but the authors are listed so they can be credited in the game anyway.
 
 Changes made: converted to Ogg Vorbis, mixed to mono for one-shot sounds, resampled to 32 kHz (music 44.1 kHz),
-and loudness-normalised; the generator's engine was cut to a stretch that loops, and the lock, the door blows, the flash, the crates, and the Hollow's screeches, yelps and fall are short stretches of longer recordings. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
+and loudness-normalised; the generator's engine and the flies were cut to a stretch that loops, and the lock, the door blows, the flash, the crates, the monsters' snarls, hisses, screeches, yelps and fall, the electric shock, the nails being pried out, the shaken flashlight, the creaking ropes and the lamps going out are short stretches of longer recordings. The Stilt's howls are two of these recordings at once, slowed down. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
 
 | Files | Source pack | Author | License |
 |---|---|---|---|
@@ -13,7 +13,7 @@ and loudness-normalised; the generator's engine was cut to a stretch that loops,
 | `ambience/campfire_loop.ogg` | [Fireplace Sound loop](https://opengameart.org/content/fireplace-sound-loop) | PagDev | CC0 |
 | `ambience/crickets_loop.ogg` | [Crickets Ambient Noise - loopable](https://opengameart.org/content/crickets-ambient-noise-loopable) | Wolfgang_ | CC0 |
 | `ambience/horror_drone.ogg` | [Ambient horror](https://opengameart.org/content/ambient-horror) | techiew | CC0 |
-| `ambience/low_rumble.ogg` | [Low Rumbling](https://opengameart.org/content/low-rumbling) | Musheran | CC0 |
+| `ambience/low_rumble.ogg`, `generator/power_down.ogg` | [Low Rumbling](https://opengameart.org/content/low-rumbling) | Musheran | CC0 |
 | `ambience/tree_creak.ogg` | [Tree Creaking](https://opengameart.org/content/tree-creaking) | AntumDeluge | CC0 |
 | `ambience/ghost_wail_distant.ogg` | [Scary High-pitched Ghost](https://opengameart.org/content/scary-high-pitched-ghost) | Fupi | CC0 |
 | `music/depth_of_despair.ogg` | [Depth of Despair](https://opengameart.org/content/depth-of-despair) | Tsorthan Grove | CC0 |
@@ -32,8 +32,9 @@ and loudness-normalised; the generator's engine was cut to a stretch that loops,
 | `murmurs/whisper_1.ogg`, `murmurs/whisper_2.ogg`, `murmurs/whisper_3.ogg`, `murmurs/whisper_4.ogg`, `murmurs/demon_voice_1.ogg`, `murmurs/demon_voice_2.ogg`, `murmurs/demon_voice_3.ogg`, `murmurs/demon_voice_4.ogg` | [Dialog vocal samples](https://opengameart.org/content/dialog-vocal-samples) | MirceaKitsune | CC0 |
 | `monster/ghost_moan_1.ogg`, `monster/ghost_moan_2.ogg`, `monster/ghost_moan_3.ogg`, `monster/ghost_moan_4.ogg`, `monster/ghost_moan_5.ogg` | [Ghost Monster Voice Moaning & Growling](https://opengameart.org/content/ghost-monster-voice-moaning-growling) | qubodup | CC0 |
 | `monster/deep_roar.ogg` | [CC0 Deep Monster Roar](https://opengameart.org/content/cc0-deep-monster-roar) | trazzz123 | CC0 |
+| `monster/stilt_howl_1.ogg`, `monster/stilt_howl_2.ogg`, `monster/stilt_howl_3.ogg` | [Horror scream1](https://opengameart.org/content/horror-scream1) and [CC0 Deep Monster Roar](https://opengameart.org/content/cc0-deep-monster-roar) | Vinrax, trazzz123 | CC0 |
 | `monster/hungry_ghoul.ogg` | [Hungry ghoul](https://opengameart.org/content/hungry-ghoul) | Darsycho | CC0 |
-| `monster/snarl_monster_snarl_5.ogg`, `monster/snarl_monster_snarl_attack.ogg`, `monster/snarl_monster_snarls_2.ogg`, `monster/snarl_monster_snarls.ogg`, `monster/snarl_monsters_snarls_3.ogg` | [Monster snarls](https://opengameart.org/content/monster-snarls) | Darsycho | CC0 |
+| `monster/snarl_1.ogg`, `monster/snarl_2.ogg`, `monster/snarl_3.ogg`, `monster/snarl_4.ogg`, `monster/snarl_5.ogg`, `monster/snarl_6.ogg`, `monster/snarl_7.ogg`, `monster/snarl_8.ogg`, `monster/hurt_1.ogg`, `monster/hurt_2.ogg`, `monster/hurt_3.ogg` | [Monster snarls](https://opengameart.org/content/monster-snarls) | Darsycho | CC0 |
 | `stingers/jumpscare.ogg` | [Jumpscare sound](https://opengameart.org/content/jumpscare-sound) | Orcblood Finegold | CC0 |
 | `stingers/hit_very_bassy_1.ogg`, `stingers/hit_very_bassy_2.ogg`, `stingers/hit_bassy_1.ogg`, `stingers/hit_bassy_5.ogg`, `stingers/hit_mid_1.ogg`, `stingers/hit_mid_6.ogg`, `stingers/hit_high_1.ogg`, `stingers/hit_high_9.ogg` | [Horror Hit Soundpack 1](https://opengameart.org/content/horror-hit-soundpack-1) | psychhead_ | CC0 |
 | `footsteps/footstep_1.ogg`, `footsteps/footstep_2.ogg`, `footsteps/footstep_3.ogg`, `footsteps/footstep_4.ogg`, `footsteps/footstep_5.ogg`, `footsteps/footstep_6.ogg` | [Footsteps](https://opengameart.org/content/footsteps-0) | GboxMikeFozzy | CC0 |
@@ -63,3 +64,15 @@ and loudness-normalised; the generator's engine was cut to a stretch that loops,
 | `screams/screech_3.ogg` | [Screech](https://freesound.org/people/Phorgador/sounds/788212/) | Phorgador | CC0 |
 | `screams/yelp_1.ogg`, `screams/yelp_2.ogg`, `screams/yelp_3.ogg`, `screams/yelp_4.ogg` | [R01-69-Long Pig Squeals.wav](https://freesound.org/people/craigsmith/sounds/479660/) | craigsmith | CC0 |
 | `monster/body_fall.ogg` | [BODY FALL - V HVY - DIRT](https://freesound.org/people/leonelmail/sounds/504626/) | leonelmail | CC0 |
+| `shock/buzz_1.ogg`, `shock/buzz_2.ogg`, `shock/buzz_3.ogg` | [Civilian Stun Gun 1/2 second zap](https://freesound.org/people/AnthonyChan0/sounds/265247/) | AnthonyChan0 | CC0 |
+| `shock/spark_1.ogg`, `shock/spark_2.ogg`, `shock/spark_3.ogg` | [Taser/High Voltage discharge](https://freesound.org/people/The_Chemical_Workshop/sounds/403252/) | The_Chemical_Workshop | CC0 |
+| `screams/shriek_1.ogg` | [Demonic Woman Scream.wav](https://freesound.org/people/nick121087/sounds/333832/) | nick121087 | CC0 |
+| `screams/shriek_2.ogg` | [screechyscreams.ogg](https://freesound.org/people/insanity54/sounds/196128/) | insanity54 | CC0 |
+| `screams/shriek_3.ogg` | [Female Scream](https://freesound.org/people/DigestContent/sounds/449702/) | DigestContent | CC0 |
+| `screams/shriek_4.ogg` | [Female Scream](https://freesound.org/people/IENBA/sounds/850699/) | IENBA | CC0 |
+| `crawler/hiss_1.ogg`, `crawler/hiss_2.ogg` | [Monster Hiss](https://freesound.org/people/courtneyeck/sounds/673425/) | courtneyeck | CC0 |
+| `wood/nail_pry_1.ogg`, `wood/nail_pry_2.ogg`, `wood/nail_pry_3.ogg`, `wood/nail_pry_4.ogg`, `wood/nail_out_1.ogg`, `wood/nail_out_2.ogg` | [G26-26-Crowbar Prying Squeaky Wood.wav](https://freesound.org/people/craigsmith/sounds/438345/) | craigsmith | CC0 |
+| `lamp/shake_1.ogg`, `lamp/shake_2.ogg`, `lamp/shake_3.ogg`, `lamp/shake_4.ogg`, `lamp/shake_5.ogg` | [Shaking Spray Paint Can (slow and steady)](https://freesound.org/people/TILE_SFX/sounds/850431/) | TILE_SFX | CC0 |
+| `ambience/flies_loop.ogg` | [Blowflies!](https://freesound.org/people/kangaroovindaloo/sounds/324590/) | kangaroovindaloo | CC0 |
+| `wood/rope_creak_1.ogg`, `wood/rope_creak_2.ogg`, `wood/rope_creak_3.ogg`, `wood/rope_creak_4.ogg` | [26.07.04- Creaky Playground Swing - Rope Friction 2](https://freesound.org/people/Valerie-Vivegnis/sounds/862996/) | Valerie-Vivegnis | CC0 |
+| `wood/rope_creak_5.ogg` | [26.07.04- Creaky Playground Swing - Rope Friction 1](https://freesound.org/people/Valerie-Vivegnis/sounds/862995/) | Valerie-Vivegnis | CC0 |

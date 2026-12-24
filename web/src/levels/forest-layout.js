@@ -59,6 +59,29 @@ export function distanceToPath(points, x, z) {
   return best;
 }
 
+/** How far down a path [[x, z], ...] its nearest spot to a point is, in metres. */
+export function downPath(points, x, z) {
+  let best = Infinity, down = 0, at = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1];
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1e-6;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (l * l))), d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    if (d < best) { best = d; at = down + t * l; }
+    down += l;
+  }
+  return at;
+}
+
+/** The spot this many metres down a path: [x, z]. Off its ends, the end. */
+export function alongPath(points, metres) {
+  for (let i = 0; i < points.length - 1; i++) {
+    const [ax, az] = points[i], [bx, bz] = points[i + 1], l = Math.hypot(bx - ax, bz - az), t = Math.max(0, metres / l);
+    if (t <= 1) return [ax + (bx - ax) * t, az + (bz - az) * t];
+    metres -= l;
+  }
+  return points[points.length - 1];
+}
+
 // ---------- the edge ----------
 
 const CLIFF_ROWS = [-0.4, 0.9, 2.2, 3.6, 5.1, 6.8]; // heights up the rock face (the last is its lip)

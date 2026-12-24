@@ -17,6 +17,7 @@ import { dodge } from './nav.js';
 
 const { clamp } = THREE.MathUtils;
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
+const _say = new THREE.Vector3(), _from = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _to = { x: 0, z: 0 };
 const canHide = (c) => c.blocksSight; // a railing or a window bar hides nothing
@@ -278,7 +279,23 @@ export class Walker {
     });
   }
 
-  // ---------- sounds (worked out for your own ears, on everyone's game) ----------
+  // ---------- sounds ----------
+
+  /** Is it about? What it has to say stops when it isn't (sfx.js). */
+  get there() { return this.root.visible; }
+
+  /** Where the noise it makes comes from: its mouth, or its feet. */
+  soundFrom(out, low = false) {
+    if (low) { const p = this.root.position; out.x = p.x; out.y = p.y; out.z = p.z; return out; }
+    const f = this.facePos(_say);
+    out.x = f.x; out.y = f.y; out.z = f.z;
+    return out;
+  }
+
+  /** It makes a noise, out of its mouth (or `low`, down by its feet), and that goes wherever it goes. */
+  say(name, { low = false, ...how } = {}) { this.sfx.play(name, this.soundFrom(_from, low), { ...how, low, of: this }); }
+
+  // (Its steps and its muttering are worked out for your own ears, on everyone's game.)
 
   _footfall(at) {
     if (!this._ear || flat(this._ear, at) > 18) return;
@@ -307,7 +324,7 @@ export class Walker {
     this.nearTimer = (this.nearTimer ?? 4) - dt;
     if (d < 13 && this.nearTimer <= 0) {
       this.nearTimer = rand(5, 10);
-      this.sfx.play(`${this.kind.name}_near`, this.root.position, { volume: 0.8 });
+      this.say(`${this.kind.name}_near`, { volume: 0.8 });
     }
   }
 

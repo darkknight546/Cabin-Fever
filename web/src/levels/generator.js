@@ -3,11 +3,16 @@
 // The cabin's lights run off an old diesel set in a lean-to a good way out in the back woods. Its
 // orange cable leaves the cabin through the back wall behind the breaker box and runs off between the
 // trees, hung on low stakes with a band of reflective tape on each. Now and then the thing breaks down:
-// then follow the wire to the end and throw the lever.
+// then follow the wire to the end and pull down the lever (lever.js).
+//
+// The set, its control box, the drums and the lamp are a model (assets/props/generator.json), built in
+// the lean-to's own space: the ground in the middle of it, its open side towards +Z.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
-import { paintedPanel } from './common.js';
-import { Batch, box, log, projectUV, between, xform, seeded, solids } from './build.js';
+import { box, log, projectUV, between, xform, seeded } from './build.js';
+import { Lever } from './lever.js';
+import { loadProp } from '../models.js';
+import { Smoke } from '../game/smoke.js';
 
 /** Where the lean-to stands. Its open side (+Z before turning) faces back down the trail. */
 export const GENERATOR = { x: 17.6, z: -56.3, yaw: -0.24, clearing: 5.2 };
@@ -23,6 +28,11 @@ export const TRAIL = [[2.5, -2.9], ...STAKES, [17.9, -54.4]];
 
 const STAKE_H = 0.86, HOOK = 0.68; // the stakes' height, and how high the cable hangs on them
 
+/** Where things are on the model (the same names in it): what the level is built round before it has loaded. */
+export const PLACES = { Lever: [1.15, 0.8, 0.585], CableIn: [1.15, 0.488, 0.5], Bulb: [0.75, 2.07, 1.12], Smoke: [-0.36, 2.51, -0.32], Steam: [-1.1, 0.9, -0.15] };
+const SPIN = 24;     // radians a second its flywheel turns
+const NEEDLE = 1;    // radians from the middle of the green to the stop, with the power off
+
 /** Points along the hanging cable between two spots, sagging in the middle. */
 function hang(a, b, sag, n = 8) {
   const pts = [];
@@ -33,9 +43,9 @@ function hang(a, b, sag, n = 8) {
   return pts;
 }
 
-/** The cable, its stakes and the trodden trail beside it. */
+/** The cable, its stakes and the trodden trail beside it. Gives back where the tops of the stakes are. */
 export function buildWire(b, level) {
-  const rnd = seeded(77);
+  const rnd = seeded(77), tops = [];
   const cable = (pts, r = 0.015) => {
     for (let i = 0; i < pts.length - 1; i++) {
       const s = between(pts[i], pts[i + 1]);
@@ -59,14 +69,15 @@ export function buildWire(b, level) {
     b.addLog('firewood', 'logEnd', stake, m.clone().multiply(xform([0, STAKE_H / 2 - 0.05, 0])), 0.8);
     b.add('tape', new THREE.CylinderGeometry(0.034, 0.034, 0.07, 6, 1, true), m.clone().multiply(xform([0, HOOK + 0.09, 0])), 0xffa23c);
     level.solidPost(at([0, -0.1, 0]), at([0, STAKE_H, 0]), 0.034, 0.03, { thin: true });
+    tops.push(new THREE.Vector3(...at([0, STAKE_H, 0])));
     const hook = at([0.04, HOOK, 0]);
     cable(hang(from, hook, i === 0 ? 0.02 : 0.16 + rnd() * 0.16));
     from = hook;
   });
   // Down off the last stake, across the ground and up into the bottom of the control box.
-  const end = new THREE.Vector3(1.15, 0.78, 0.47).applyMatrix4(generatorMatrix()).toArray();
+  const end = new THREE.Vector3(...PLACES.CableIn).applyMatrix4(generatorMatrix()).toArray();
   const down = [from[0] + (end[0] - from[0]) * 0.3, 0.035, from[2] + (end[2] - from[2]) * 0.3];
-  cable([from, [(from[0] + down[0]) / 2, 0.22, (from[2] + down[2]) / 2], down, [end[0] - 0.12, 0.035, end[2] + 0.3], [end[0], 0.12, end[2]], end]);
+  cable([from, [(from[0] + down[0]) / 2, 0.22, (from[2] + down[2]) / 2], down, [end[0] - 0.12, 0.035, end[2] + 0.3], [end[0] - 0.02, 0.05, end[2] + 0.06], [end[0], 0.14, end[2]], end]);
 
   // The trail: bare trodden earth beside the stakes, worn in an uneven line.
   let k = 0;
@@ -80,6 +91,7 @@ export function buildWire(b, level) {
       b.add('dirt', projectUV(g, 1.5), null, 0.72 + rnd() * 0.1);
     }
   }
+  return tops;
 }
 
 const generatorMatrix = () => xform([GENERATOR.x, 0, GENERATOR.z], [0, GENERATOR.yaw, 0]);
@@ -90,11 +102,10 @@ export class Generator {
     this.level = level;
     const G = generatorMatrix();
     const at = (pos, rot) => new THREE.Matrix4().multiplyMatrices(G, xform(pos, rot));
-    const place = (p) => new THREE.Vector3(...p).applyMatrix4(G), S = solids(b, level, G);
+    const place = (p) => new THREE.Vector3(...p).applyMatrix4(G);
     this.pos = place([0, 0.6, 0]);
     this.on = null;
-    this.throwT = 0; // the lever, 0 down (off) to 1 up (on)
-    this.shake = 0;
+    this.turns = null; // how fast it's running, 0 to 1
     this.time = 0;
 
     // ---------- the lean-to: four posts, a tin roof, planks at the back and on one side ----------
@@ -122,92 +133,38 @@ export class Generator {
     }
     level.solidBox([3.14, 1.66, 0.03], at([0, 0.89, -0.98]));
     for (let i = 0; i < 6; i++) b.add('plank', box(0.03, 0.2, 1.9, 0.8), at([-1.6, 0.2 + i * 0.23, 0.02], [(rnd() - 0.5) * 0.02, 0, 0]), 0.4 + rnd() * 0.18);
-    level.solidBox([0.032, 1.35, 1.9], at([-1.6, 0.775, 0.02]));
+    level.solidBox([0.032, 1.45, 1.9], at([-1.6, 0.725, 0.02])); // (down to the ground: a hand gets stuck in a gap)
 
-    // Oil drums and a jerrycan.
-    for (const [x, z, color] of [[-2.1, 0.35, 0x2c4a52], [-2.25, -0.4, 0x5c3a20]]) {
-      S.round('paint', 0.29, 0.29, 0.88, xform([x, 0.44, z]), color, 12);
-      for (const y of [0.02, 0.3, 0.6, 0.87]) S.round('paint', 0.302, 0.302, 0.03, xform([x, y, z]), new THREE.Color(color).multiplyScalar(0.7), 12);
-    }
-    S.box('paint', [0.16, 0.4, 0.32], xform([-1.25, 0.2, 0.72], [0, 0.4, 0]), 0x5a1a12, 1);
-    S.box('paint', [0.04, 0.05, 0.16], xform([-1.25, 0.43, 0.72], [0, 0.4, 0]), 0x3a120c, 1);
-
-    // ---------- the set itself (its own mesh, because it shudders while it runs) ----------
-    const eb = new Batch();
-    // Drawn from its own middle, and solid where that stands.
-    const E = solids(eb, level, null, at([-0.2, 0, -0.15])), solid = { thin: false };
-    const block = (size, pos, color) => E.box('paint', size, xform(pos), color, 1, solid);
-    const drum = (r, rTop, h, sides, pos, color, rot) => E.round('paint', r, rTop, h, xform(pos, rot), color, sides, solid);
-    const X = [0, 0, Math.PI / 2]; // a drum lying along the set
-    for (const z of [-0.27, 0.27]) block([1.9, 0.09, 0.08], [-0.1, 0.05, z], 0x26282a);
-    for (const x of [-0.85, 0.6]) block([0.08, 0.08, 0.6], [x, 0.1, 0], 0x26282a);
-    block([0.7, 0.46, 0.44], [-0.4, 0.38, 0], 0x5e2118);                       // engine block
-    block([0.54, 0.15, 0.3], [-0.4, 0.68, 0], 0x2e2d2a);                       // head
-    for (let i = 0; i < 4; i++) block([0.05, 0.05, 0.34], [-0.6 + i * 0.13, 0.77, 0], 0x1c1c1b);
-    block([0.08, 0.6, 0.52], [-0.82, 0.42, 0], 0x1d1f20);                      // radiator
-    for (let i = 0; i < 6; i++) eb.add('paint', box(0.02, 0.03, 0.44, 1), xform([-0.865, 0.2 + i * 0.09, 0]), 0x4a4c4c);
-    drum(0.2, 0.2, 0.09, 14, [0.02, 0.36, 0], 0x202224, X);                    // flywheel
-    drum(0.21, 0.21, 0.5, 14, [0.36, 0.36, 0], 0x39444a, X);                   // alternator
-    drum(0.17, 0.14, 0.1, 14, [0.66, 0.36, 0], 0x272b2d, X);
-    block([0.3, 0.16, 0.2], [0.36, 0.62, 0], 0x4a4f4c);                        // terminal box
-    block([0.62, 0.2, 0.36], [-0.42, 0.98, -0.02], 0x6e2c1e);                  // fuel tank on its brackets
-    for (const x of [-0.66, -0.18]) block([0.03, 0.22, 0.3], [x, 0.8, -0.02], 0x222222);
-    drum(0.03, 0.03, 0.05, 8, [-0.6, 1.1, 0], 0x111111);
-    drum(0.075, 0.075, 0.18, 10, [-0.12, 0.8, 0.16], 0x33372f, X);             // air filter
-    drum(0.035, 0.035, 1.75, 7, [-0.16, 1.6, -0.17], 0x3a2016);                // exhaust, out through the roof
-    drum(0.06, 0.06, 0.42, 9, [-0.16, 1.15, -0.17], 0x46281a);
-    this.engine = new THREE.Group();
-    this.engine.matrixAutoUpdate = true;
-    this.engine.position.copy(place([-0.2, 0, -0.15]));
-    this.engine.rotation.y = GENERATOR.yaw;
-    eb.build(this.engine, { paint: level.mats.paint });
-    level.group.add(this.engine);
-    this.enginePos = this.engine.position.clone();
-
-    // ---------- the control box and its lever ----------
-    const cx = 1.15, cz = 0.5;
-    for (const s of [-0.17, 0.17]) S.box('paint', [0.04, 0.8, 0.04], xform([cx + s, 0.4, cz]), 0x26282a, 1);
-    S.box('paint', [0.46, 0.6, 0.17], xform([cx, 1.06, cz]), 0x4c5450, 1, solid);
-    S.box('paint', [0.5, 0.03, 0.22], xform([cx, 1.375, cz + 0.01]), 0x3a403d, 1);
-    b.add('paint', box(0.1, 0.36, 0.012, 1), at([cx, 0.98, cz + 0.09]), 0x161817); // the lever's slot
-    for (const s of [-0.13, 0.13]) {
-      b.add('paint', new THREE.CylinderGeometry(0.048, 0.048, 0.02, 14), at([cx + s, 1.27, cz + 0.09], [Math.PI / 2, 0, 0]), 0x1a1c1b);
-      b.add('paint', new THREE.CircleGeometry(0.04, 14), at([cx + s, 1.27, cz + 0.102]), 0xcfc7a8);
-      b.add('paint', box(0.004, 0.032, 0.002, 1), at([cx + s, 1.28, cz + 0.104], [0, 0, 0.8 * Math.sign(s)]), 0x701010);
-    }
-    const plate = paintedPanel(0.3, 0.42, (g, W, H) => {
-      g.clearRect(0, 0, W, H);
-      g.fillStyle = '#d9cfae'; g.textAlign = 'center';
-      g.font = `bold ${Math.round(H * 0.11)}px system-ui, sans-serif`;
-      g.fillText('ON', W * 0.16, H * 0.24); g.fillText('OFF', W * 0.16, H * 0.92);
-    }, { px: 192 });
-    plate.material.transparent = true; plate.material.alphaTest = 0.4;
-    plate.applyMatrix4(at([cx, 0.98, cz + 0.0935]));
-    level.group.add(plate);
-    this.leverMat = PS1.material({ color: 0xb02a18, emissive: 0x3a0a04 });
-    const lever = this.lever = new THREE.Group();
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.2).translate(0, 0, 0.1), level.mats.bolt);
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.13, 8).rotateZ(Math.PI / 2).translate(0, 0, 0.2), this.leverMat);
-    lever.add(arm, grip);
-    lever.applyMatrix4(at([cx, 0.98, cz + 0.085]));
+    // ---------- the set, its control box and everything about it ----------
+    // The lever's here from the start: it's only its looks that are still on their way.
+    const lever = new THREE.Group();
+    lever.applyMatrix4(at(PLACES.Lever));
     lever.rotation.order = 'YXZ';
     level.group.add(lever);
-    this.leverPos = place([cx, 1.0, cz + 0.2]);
-    // The lever itself, wherever it is: touch it to throw it.
-    this.leverArm = level.solidPost([0, 0, 0], [0, 1, 0], 0.016, 0.016, { owner: 'generator', thin: true });
-    this.leverGrip = level.solidPost([0, 0, 0], [0, 1, 0], 0.03, 0.03, { owner: 'generator', thin: true });
+    this.lever = new Lever(level, lever, { arm: 0.26, bar: 0.065, thick: 0.02 });
+    this.leverPos = this.lever.pivot;
     // A pilot light: green while it runs, blinking red when it's stopped. It shows a long way off.
     this.pilotMats = { on: new THREE.MeshBasicMaterial({ color: 0x3fae4a }), off: new THREE.MeshBasicMaterial({ color: 0xff2a14, fog: false }), dark: new THREE.MeshBasicMaterial({ color: 0x240805 }) };
-    this.pilot = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), this.pilotMats.on);
-    this.pilot.position.copy(place([cx, 1.27, cz + 0.1]));
     // The work lamp under the front of the roof (its light is lent by the cabin: see CabinLevel).
-    b.add('paint', new THREE.ConeGeometry(0.13, 0.1, 10, 1, true), at([0.75, 2.12, 1.12]), 0x2a3a34);
-    b.add('paint', box(0.03, 0.1, 0.1, 1), at([0.75, 2.18, 1.06]), 0x222222);
-    this.bulb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), level.mats.lamp);
-    this.bulb.position.copy(place([0.75, 2.07, 1.12]));
-    level.solidPost([0.75, 2.04, 1.12], [0.75, 2.17, 1.12], 0.12, 0.03, { matrix: G, thin: true });
-    this.lampPos = place([0.75, 1.9, 1.3]);
-    level.group.add(this.pilot, this.bulb);
+    this.lampPos = place([PLACES.Bulb[0], 1.9, 1.3]);
+    // What comes out of the exhaust while it runs, and off the hot radiator once it has stopped.
+    this.smoke = new Smoke(level.group, place(PLACES.Smoke), { color: 0x4c4a47, size: 0.55, rise: 0.75, drift: [0.35, 0.1], thick: 0.8 });
+    this.steam = new Smoke(level.group, place(PLACES.Steam), { color: 0xb4b8ba, size: 0.24, rise: 0.4, drift: [0.12, 0.06] });
+    this.hot = 0;
+    this.parts = null;
+    loadProp('generator').then(({ root, parts }) => {
+      if (level.gone) return;
+      root.applyMatrix4(G);
+      level.group.add(root);
+      root.updateMatrixWorld(true);
+      for (const name of ['Set', 'Flywheel', 'Rest']) level.solidGeometry(parts[name].geometry, { matrix: parts[name].matrixWorld, owner: 'generator' });
+      lever.add(parts.Lever);
+      parts.Lever.position.set(0, 0, 0);
+      this.leverMat = parts.Lever.material;
+      this.leverMat.emissive.setHex(0x3a0a04);
+      this.parts = parts;
+      this.rests = parts.Set.position.clone();
+    });
   }
 
   /** What creatures walk round out here. */
@@ -215,30 +172,35 @@ export class Generator {
     for (const [x, z] of STAKES) forest.block(x, z, 0.12);
     const G = generatorMatrix();
     const v = new THREE.Vector3();
-    for (const [x, z, r] of [[-1.2, -0.3, 0.9], [-0.4, -0.3, 0.9], [0.5, -0.3, 0.9], [1.2, -0.2, 0.8], [1.15, 0.5, 0.35], [-2.15, 0, 0.6], [-1.55, 0.9, 0.3], [1.55, 1, 0.12]]) {
+    for (const [x, z, r] of [[-1.2, -0.3, 0.9], [-0.4, -0.3, 0.9], [0.5, -0.3, 0.9], [1.2, -0.2, 0.8], [1.15, 0.5, 0.35], [-2.1, 0.35, 0.36], [-2.25, -0.4, 0.36], [-1.18, 0.68, 0.22], [-1.55, 0.9, 0.3], [1.55, 1, 0.12]]) {
       v.set(x, 0, z).applyMatrix4(G);
       forest.block(v.x, v.z, r);
     }
   }
 
-  /** Every frame: the lever, the shudder of the engine, the pilot light. on: is it running? */
-  update(dt, on) {
+  /** Every frame: the lever, the engine, its gauges and its lights. on: is it running? pulled: how far down somebody else has the lever. */
+  update(dt, on, pulled = 0) {
     this.time += dt;
     this.on = on;
-    this.throwT += ((on ? 1 : 0) - this.throwT) * Math.min(1, dt * 14);
-    const tilt = 0.8 - 1.6 * this.throwT;
-    if (tilt !== this.lever.rotation.x) {
-      this.lever.rotation.x = tilt;
-      this.lever.updateMatrix();
-      const at = (x, z) => new THREE.Vector3(x, 0, z).applyMatrix4(this.lever.matrix);
-      this.leverArm.setEnds(at(0, 0), at(0, 0.2));
-      this.leverGrip.setEnds(at(-0.065, 0.2), at(0.065, 0.2));
-    }
-    this.shake += ((on ? 1 : 0) - this.shake) * Math.min(1, dt * 2.5);
-    const s = this.shake * 0.0035, t = this.time * 52;
-    this.engine.position.set(this.enginePos.x + Math.sin(t) * s, this.enginePos.y + Math.abs(Math.sin(t * 0.73)) * s, this.enginePos.z + Math.cos(t * 1.13) * s);
-    this.pilot.material = on ? this.pilotMats.on : this.time % 1.4 < 0.7 ? this.pilotMats.off : this.pilotMats.dark;
-    this.bulb.material = on ? this.level.mats.lamp : this.level.mats.lampOff;
+    this.lever.update(dt, on, pulled);
+    this.turns ??= on ? 1 : 0;
+    this.turns += ((on ? 1 : 0) - this.turns) * Math.min(1, dt * (on ? 1.6 : 0.9)); // up to speed, or running down
+    this.hot += ((on ? 1 : 0) - this.hot) * Math.min(1, dt * (on ? 0.2 : 0.02));
+    const eye = this.level.ctx.player.headPos, near = eye.distanceTo(this.pos) < 45;
+    this.smoke.update(dt, eye, near && on ? 1 : 0);
+    this.steam.update(dt, eye, near && !on ? this.hot : 0);
+    const { parts } = this;
+    if (!parts) return;
+    const s = this.turns * 0.0035, t = this.time * 52, { Set: set, Flywheel, Fan, Needle0, Needle1, Pilot, Bulb } = parts;
+    set.position.set(this.rests.x + Math.sin(t) * s, this.rests.y + Math.abs(Math.sin(t * 0.73)) * s, this.rests.z + Math.cos(t * 1.13) * s);
+    Flywheel.rotation.x = (Flywheel.rotation.x - SPIN * this.turns * dt) % (2 * Math.PI);
+    Fan.rotation.x = (Fan.rotation.x - SPIN * 0.83 * this.turns * dt) % (2 * Math.PI);
+    // The needles lie against their stops with the power off. With it on they stand in the green, trembling, and dip when the cabin draws a lot.
+    const draws = this.level.flashlight?.drain ?? 0, off = NEEDLE * (1 - this.turns);
+    Needle0.rotation.z = off + this.turns * (0.05 * Math.sin(this.time * 9.1) + 0.03 * Math.sin(t) + 0.7 * draws);
+    Needle1.rotation.z = off + this.turns * (0.04 * Math.sin(this.time * 6.3 + 1) + 0.03 * Math.cos(t) + 0.3 * draws);
+    Pilot.material = on ? this.pilotMats.on : this.time % 1.4 < 0.7 ? this.pilotMats.off : this.pilotMats.dark;
+    Bulb.material = on ? this.level.mats.lamp : this.level.mats.lampOff;
     this.leverMat.emissiveIntensity = on ? 0.4 : 1.6;
   }
 }

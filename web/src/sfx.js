@@ -3,20 +3,20 @@
 // its recordings at random. Hooks with no recordings stay silent.
 //
 // Positional sounds use the browser's 3D audio (HRTF), so in the headset you can tell
-// which window it's at.
+// which window it's at. What a monster has to say comes from the monster: it goes where it goes, gets
+// duller and fainter the further off that is, down to nothing, and stops when it's gone.
 
 const A = 'assets/audio/';
 const many = (dir, names) => names.map(n => `${dir}/${n}.ogg`);
 
 export const SOUND_FILES = {
   // Hollows
-  hollow_strike: many('monster', ['snarl_monster_snarl_attack', 'snarl_monster_snarls', 'snarl_monster_snarls_2', 'snarl_monsters_snarls_3', 'snarl_monster_snarl_5']),
+  hollow_strike: many('monster', ['snarl_1', 'snarl_2', 'snarl_3', 'snarl_4', 'snarl_5', 'snarl_6', 'snarl_7', 'snarl_8']),
   board_hit: many('stingers', ['hit_mid_1', 'hit_mid_6']),
   board_off: many('stingers', ['hit_bassy_1', 'hit_bassy_5']),
   reach: many('murmurs', ['i_see_you']),
-  door_push: many('monster', ['ghost_moan_1', 'ghost_moan_2', 'ghost_moan_3']),
   hollow_near: many('murmurs', ['whisper_1', 'whisper_2', 'whisper_3', 'whisper_4', 'chanting_chant1', 'chanting_chant10', 'chanting_chant11', 'chanting_chant14', 'chanting_chant15']),
-  hollow_hurt: many('monster', ['snarl_monster_snarl_5', 'snarl_monster_snarls_2']),
+  hollow_hurt: many('monster', ['hurt_1', 'hurt_2', 'hurt_3']),
   // ...with the big flashlight in its face, and running from it
   hollow_screech: many('screams', ['screech_1', 'screech_2', 'screech_3']),
   hollow_yelp: many('screams', ['yelp_1', 'yelp_2', 'yelp_3', 'yelp_4']),
@@ -24,19 +24,27 @@ export const SOUND_FILES = {
   // The Stilt
   stilt_spotted: many('ambience', ['ghost_wail_distant']),
   stilt_near: [...many('ambience', ['tree_creak']), ...many('murmurs', ['ghost_breath', 'horror_breathing'])],
+  stilt_hurt: many('murmurs', ['ghost_breath', 'horror_breathing']),
+  stilt_howl: many('monster', ['stilt_howl_1']), // it has heard someone running...
+  stilt_rage: many('monster', ['stilt_howl_2', 'stilt_howl_3']), // ...and it's after them
   creature_step: many('footsteps', ['footstep_1', 'footstep_2', 'footstep_3', 'footstep_4', 'footstep_5', 'footstep_6']),
   // The crawler (from night 3)
   crawler_laugh: many('crawler', ['cackle_1', 'cackle_2']),
   crawler_rattle: many('crawler', ['rattle']),
   crawler_step: many('crawler', ['knock_1', 'knock_2', 'knock_3', 'knock_4', 'knock_5']),
+  crawler_knock: many('crawler', ['knock_1', 'knock_2', 'knock_3', 'knock_4', 'knock_5']), // its head and hands on the boards
   crawler_claw: many('crawler', ['scrape_1', 'scrape_2', 'scrape_3', 'scrape_4']),
   crawler_near: [...many('crawler', ['cackle_2', 'rattle']), ...many('murmurs', ['horror_breathing'])],
   crawler_hurt: many('screams', ['female_scream']),
+  // ...with the current going through it, making off from that, and at a door it's been shoved out of
+  crawler_screech: many('screams', ['shriek_1', 'shriek_2']),
+  crawler_shriek: many('screams', ['shriek_3', 'shriek_4']),
+  crawler_hiss: many('crawler', ['hiss_1', 'hiss_2']),
   // Events
   knock: many('stingers', ['hit_very_bassy_1']),
   door_rattle: many('stingers', ['hit_very_bassy_2']),
   teammate: many('murmurs', ['demon_voice_1', 'demon_voice_2', 'demon_voice_3', 'demon_voice_4']),
-  power_off: many('ambience', ['low_rumble']),
+  power_off: many('generator', ['power_down']),
   phase_change: many('stingers', ['hit_high_1', 'hit_high_9']),
   defeat: many('ambience', ['low_rumble']),
   // Loops
@@ -53,6 +61,9 @@ export const SOUND_FILES = {
   board_place: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']),
   nail_hit: many('wood', ['nail_hit_1', 'nail_hit_2']),
   hammer_knock: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']), // the hammer on anything but a nail
+  bonk: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']), // ...on somebody's hood
+  nail_pry: many('wood', ['nail_pry_1', 'nail_pry_2', 'nail_pry_3', 'nail_pry_4']), // ...and its claw under one: it squeaks its way out
+  nail_out: many('wood', ['nail_out_1', 'nail_out_2']),
   board_nailed: many('wood', ['hammer_ring_1']),
   board_crack: many('wood', ['wood_crack_1', 'wood_crack_2', 'wood_crack_3']),
   board_break: many('wood', ['wood_break_1', 'wood_break_2']),
@@ -71,34 +82,73 @@ export const SOUND_FILES = {
   lock_tug: many('doors', ['lock_tug_1', 'lock_tug_2', 'lock_tug_3']),
   lock_rattle: many('doors', ['lock_rattle_1', 'lock_rattle_2']),
   door_slap: many('doors', ['door_slap_1', 'door_slap_2', 'door_slap_3']),
+  door_pat: many('crawler', ['knock_1', 'knock_2', 'knock_3', 'knock_4', 'knock_5']),
   // The generator out in the woods, its lever, and the breaker box in the cabin with no power
   generator: many('generator', ['generator_loop']),
   generator_start: many('generator', ['generator_start']),
   generator_stop: many('generator', ['generator_stop']),
   generator_lever: many('generator', ['switch_on']),
+  lever_strain: many('wood', ['nail_pry_1', 'nail_pry_3']), // it's rusty
+  lever_back: many('generator', ['switch_off']),
   breaker_dead: many('generator', ['switch_off']),
   // The big flashlight: going off, charging up again, onto a sill, and its trigger when it can't
   lamp_flash: many('lamp', ['flash']),
   lamp_charge: many('lamp', ['charge']),
   lamp_clamp: many('wood', ['metal_clank_1']),
   lamp_dead: many('generator', ['switch_off']),
-  // Your hammer when you call for it, and the lid of a supply crate
+  // The switches by the doors: flicked, flicked for nothing, and the current going through the lock
+  shock_switch: many('generator', ['switch_on']),
+  shock_dead: many('generator', ['switch_off']),
+  shock_buzz: many('shock', ['buzz_1', 'buzz_2', 'buzz_3']),
+  shock_spark: many('shock', ['spark_1', 'spark_2', 'spark_3']),
+  shock_charge: many('lamp', ['charge']),
+  // Your own flashlight: the magnet in it going to and fro
+  torch_shake: many('lamp', ['shake_1', 'shake_2', 'shake_3', 'shake_4', 'shake_5']),
+  // What hangs in the trees: its rope, and against the trunk
+  rope_creak: many('wood', ['rope_creak_1', 'rope_creak_2', 'rope_creak_3', 'rope_creak_4', 'rope_creak_5']),
+  carcass_hit: many('monster', ['body_fall']),
+  flies: many('ambience', ['flies_loop']),
+  // The stove: its fire, and its door on its hinges and shut
+  stove: many('ambience', ['campfire_loop']),
+  stove_creak: many('wood', ['door_creak_1', 'door_creak_2']),
+  stove_shut: many('wood', ['metal_clank_1']),
+  // What's yours when you call for it, and the lid of a supply crate
   hammer_out: many('wood', ['metal_clank_1']),
+  torch_out: many('lamp', ['shake_2']),
   crate_open: many('wood', ['crate_open_1', 'crate_open_2']),
 };
 
 // Loaded first, in the background, so the first ones aren't silent.
 const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
-  'stilt_spotted', 'hollow_hurt', 'hollow_screech', 'hollow_yelp', 'hollow_falls', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
+  'stilt_spotted', 'stilt_howl', 'stilt_rage', 'hollow_hurt', 'hollow_screech', 'hollow_yelp', 'hollow_falls', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt',
+  'crawler_screech', 'crawler_shriek', 'crawler_hiss', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
   'door_unlock', 'door_locked', 'lock_pick', 'lock_tug', 'lock_rattle', 'door_slap', 'generator_start', 'generator_stop', 'generator_lever', 'breaker_dead',
-  'lamp_flash', 'lamp_charge', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat'];
+  'lamp_flash', 'lamp_charge', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat',
+  'nail_pry', 'nail_out', 'shock_buzz', 'shock_spark', 'torch_shake'];
 
-// It has only the one throat: a screech or a yelp cuts off whatever else it was in the middle of (its snarls
-// at the boards go on for up to 19 seconds). Anything of those within a few metres is its own.
-const VOICE = new Set(['hollow_strike', 'hollow_hurt', 'hollow_near', 'door_push', 'hollow_screech', 'hollow_yelp']);
-const CUTS_OFF = new Set(['hollow_screech', 'hollow_yelp']), ITS_OWN = 4;
+// A monster has only the one throat. What comes out of it, and how much that matters: the next thing it says
+// cuts off the last, but it doesn't start to mutter in the middle of a screech.
+const THROAT = {
+  hollow_near: 1, stilt_near: 1, crawler_near: 1, teammate: 1,
+  hollow_strike: 2, reach: 2, crawler_laugh: 2, crawler_hiss: 2, stilt_spotted: 2,
+  hollow_hurt: 3, crawler_hurt: 3, stilt_hurt: 3, hollow_yelp: 4, stilt_rage: 4, stilt_howl: 5, crawler_shriek: 5, hollow_screech: 5, crawler_screech: 5,
+};
+// How far off a monster can still be heard, metres. It's at its full loudness up to a CLOSE one.
+const CLOSE = 5, HEARD = 28;
+const CARRIES = {
+  creature_step: 20, crawler_step: 20, hollow_near: 16, crawler_near: 16, stilt_near: 24,
+  crawler_laugh: 40, stilt_spotted: 45, stilt_rage: 60, stilt_howl: 130, hollow_yelp: 40, hollow_screech: 50, crawler_screech: 50, crawler_shriek: 50,
+};
+const { max, min, hypot, floor } = Math;
+const smooth = (t) => t * t * (3 - 2 * t);
+
+/** How much of a monster's sound there's left at this many metres, 1 to 0, and how much of its edge (Hz). */
+export function carried(name, metres) {
+  const reach = CARRIES[name] ?? HEARD, k = min(1, max(0, (metres - CLOSE) / (reach - CLOSE)));
+  return { gain: 1 - smooth(k), edge: 900 + 17000 * (1 - k) ** 2.5 };
+}
 
 export class Sfx {
   constructor(listenerObject) {
@@ -106,7 +156,8 @@ export class Sfx {
     this.ctx = null;
     this.buffers = new Map(); // file -> AudioBuffer | Promise | null
     this.loops = new Map();
-    this.voices = new Set(); // {at, gain, src}: what the Hollows are in the middle of
+    this.voices = new Set(); // what the monsters are making of noise just now: {name, of, low, at, src, gain, far, dull, panner}
+    this.ear = { x: 0, y: 0, z: 0 };
     this.master = null;
   }
 
@@ -136,10 +187,12 @@ export class Sfx {
     return this.buffers.get(file);
   }
 
-  /** Keep WebAudio's listener on your head. Call once a frame. */
+  /** Keep WebAudio's listener on your head, and what the monsters say on the monsters. Call once a frame. */
   updateListener(pos, forward, up) {
     const l = this.ctx?.listener;
     if (!l) return;
+    Object.assign(this.ear, { x: pos.x, y: pos.y, z: pos.z });
+    for (const v of this.voices) this._follow(v);
     if (l.positionX) {
       l.positionX.value = pos.x; l.positionY.value = pos.y; l.positionZ.value = pos.z;
       l.forwardX.value = forward.x; l.forwardY.value = forward.y; l.forwardZ.value = forward.z;
@@ -150,34 +203,66 @@ export class Sfx {
     }
   }
 
-  /** One-shot. Skips quietly if the recording isn't loaded yet (and loads it for next time). */
-  play(name, position = null, { volume = 1, rate = 1 } = {}) {
+  /**
+   * One-shot. Skips quietly if the recording isn't loaded yet (and loads it for next time).
+   * of: the monster that's making it ({there: is it about?, soundFrom(out, low): where its mouth is, or
+   * with `low` its feet}). It stays with that, and stops when that's gone.
+   */
+  play(name, position = null, { volume = 1, rate = 1, of = null, low = false } = {}) {
     const files = SOUND_FILES[name];
-    if (!this.ctx || !files?.length) return;
-    const file = files[Math.floor(Math.random() * files.length)];
+    if (!this.ctx || !files?.length || (of && !of.there)) return;
+    const file = files[floor(Math.random() * files.length)];
     const buf = this.buffers.get(file);
     if (!buf || buf instanceof Promise) { this._buffer(file); return; }
+    if (of && THROAT[name] && !this._opens(of, THROAT[name])) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = rate;
     const gain = this.ctx.createGain();
     gain.gain.value = volume;
     let node = src.connect(gain);
-    if (position) node = node.connect(this._panner(position));
+    if (of) {
+      const far = this.ctx.createGain(), dull = this.ctx.createBiquadFilter(), at = of.soundFrom({ x: 0, y: 0, z: 0 }, low);
+      const panner = this._panner(at), voice = { name, of, low, at, src, gain, far, dull, panner };
+      dull.type = 'lowpass';
+      this._follow(voice);
+      node = node.connect(far).connect(dull).connect(panner);
+      this.voices.add(voice);
+      src.onended = () => this.voices.delete(voice);
+    } else if (position) node = node.connect(this._panner(position));
     node.connect(this.master);
     src.start();
-    if (position && VOICE.has(name)) this._speak(name, { at: { x: position.x, z: position.z }, gain, src });
   }
 
-  _speak(name, voice) {
-    const now = this.ctx.currentTime, { at } = voice;
-    if (CUTS_OFF.has(name)) for (const v of this.voices) if (Math.hypot(v.at.x - at.x, v.at.z - at.z) < ITS_OWN) {
-      v.gain.gain.setTargetAtTime(0, now, 0.03);
-      v.src.stop(now + 0.2);
-      this.voices.delete(v);
-    }
-    this.voices.add(voice);
-    voice.src.onended = () => this.voices.delete(voice);
+  /** Can this monster get a word out that matters this much? If so it's done with whatever it was saying. */
+  _opens(of, matters) {
+    const saying = [...this.voices].filter((v) => v.of === of && THROAT[v.name]);
+    if (saying.some((v) => THROAT[v.name] > matters)) return false;
+    for (const v of saying) this._hush(v, 0.03);
+    return true;
+  }
+
+  /** Fade it out, and done. */
+  _hush(voice, seconds) {
+    const now = this.ctx.currentTime;
+    voice.gain.gain.setTargetAtTime(0, now, seconds);
+    voice.src.stop(now + seconds * 6);
+    this.voices.delete(voice);
+  }
+
+  /** A monster's sound, to where the monster is by now, and as loud and clear as it is from there. */
+  _follow(v) {
+    if (!v.of.there) { this._hush(v, 0.08); return; }
+    const p = v.of.soundFrom(v.at, v.low), { ear } = this;
+    const { gain, edge } = carried(v.name, hypot(p.x - ear.x, p.y - ear.y, p.z - ear.z));
+    v.far.gain.value = gain;
+    v.dull.frequency.value = edge;
+    this._place(v.panner, p);
+  }
+
+  _place(panner, p) {
+    if (panner.positionX) { panner.positionX.value = p.x; panner.positionY.value = p.y; panner.positionZ.value = p.z; }
+    else panner.setPosition(p.x, p.y, p.z);
   }
 
   _panner(position, refDistance = 1.5) {
@@ -186,8 +271,7 @@ export class Sfx {
     p.distanceModel = 'inverse';
     p.refDistance = refDistance;
     p.rolloffFactor = 1.2;
-    if (p.positionX) { p.positionX.value = position.x; p.positionY.value = position.y; p.positionZ.value = position.z; }
-    else p.setPosition(position.x, position.y, position.z);
+    this._place(p, position);
     return p;
   }
 
@@ -200,9 +284,7 @@ export class Sfx {
     if (e) {
       e.volume = volume;
       if (e.gain) e.gain.gain.setTargetAtTime(volume, this.ctx.currentTime, fade / 3);
-      if (position && e.panner?.positionX) {
-        e.panner.positionX.value = position.x; e.panner.positionY.value = position.y; e.panner.positionZ.value = position.z;
-      }
+      if (position && e.panner) this._place(e.panner, position);
       return;
     }
     const entry = { volume, fade, position: position ? { x: position.x, y: position.y, z: position.z } : null };

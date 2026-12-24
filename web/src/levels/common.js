@@ -51,7 +51,7 @@ export function paintedPanel(width, height, draw, { px = 512, side = THREE.Front
   t.anisotropy = 4;
   // Subdivided so the PS1 texture warp can't bend the writing much.
   const geo = new THREE.PlaneGeometry(width, height, Math.max(1, Math.ceil(width / 0.2)), Math.max(1, Math.ceil(height / 0.2)));
-  return new THREE.Mesh(geo, PS1.material({ map: t, side, ...(glow && { emissive: 0xffffff, emissiveMap: t, emissiveIntensity: glow }) }));
+  return new THREE.Mesh(geo, PS1.material({ map: t, side, front: 1, ...(glow && { emissive: 0xffffff, emissiveMap: t, emissiveIntensity: glow }) }));
 }
 
 /** Wrap text to a width on a canvas; returns the lines. */
@@ -152,6 +152,16 @@ export class Level {
     scene.remove(this.group);
     this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   }
+}
+
+/** A long line broken into shorter ones, all about the same length, so that none has much over `most` characters. */
+export function wrapped(text, most = 46) {
+  const n = Math.ceil(text.length / most), cuts = [0];
+  for (let i = 1; i < n; i++) {
+    const at = (i * text.length) / n, before = text.lastIndexOf(' ', at), after = text.indexOf(' ', at);
+    cuts.push(after < 0 || at - before < after - at ? before : after);
+  }
+  return cuts.map((c, i) => text.slice(c, cuts[i + 1]).trim());
 }
 
 /** A flat panel of text drawn on a canvas. Call .set(lines) to redraw. */

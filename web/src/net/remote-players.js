@@ -9,6 +9,7 @@ import { wallBetween } from './occlusion.js';
 
 const DELAY_MS = 110;      // draw others this far in the past (two updates at 20 per second)
 const HIDE_AFTER_MS = 3000; // no updates for this long: they've frozen or dropped, hide them
+const LINGERS = 1.6;       // seconds you still see somebody where a monster has got them, crosses for eyes
 
 const _a = new THREE.Vector3();
 
@@ -22,6 +23,7 @@ function blendPose(a, b, k) {
     left: hand(a.left, b.left),
     right: hand(a.right, b.right),
     voice: lerp(a.voice, b.voice, k),
+    mood: b.mood, strength: lerp(a.strength, b.strength, k), tone: lerp(a.tone, b.tone, k),
   };
 }
 
@@ -39,6 +41,7 @@ export class RemotePlayer {
     this.headQuat = new THREE.Quaternion();
     this.headDir = new THREE.Vector3(0, 0, -1);
     this.present = false;  // in my level and recently heard from
+    this.dead = 0;         // seconds since a monster got them (0: alive)
   }
   get level() { return this.latest?.lv || ''; }
 }
@@ -105,6 +108,12 @@ export class RemotePlayers {
     return out;
   }
 
+  /** Whose figure something this big (a hammer's head) touched on its way from one point to another: their id, or null. */
+  touchedBy(from, to, size) {
+    for (const p of this.players.values()) if (p.present && !p.dead && p.avatar.hitTest(from, to, size)) return p.id;
+    return null;
+  }
+
   /**
    * @param {number} dt
    * @param {string} myLevel  level key of the local player; others elsewhere are hidden and muted
@@ -120,7 +129,9 @@ export class RemotePlayers {
     for (const p of this.players.values()) {
       const fresh = t - p.lastHeard < HIDE_AFTER_MS;
       p.present = fresh && !!p.latest && p.latest.lv === myLevel;
-      p.avatar.visible = p.present && !out?.has(p.id);
+      p.dead = out?.has(p.id) ? p.dead + dt : 0;
+      p.avatar.dead = p.dead > 0;
+      p.avatar.visible = p.present && p.dead < LINGERS;
       if (!p.present) { this.voice?.setPeerAudible(p.id, false); continue; }
 
       const at = p.clock.offset === null ? p.latest.t : t - p.clock.offset - DELAY_MS;
@@ -131,9 +142,9 @@ export class RemotePlayers {
       p.headPos.copy(pose.head.pos);
       p.headQuat.copy(pose.head.quat);
       p.headDir.set(0, 0, -1).applyQuaternion(p.headQuat);
-      p.avatar.setPose(pose);
-      const level = Math.max(pose.voice || 0, this.voice?.level(p.id) || 0);
-      p.avatar.setVoiceLevel(level);
+      if (!p.dead) p.avatar.setPose(pose); // (they walk on, but not their body)
+      const { mood, strength, tone } = pose;
+      p.avatar.setVoice({ level: Math.max(pose.voice || 0, this.voice?.level(p.id) || 0), mood, strength, tone });
       p.avatar.update(dt);
 
       if (this.voice && me) {
