@@ -111,7 +111,7 @@ ctx.onBanner = (title, sub) => {
 };
 
 // Figures of players fold their robes onto whatever floor is under them.
-PlayerAvatar.groundAt = (x, z) => ctx.level?.groundAt?.(x, z) ?? 0;
+PlayerAvatar.groundAt = (x, z, y) => ctx.level?.groundAt?.(x, z, y) ?? 0;
 
 ctx.level = new LobbyLevel(ctx);
 ctx.player.teleport(ctx.level.spawn);

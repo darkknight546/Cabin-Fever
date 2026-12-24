@@ -1,0 +1,83 @@
+// The cellar under the cabin: down the stairs and up again, for you on your hands and for whatever is after you.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { game, V, DT } from './whole.js';
+import { FLOOR, STAIRS } from '../src/levels/cabin-build.js';
+import { CELLAR, FLIGHT, storeyOf } from '../src/levels/cellar.js';
+
+const EYES = 0.6, BACK = Math.PI;
+const [TOP, FOOT] = FLIGHT.map((p) => V(p.x, 0, p.z));
+
+/** Along on your hands, one after the other, until `there`: each goes out in front of you, comes down on whatever is there, and pulls you on. */
+function crawl(g, way, there, { strokes = 40, high = 0.35, frames = 30 } = {}) {
+  const { player } = g, dir = way.clone().setY(0).normalize(), side = V(-dir.z, 0, dir.x), at = V(0, 0, 0);
+  const put = (name, along, up) => {
+    at.copy(player.loco.root).addScaledVector(dir, along).addScaledVector(side, name === 'left' ? -0.2 : 0.2).y += up;
+    g.palm(name, at);
+  };
+  for (let s = 0; s < strokes; s++) {
+    const [name, other] = s % 2 ? ['left', 'right'] : ['right', 'left'];
+    const done = g.step(frames, (i) => {
+      const k = i / frames, down = Math.min(1, k / 0.35), back = Math.max(0, (k - 0.35) / 0.65);
+      put(name, 0.45 - 0.75 * back, high - (high + 0.12) * down);
+      put(other, -0.3 + 0.75 * k, -0.12 + (high + 0.12) * Math.min(1, k * 4));
+      return there(player.headPos);
+    });
+    if (done === frames) continue;
+    g.step(50, () => { put('left', 0.2, high); put('right', 0.2, high); }); // (hands off, and down on your seat)
+    return s + done / frames;
+  }
+  return Infinity;
+}
+
+test('down the stairs to the cellar and up again, on your own two hands', async () => {
+  const g = await game(), { player } = g;
+  g.quiet();
+  g.stand(TOP.clone().setY(FLOOR + EYES), 0);
+  g.step(20);
+  assert.equal(storeyOf(player.headPos), 'upper');
+  const down = crawl(g, V(0, 0, -1), (p) => p.z < CELLAR.z0 + 0.75 && p.y < CELLAR.floor + 1);
+  assert.ok(down < 16, `down in ${down.toFixed(1)} strokes: ${player.headPos.toArray().map((v) => v.toFixed(2))}`);
+  assert.ok(Math.abs(player.headPos.y - CELLAR.floor - EYES) < 0.1, `and there you are on its floor: ${player.headPos.y.toFixed(2)}`);
+  g.stand(FOOT.clone().setY(CELLAR.floor + EYES + 0.02), BACK);
+  g.step(20);
+  const up = crawl(g, V(0, 0, 1), (p) => p.z > STAIRS.z1 + 0.25 && p.y > FLOOR + 0.35, { strokes: 60, high: 0.62 });
+  assert.ok(up < 40, `up in ${up.toFixed(1)} strokes: ${player.headPos.toArray().map((v) => v.toFixed(2))}`);
+});
+
+test('a Hollow that is in comes down the stairs after you', async () => {
+  const g = await game({ night: 2 }), { director, player, level } = g, hollow = director.creatures.find((c) => c.kind.name === 'hollow');
+  g.quiet('midnight');
+  g.stand(V(CELLAR.x1 - 0.6, CELLAR.floor + EYES, CELLAR.z0 + 0.6), 0);
+  const e = g.way('right-window');
+  hollow.visit(e, 'attack', {});
+  hollow.root.visible = true;
+  hollow.root.position.copy(e.inside);
+  hollow.gotIn = true;
+  hollow._pursue();
+  let steepest = 0, was = hollow.root.position.y, lowest = 0;
+  const caught = g.step(72 * 40, () => {
+    const p = hollow.root.position;
+    steepest = Math.max(steepest, Math.abs(p.y - was));
+    was = p.y;
+    lowest = Math.min(lowest, p.y);
+    if (storeyOf(p) === 'stairs') assert.ok(p.x > STAIRS.x0 && p.x < STAIRS.x1);
+    return director.out.has(player.id);
+  });
+  assert.ok(caught < 72 * 40, `it has you, ${(caught * DT).toFixed(1)} s later (it is at ${hollow.root.position.toArray().map((v) => v.toFixed(2))}, ${hollow.state})`);
+  assert.ok(Math.abs(lowest - CELLAR.floor) < 0.15, `on the cellar floor: ${lowest.toFixed(2)}`);
+  assert.ok(steepest < 0.08, `step by step, not in one drop: ${steepest.toFixed(3)} m in a frame`);
+  assert.equal(level.groundAt(0, 0), FLOOR);
+});
+
+test('the way across two floors goes by the stairs', async () => {
+  const g = await game(), { floor } = g.level.ways, up = V(2, 0.05, 1), low = V(CELLAR.x1 - 0.7, CELLAR.floor, CELLAR.z0 + 0.7);
+  const passes = (way, p) => way.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 0.01);
+  for (const [a, b] of [[up, low], [low, up]]) {
+    const way = floor.path(a, b);
+    assert.ok(passes(way, TOP) && passes(way, FOOT), 'past the top and the foot of them');
+    assert.ok(Math.hypot(way.at(-1).x - b.x, way.at(-1).z - b.z) < 0.5);
+  }
+  assert.ok(!passes(floor.path(up, V(-2, 0.05, 1)), TOP), 'but not for somewhere on the same floor');
+  assert.ok(!floor.isOpen(FOOT.x, STAIRS.z0 + 1), 'nobody walks over the opening');
+});

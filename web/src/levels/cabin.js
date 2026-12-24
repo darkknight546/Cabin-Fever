@@ -18,7 +18,7 @@ import { Torch, STROKE } from '../game/torch.js';
 import { FishStock } from '../game/fish.js';
 import { Director } from '../game/director.js';
 import { loadProp } from '../models.js';
-import { FloorMap, Ways } from '../game/nav.js';
+import { FloorMap, Storeys, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
 import { Generator, buildWire, WOODS } from './generator.js';
 import { Crates } from './crates.js';
@@ -26,9 +26,10 @@ import { Dead } from './dead.js';
 import { Remains } from './remains.js';
 import { Flies } from './flies.js';
 import { Stove } from './stove.js';
+import { Cellar, CELLAR, CELLAR_HOLE, FLIGHT, cellarGround, onStairs, storeyOf } from './cellar.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
-  H, T, R, FLOOR, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, BED, STOVE, CHIMNEY, CLEARING, BREAKERS, STACK, DOOR_X, BLOCK, BARREL,
+  H, T, R, FLOOR, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, BED, STOVE, CHIMNEY, CLEARING, BREAKERS, STAIRS, STACK, DOOR_X, BLOCK, BARREL,
   inYard, cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps,
 } from './cabin-build.js';
 
@@ -62,12 +63,14 @@ const TORCH = 16;       // how bright one of those is, shaken right up
 const DARK = 1.7;       // seconds it stays black when you die, or come back
 const FIRELIGHT = 0xff7a30;
 const LAMPLIGHT = { color: 0xffb060, strength: 4.4, reach: 13, decay: 1.15 }; // of one of the two lamps
+const BULBLIGHT = { strength: 2.4, reach: 7, decay: 1.3 }; // ...and of the bulb in the cellar
 // Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1.
 const near = ({ x, z }, x0, x1, y0, y1, z0, z1) => [x + x0, x + x1, y0, y1, z + z0, z + z1];
 const FURNITURE = [
   near(TABLE, -0.37, 0.37, 0.68, 0.76, -0.67, 0.67),
   near(BED, -0.47, 0.45, 0.43, 0.6, -0.89, 0.87), near(BED, -0.42, 0.42, 0, 0.47, -1.35, -0.89), // and the trunk at its foot
   near(STOVE, -0.23, 0.29, 0, 0.7, -0.31, 0.31), near(STOVE, 0.34, 0.58, 0, 0.39, 0.28, 0.52), near(STOVE, -0.28, -0.09, 0, 0.73, -0.49, -0.35), // its bucket and its tools
+  [-IN_X, STAIRS.x1 + 0.09, -1, 0.64, STAIRS.z0 - 0.09, STAIRS.z1], // the stairwell, with the wall round it
 ];
 
 // Openings: which wall, position along it, kind. Doors hinge on one side (-1/+1 along the wall)
@@ -102,6 +105,7 @@ export class CabinLevel extends Level {
     this.ctx = ctx;
     PS1.openSky();
     PS1.uniforms.uHouse.value.set(HALF_X - 0.08, HALF_Z - 0.08, H + 0.1); // (the outside of a door is outside)
+    PS1.uniforms.uStairs.value.set(STAIRS.x0, STAIRS.x1, STAIRS.z0, STAIRS.z1);
     this.seed = seed;
     this.items = [];
     this.entrances = [];
@@ -128,6 +132,7 @@ export class CabinLevel extends Level {
     buildRoof(b, this);
     const porch = buildPorch(b, this);
     buildInterior(b, this);
+    this.cellar = new Cellar(this, b);
     for (const e of this.entrances) if (e.kind === 'window') { curtains(b, this, e); this._sash(b, e); }
     this._lamps(b);
     this._breakerBox();
@@ -140,7 +145,7 @@ export class CabinLevel extends Level {
     this.porchLamp = porch.lantern;
     this.group.add(porch.lantern);
 
-    this.forest = buildForest(this, WOODS);
+    this.forest = buildForest(this, { ...WOODS, holes: [CELLAR_HOLE] });
     this.generator.block(this.forest);
     for (const [x, z, r] of [[...BLOCK, 0.27], [...BARREL, 0.31], [CHIMNEY.x, CHIMNEY.z, 0.45]]) this.forest.block(x, z, r);
 
@@ -154,7 +159,8 @@ export class CabinLevel extends Level {
 
   /**
    * How the monsters get about. Outside, the cabin and porch are one solid box (plus a margin for
-   * a body), with a way onto the deck through the gap in the railing. Inside, round the furniture.
+   * a body), with a way onto the deck through the gap in the railing. Inside, round the furniture, and down
+   * the stairs to the cellar.
    */
   _ways() {
     const M = 0.45, EXT = 0.24, inside = (p) => this.isInside(p);
@@ -166,13 +172,15 @@ export class CabinLevel extends Level {
       gap: [...PORCH.gap, PORCH.postZ],
     };
     const body = 0.24, near = [];
-    const floor = new FloorMap([-IN_X, IN_X, -IN_Z, IN_Z], (x, z) => {
+    const map = (area, floor) => new FloorMap(area, (x, z) => {
+      if (onStairs(x, z, 0.05)) return true;
       for (const y of [0.36, 0.7, 1.05, 1.4]) {
-        _v.set(x, y, z);
+        _v.set(x, floor + y, z);
         for (const c of this.world.gather(_v, _v, body, near)) if (!c.owner?.door && c.penetration(_v, body, _k) > 0) return true;
       }
       return false;
     });
+    const floor = new Storeys(map([-IN_X, IN_X, -IN_Z, IN_Z], 0), map([STAIRS.x0, CELLAR.x1, CELLAR.z0, CELLAR.z1], CELLAR.floor), FLIGHT, storeyOf);
     const doors = this.entrances.filter((e) => e.kind === 'door').map((e) => ({
       door: e, inside: floor.nearest(e.center.clone().addScaledVector(e.normal, -0.75)), middle: e.center, outside: e.outside,
       // Going out they open it themselves (unless it's boarded). Coming in, it has to be open.
@@ -769,9 +777,9 @@ export class CabinLevel extends Level {
   /** Metres from here to the outside of the cabin's walls (nothing in there, or on its roof). */
   outside(p) { return Math.hypot(Math.max(0, Math.abs(p.x) - HALF_X), Math.max(0, Math.abs(p.z) - HALF_Z)); }
 
-  /** Height of what you'd stand on at (x, z): the cabin floor, the porch, or the ground. (y: about how high you are, if there's more than one.) */
-  groundAt(x, z, y = Infinity) {
-    if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return FLOOR;
+  /** Height of what you'd stand on at (x, z): the cabin floor, the stairs, the cellar, the porch, or the ground. (y, walking: see Level.) */
+  groundAt(x, z, y = 1, walking = false) {
+    if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return cellarGround(x, z, y, walking) ?? FLOOR;
     if (x > PORCH.x0 && x < PORCH.x1 && z > PORCH.z0 && z < PORCH.z1) return PORCH.top;
     return 0;
   }
@@ -788,11 +796,12 @@ export class CabinLevel extends Level {
       l.bulb.material = f > 0.3 ? this.mats.lamp : this.mats.lampOff;
       brightest = Math.max(brightest, f);
     }
-    this.porchLamp.material = brightest > 0.3 ? this.mats.lamp : this.mats.lampOff;
+    this.porchLamp.material = this.cellar.bulb.material = brightest > 0.3 ? this.mats.lamp : this.mats.lampOff;
     PS1.uniforms.uSpill.value.copy(SPILL).multiplyScalar(brightest * (this.director?.dark ?? 0)); // out of the windows, and from the porch lamp
     // Another light would cost the headset a good deal, so one of these is lent out: to the current in a lock
     // and the flash of the big flashlight while they last, to the generator's work lamp, which is never near
-    // those, and to the fire in the stove while the lamps are out.
+    // those, to the bulb in the cellar once you're on your way down there (it goes out up here first, where you
+    // can't see it any more), and to the fire in the stove while the lamps are out.
     const { light } = lent, spark = this.doors.reduce((s, e) => s ?? e.shock.shine(eye), null);
     const flash = spark ? null : this.flashlight.shine(eye), away = eye.distanceTo(this.generator.lampPos) < 32;
     light.position.copy(spark?.at ?? flash?.at ?? (away ? this.generator.lampPos : lent.home));
@@ -805,6 +814,15 @@ export class CabinLevel extends Level {
     } else if (flash) {
       light.color.lerp(FLASH, flash.white);
       light.intensity = (this.isInside(eye) ? 38 : 95) * flash.k; // (it's pointing the other way, if you're in here)
+    } else if (!away && (this.cellar.depth(eye) > 0.5 || (on && this.cellar.depth(eye) > 0))) {
+      const deep = this.cellar.depth(eye) * 2 - 1;
+      light.intensity *= Math.abs(deep) * this.flashlight.returned;
+      if (deep > 0) {
+        light.position.copy(this.cellar.lightPos);
+        light.distance = BULBLIGHT.reach;
+        light.decay = BULBLIGHT.decay;
+        light.intensity *= BULBLIGHT.strength / LAMPLIGHT.strength;
+      }
     } else if (!on && !away) {
       const { at, k } = this.stove.glow;
       light.position.copy(at);

@@ -21,6 +21,7 @@ const _say = new THREE.Vector3(), _from = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _to = { x: 0, z: 0 };
 const canHide = (c) => c.blocksSight; // a railing or a window bar hides nothing
+const STRIDE = 0.6; // metres up or down that they take in one step
 
 export const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const rand = (a, b) => a + Math.random() * (b - a);
@@ -84,7 +85,7 @@ function fleshOf(model) {
 
 export class Walker {
   /**
-   * @param {object} level  {group, world, forest, addCollider, groundAt(x, z)}
+   * @param {object} level  {group, world, forest, addCollider, groundAt(x, z, y, walking)}
    * @param {object} kind   what sort of monster (HOLLOW, STILT):
    *   name: which model it is (models.js), and which sounds it makes
    *   gaits: {Walk: metres a second its walk clip was made for, Run: ...}
@@ -210,7 +211,7 @@ export class Walker {
       this.feet.height = this.body.position.y;
       this.feet.update(dt, {
         walk: this.blend.phase, rate: this.blend.rate, speed, moving: this.blend.moving(speed),
-        on: this.afoot, groundAt: (x, z) => this.level.groundAt(x, z),
+        on: this.afoot, groundAt: (x, z) => this.level.groundAt(x, z, this.root.position.y + STRIDE),
       });
     }
     this._landings();
@@ -493,6 +494,6 @@ export class Walker {
   _settle(dt) {
     this.steer.update(dt);
     const p = this.root.position;
-    p.y += (this.level.groundAt(p.x, p.z) - p.y) * (1 - Math.exp(-dt * 12));
+    p.y += (this.level.groundAt(p.x, p.z, p.y + STRIDE, true) - p.y) * (1 - Math.exp(-dt * 12));
   }
 }

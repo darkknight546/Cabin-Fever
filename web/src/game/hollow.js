@@ -562,7 +562,7 @@ export class Hollow extends Walker {
       return;
     }
     if (inside && !ctx.isInside(prey.pos)) { this._getOut(dt, ctx, 1.6); return; }
-    this._travel(dt, _v.copy(prey.pos).setY(0), inside ? ctx.pace : 2.4, ctx, { stop: false, reach: 0.4 });
+    this._travel(dt, prey.pos, inside ? ctx.pace : 2.4, ctx, { stop: false, reach: 0.4 });
     if (this.noWay) { // they're in there and it's out here: round to a window (it won't touch a door, shut or open)
       const e = ctx.windowNear(prey.pos);
       if (e) this.visitAgain(e); else this.leave();

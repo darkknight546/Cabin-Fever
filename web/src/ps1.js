@@ -21,7 +21,9 @@
 //    textures don't sparkle when you move your head.
 //  - Linear fog to a flat colour, using three's own scene.fog.
 //  - One house in the middle of the map: less of the sky's light gets inside it, hardly any gets in among
-//    the trees at night, and some of its own falls out onto what's round it (uHouse, uShade, uSpill).
+//    the trees at night, and some of its own falls out onto what's round it (uHouse, uShade, uSpill). It has
+//    a cellar and an attic, and no light gets through its floor or its ceiling but where there's a hole
+//    in them (uStairs, uHatch).
 import * as THREE from 'three';
 
 // Shared by every PS1 material; change these live (e.g. PS1.uniforms.uSnap.value = 0).
@@ -44,6 +46,9 @@ export const uniforms = {
   uHouse: { value: new THREE.Vector3() },
   uShade: { value: new THREE.Vector2(1, 1) },
   uSpill: { value: new THREE.Color(0, 0, 0) },
+  // The holes in its floor (which is at 0) and its ceiling: x0, x1, z0, z1.
+  uStairs: { value: new THREE.Vector4() },
+  uHatch: { value: new THREE.Vector4() },
 };
 
 /** No house and no woods: as light everywhere as the lights say. */
@@ -51,10 +56,14 @@ export function openSky() {
   uniforms.uHouse.value.set(0, 0, 0);
   uniforms.uShade.value.set(1, 1);
   uniforms.uSpill.value.setRGB(0, 0, 0);
+  uniforms.uStairs.value.set(0, 0, 0, 0);
+  uniforms.uHatch.value.set(0, 0, 0, 0);
 }
 /** Metres out from the house that it starts to get dark, and that it's as dark as it gets. */
 export const EDGE = [4, 10];
 const SPILLS = 9; // and how far the light from inside reaches
+const PITCH = Math.tan(Math.PI / 6); // how steep the house's roof is (its ridge goes from left to right)
+const DEEP = 0.1; // how much of the light of the sky that there is in the house gets into its attic and down its cellar
 
 export const settings = {
   fogColor: 0x05070a,
@@ -174,6 +183,8 @@ uniform float uWarpScale;
 uniform vec3 uHouse;
 uniform vec2 uShade;
 uniform vec3 uSpill;
+uniform vec4 uStairs;
+uniform vec4 uHatch;
 varying vec3 vAffineUv;
 varying vec3 vPs1World;
 vec3 ps1Faces = vec3( 0.0 ); // which way this bit of surface faces, in the world
@@ -184,12 +195,24 @@ float ps1Out() { return length( max( abs( vPs1World.xz ) - uHouse.xy, 0.0 ) ); }
 float ps1In() {
   vec2 q = abs( vPs1World.xz ) - uHouse.xy;
   float deep = -max( q.x, q.y );
-  if ( deep <= 0.0 || vPs1World.y >= uHouse.z ) return 0.0;
+  if ( deep <= 0.0 || vPs1World.y >= uHouse.z + 0.13 - q.y * ${PITCH.toFixed(4)} ) return 0.0; // (on the roof)
   vec2 f = ps1Faces.xz * sign( vPs1World.xz );
   return 1.0 - smoothstep( 0.1, 0.6, q.x > q.y ? f.x : f.y ) * smoothstep( 1.1, 0.2, deep );
 }
 float ps1Sky() {
-  return mix( mix( 1.0, uShade.y, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, ps1Out() ) ), uShade.x, ps1In() );
+  float away = vPs1World.y > uHouse.z ? 1.0 : smoothstep( 0.1, -1.6, vPs1World.y );
+  return mix( mix( 1.0, uShade.y, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, ps1Out() ) ), uShade.x * mix( 1.0, ${DEEP.toFixed(2)}, away ), ps1In() );
+}
+// Is this bit of surface, so high over some boards of the house, on the other side of them from a light that
+// far from it, and not in line with it through the hole in them?
+bool ps1Under( float high, vec3 to, vec4 hole ) {
+  if ( high * ( high + to.y ) >= 0.0 ) return false;
+  vec2 p = vPs1World.xz - to.xz * ( high / to.y );
+  return all( lessThan( abs( p ), uHouse.xy ) ) && ( any( lessThan( p, hole.xz ) ) || any( greaterThan( p, hole.yw ) ) );
+}
+bool ps1Hidden( vec3 toLight ) {
+  vec3 to = ( vec4( toLight, 0.0 ) * viewMatrix ).xyz;
+  return ps1Under( vPs1World.y, to, uStairs ) || ps1Under( vPs1World.y - uHouse.z, to, uHatch );
 }
 vec3 ps1Spill() {
   float near = max( 0.0, 1.0 - ps1Out() / ${SPILLS.toFixed(1)} );
@@ -220,6 +243,7 @@ const FRAG_MAP = /* glsl */`
 /** three's own lights, with what the house and the woods do to them. */
 export const LIGHTS = THREE.ShaderChunk.lights_pars_begin
   .replace('light.color = directionalLight.color;', 'light.color = directionalLight.color * ps1Sky();')
+  .replaceAll('light.visible = ( light.color != vec3( 0.0 ) );', 'if ( light.color != vec3( 0.0 ) && ps1Hidden( lVector ) ) light.color = vec3( 0.0 );\n$&')
   .replace(/(hemiDiffuseWeight \);\s*)return irradiance;/, '$1return irradiance * ps1Sky() + ps1Spill();');
 const FRAG_NORMAL = /* glsl */`
 #include <normal_fragment_maps>

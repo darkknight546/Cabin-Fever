@@ -42,7 +42,7 @@ export const inYard = (x, z, spare = 0) => x > -6.3 - spare && x < 7.3 + spare &
 export const BREAKERS = new THREE.Vector3(3.3, 1.17, -IN_Z);
 /** The middle of the bed, and of the stove. */
 export const BED = { x: IN_X - 0.45, z: IN_Z - 0.89 }, STOVE = { x: -IN_X + 0.42, z: CHIMNEY.z };
-/** The opening in the floor for the stairs down to the cellar (cellar.js). */
+/** The opening in the floor for the stairs down to the cellar (cellar.js): they go down towards the back. */
 export const STAIRS = { x0: -4.75, x1: -3.85, z0: -3.05, z1: -0.95 };
 /** The stack of boards in the cabin: beside the wall round that. */
 export const STACK = { x: STAIRS.x1 + 0.195, z: -2 };
@@ -411,7 +411,7 @@ export const TABLE = (() => {
 
 export function buildInterior(b, level) {
   const F = FLOOR, S = solids(b, level);
-  plates(b, level, 'floor', [-IN_X - 0.01, IN_X + 0.01, -IN_Z - 0.01, IN_Z + 0.01], 0, F, 0.85);
+  plates(b, level, 'floor', [-IN_X - 0.01, IN_X + 0.01, -IN_Z - 0.01, IN_Z + 0.01], 0, F, 0.85, [[STAIRS.x0, STAIRS.x1, STAIRS.z0, STAIRS.z1]]);
   // Rag rug before the hearth (fringe cut out by the texture's alpha).
   const rug = new THREE.PlaneGeometry(1.35, 2.0).rotateX(-Math.PI / 2).rotateY(0.07);
   b.add('rug', rug, xform([-3.02, F + 0.012, STOVE.z - 0.1]), 0.85);
