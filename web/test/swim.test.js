@@ -147,9 +147,10 @@ test('the Stilt comes to the water for you and no further, but it does come out 
   const wet = () => { const p = stilt.root.position; return fromBank(p.x, p.z) > 0.3 && !hasDock(p.x, p.z, 0.5); };
   const hunt = (at, secs) => {
     player.teleport(at.clone().setY(at.y - 0.6));
+    g.step(3); // (it's about, somewhere)
     const [x, z] = onDock(-9, 4);
     stilt._comeFrom({ x, z }, at);
-    g.step(2);
+    director.strayed = player.id;
     director.raging = true; // (somebody has been running)
     stilt._rage();
     let closest = Infinity;

@@ -1472,7 +1472,7 @@ export class CabinLevel extends Level {
   }
 
   draw(eye, dir, fogFar) {
-    fogFar = this.lake.draw(eye, fogFar);
+    fogFar = this.lake.draw(eye, dir, fogFar);
     super.draw(eye, dir, fogFar);
     this.crates.draw(eye, fogFar);
     this.dead.draw(eye, dir, fogFar);

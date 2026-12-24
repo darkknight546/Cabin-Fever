@@ -18,18 +18,20 @@ import {
 } from './lake-layout.js';
 import { PORCH } from './cabin-build.js';
 import { sunkenBoat, signpost } from './lake-things.js';
+import { Drowned } from './drowned.js';
 
 const { min, max, hypot, sin, cos, PI } = Math;
 const smooth = THREE.MathUtils.smoothstep, lerp = THREE.MathUtils.lerp;
 
 const TILE = 10;            // the bed is drawn in pieces this many squares wide
 const MIST = { long: 8, short: 8, high: 8.5, thick: 0.8 }; // how far past the banks and how high it reaches (metres), and how thick it is in the middle (per metre)
-const MURK = { lost: 0.34, dark: 0.2 }; // how fast things get lost in the water, and how fast the light goes, per metre
+const MURK = { lost: 0.31, dark: 0.16 }; // how fast things get lost in the water, and how fast the light goes, per metre
 const NEAR = 30;            // from this near to the bank you can see into the water
+const DEEP_SIGHT = 15;      // and under it nothing is to be seen any further off than this
 // The colours of it by day and in the dead of night, as they're seen on the screen: the mist, and the water just under the surface.
 const COLOR = {
   mist: [new THREE.Color().setRGB(0.5, 0.545, 0.49), new THREE.Color().setRGB(0.062, 0.088, 0.078)],
-  murk: [new THREE.Color().setRGB(0.15, 0.27, 0.225), new THREE.Color().setRGB(0.022, 0.05, 0.047)],
+  murk: [new THREE.Color().setRGB(0.185, 0.35, 0.235), new THREE.Color().setRGB(0.045, 0.105, 0.085)],
 };
 const LANTERN = [DOCK.to - 0.42, -DOCK.end.half + 0.26, 1.62]; // where it hangs: along the dock, across it, how high
 
@@ -65,6 +67,7 @@ export class Lake {
     this._way(b);
     this._dock();
     this._water();
+    this.drowned = new Drowned(level, this.group, level.seed ?? 1);
     const { uMistAt, uMistTo } = PS1.uniforms, [ax, az] = LAKE.along, l = LAKE.long + MIST.long, s = LAKE.short + MIST.short;
     uMistAt.value.set(LAKE.x, WATER, LAKE.z);
     uMistTo.value.set(ax / l, 0, az / l, 0, 1 / MIST.high, 0, -az / s, 0, ax / s);
@@ -296,6 +299,7 @@ export class Lake {
     this.burning = flicker;
     this.shine.value.w = flicker * lerp(0.35, 1, this.level.director.dark);
     this.flame.material.color.setRGB(1 * flicker, 0.5 * flicker, 0.16 * flicker);
+    this.drowned.update(dt);
   }
 
   /** The one light that's lent about (CabinLevel.setLamps) is the lantern's while you're near that. Is it? */
@@ -309,8 +313,8 @@ export class Lake {
     return true;
   }
 
-  /** Just before each frame is drawn: what of it you could see, and what you see it through. Returns how far off you can still make anything out. */
-  draw(eye, fogFar) {
+  /** Just before each frame is drawn: what of it you could see, and what you see it through. dir: where you look (null: all round). Returns how far off you can still make anything out. */
+  draw(eye, dir, fogFar) {
     const { uMist, uWater, uMurk } = PS1.uniforms, scene = this.level.ctx.scene, dark = this.level.director.dark;
     const out = hypot(eye.x - LAKE.x, eye.z - LAKE.z) - LAKE.long - MIST.long; // metres till the mist, or less
     const seen = out < fogFar;
@@ -323,8 +327,10 @@ export class Lake {
     uWater.value.set(d > -NEAR ? WATER : PS1.NO_WATER, MURK.lost, MURK.dark);
     this.wet = d > 0 && eye.y < WATER;
     if (!seen) return fogFar;
-    fogFar = min(fogFar, lerp(fogFar, 24, smooth(this.inMist, 0.25, 0.6)));
-    for (const t of this.tiles) { const { center, radius } = t.geometry.boundingSphere; t.visible = hypot(center.x - eye.x, center.z - eye.z) - radius < fogFar; }
+    this.drowned.draw(eye, dir, this.wet);
+    fogFar = min(fogFar, this.wet ? DEEP_SIGHT : lerp(fogFar, 24, smooth(this.inMist, 0.25, 0.6)));
+    const bed = this.wet ? 26 : fogFar; // (its edge would show: it's darker down there than straight ahead)
+    for (const t of this.tiles) { const { center, radius } = t.geometry.boundingSphere; t.visible = hypot(center.x - eye.x, center.z - eye.z) - radius < bed; }
 
     const sky = scene.background;
     uMurk.value.copy(COLOR.murk[0]).lerp(COLOR.murk[1], dark);
