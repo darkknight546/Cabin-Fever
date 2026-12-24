@@ -77,7 +77,7 @@ export function placeRemains(forest, seed, hung, stakes = []) {
 
   // Nailed up, where nothing hangs. Rabbits' by the string, one over the other.
   for (const kind of Object.keys(BARK)) for (const tree of kinds[kind] || []) {
-    if (tree.y > 0.5 || hypot(tree.x, tree.z) < NEAR || hidden(tree)) continue;
+    if (tree.y > 0.5 || tree.drowned || hypot(tree.x, tree.z) < NEAR || hidden(tree)) continue;
     if (hung.some((h) => hypot(h.trunk.x - tree.x, h.trunk.z - tree.z) < 0.7)) continue;
     const byTrail = distanceToPath(TRAIL, tree.x, tree.z) < BY_TRAIL;
     if (rnd() > (byTrail ? 0.85 : 0.3)) continue;

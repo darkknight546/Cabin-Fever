@@ -22,6 +22,8 @@ import { FloorMap, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
 import { Generator, buildWire, WOODS } from './generator.js';
 import { Crates } from './crates.js';
+import { Lake } from './lake.js';
+import { overLake } from './lake-layout.js';
 import { Dead } from './dead.js';
 import { Remains } from './remains.js';
 import { Flies } from './flies.js';
@@ -135,6 +137,7 @@ export class CabinLevel extends Level {
     const stakes = buildWire(b, this);
     this.generator = new Generator(this, b);
     this.stove = new Stove(this, new THREE.Vector3(STOVE.x, FLOOR + 0.05, STOVE.z), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
+    this.lake = new Lake(this, b);
     b.build(this.group, mats);
     paperProps(this.group);
     this.porchLamp = porch.lantern;
@@ -769,11 +772,11 @@ export class CabinLevel extends Level {
   /** Metres from here to the outside of the cabin's walls (nothing in there, or on its roof). */
   outside(p) { return Math.hypot(Math.max(0, Math.abs(p.x) - HALF_X), Math.max(0, Math.abs(p.z) - HALF_Z)); }
 
-  /** Height of what you'd stand on at (x, z): the cabin floor, the porch, or the ground. (y: about how high you are, if there's more than one.) */
+  /** Height of what you'd stand on at (x, z): the cabin floor, the porch, the dock, or the ground. (y: about how high you are, if there's more than one.) */
   groundAt(x, z, y = Infinity) {
     if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return FLOOR;
     if (x > PORCH.x0 && x < PORCH.x1 && z > PORCH.z0 && z < PORCH.z1) return PORCH.top;
-    return 0;
+    return overLake(x, z) ? this.lake.groundAt(x, z, y) : 0;
   }
 
   /** Every frame, host or not: how bright the cabin's lamps are. */
@@ -805,6 +808,7 @@ export class CabinLevel extends Level {
     } else if (flash) {
       light.color.lerp(FLASH, flash.white);
       light.intensity = (this.isInside(eye) ? 38 : 95) * flash.k; // (it's pointing the other way, if you're in here)
+    } else if (this.lake.lights(light, eye)) { // (neither is the lantern on the dock)
     } else if (!on && !away) {
       const { at, k } = this.stove.glow;
       light.position.copy(at);
@@ -1434,12 +1438,14 @@ export class CabinLevel extends Level {
     this.flashlight.hands();
     for (const e of this.doors) e.shock.hands(dt);
     this.crates.update(dt);
+    this.lake.update(dt);
     this.fish.update(dt);
     this.dead.update(dt);
     this.flies.update(dt);
   }
 
   draw(eye, dir, fogFar) {
+    fogFar = this.lake.draw(eye, fogFar);
     super.draw(eye, dir, fogFar);
     this.crates.draw(eye, fogFar);
     this.dead.draw(eye, dir, fogFar);
