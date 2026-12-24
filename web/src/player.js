@@ -263,7 +263,7 @@ export class Player {
     if (this.watching) return;
     let best = null, bd = 2.2;
     for (const it of level.items) {
-      if ((it.slot && !it.clamps) || it.heldBy || !it.object.visible || !this.mayTake(it)) continue;
+      if ((it.slot && !it.clamps) || (it.heldBy && !it.hooked) || !it.object.visible || !this.mayTake(it)) continue;
       const d = it.distanceTo(this.headPos);
       if (d < bd) { best = it; bd = d; }
     }
@@ -433,7 +433,7 @@ export class Player {
     if (h.held || this.watching) return;
     let best = null, bd = GRAB_REACH, theirs = null; // you take hold of what your hand is touching
     for (const it of this.ctx.level.items) {
-      if (it.slot || it.shut || (it.heldBy && it.heldBy !== 'line') || !it.object.visible) continue; // hidden things (a burnt offering) can't be grabbed ('line': it hangs from your own fishing rod)
+      if (it.slot || it.shut || (it.heldBy && it.heldBy !== 'line' && !it.hooked) || !it.object.visible) continue; // hidden things (a burnt offering) can't be grabbed (but what's on a fishing line can: your own, or anybody's once it hangs from that)
       const d = it.distanceTo(h.position) - (it.heldBy ? SWINGS : 0);
       if (d >= bd) continue;
       if (!this.mayTake(it)) { theirs = it; continue; }

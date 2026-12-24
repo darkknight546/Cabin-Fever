@@ -54,6 +54,8 @@ export class Fish extends Grabbable {
     this.body = null;    // what you see of it (a FishBody)
     this.life = 0;       // 1 when it has just come out of the water, and then less and less
     this.next = 0;       // seconds till it does something
+    this.hung = 0;       // is it on somebody's line this very frame? 1: under water, 2: out of it
+    this.hooked = false; // does it hang from a hook, for anyone to take?
   }
 
   /** Is it out of the lake? */
@@ -66,6 +68,8 @@ export class Fish extends Grabbable {
     this.species = look < 0 ? -1 : Math.floor(look / LOOKS) % KINDS.length;
     this.body?.dispose();
     this.body = null;
+    this.hung = 0;
+    this.hooked = false;
     if (!this.caught) return;
     const { id, flat } = KINDS[this.species], own = look % LOOKS, { body: [mid, half] } = MODELS[id], scale = this.scale = 0.86 + 0.14 * (own / (LOOKS - 1));
     this.body = new FishBody(id, scale, (own * 5 % LOOKS) / (LOOKS - 1));
@@ -83,9 +87,10 @@ export class Fish extends Grabbable {
 
   /**
    * It hangs from a hook at `at`, the line going up from there along `line`. Whoever sees it: it's to you that it turns.
-   * askew: how far it's turned away just now (radians).
+   * askew: how far it's turned away just now (radians). up: it's out of the water.
    */
-  hang(at, line, askew, dt) {
+  hang(at, line, askew, dt, up = true) {
+    this.hung = up ? 2 : 1;
     const { level } = this, o = this.object, [tip, turned] = MODELS[KINDS[this.species].id].hung;
     _a.copy(level.ctx.player.headPos).sub(at).addScaledVector(line, -_a.dot(line));
     if (_a.lengthSq() < 1e-4) _a.set(0, 0, 1);
@@ -101,12 +106,14 @@ export class Fish extends Grabbable {
   /** Every frame, on everybody's own game: what's left of its life, and what you see and hear of it. */
   update(dt) {
     const { player, sfx } = this.level.ctx, o = this.object, at = o.position, hand = player.hands.find((h) => h.held === this);
-    const on = this.heldBy === 'line' ? 'line' : this.heldBy ? 'hand' : this.place ? 'place' : 'ground';
+    const on = this.hung ? 'line' : this.heldBy ? 'hand' : this.place ? 'place' : 'ground';
+    this.hooked = this.hung > 1;
+    this.hung = 0;
     this.life = LAST + (this.life - LAST) * exp(-dt / FADES * (on === 'place' ? 4 : 1));
     if (on !== this.on) { if (this.on === 'hand' || on === 'hand') { this.life = Math.min(1, this.life + 0.2); this.next = rand(0.1, 0.5); } this.on = on; }
     const { headPos: eye, headDir: dir } = player, off = eye ? at.distanceTo(eye) : Infinity;
     // On a line of yours it's the rod that says when (rod.js).
-    if (on !== 'line' && (this.next -= dt) <= 0) {
+    if (this.heldBy !== 'line' && (this.next -= dt) <= 0) {
       const { life } = this, hard = rand(0.35, 1) * (0.45 + 0.65 * life);
       this.next = (on === 'place' ? rand(25, 90) : rand(0.35, 1.9) / life ** 1.3);
       this.flop(hard);

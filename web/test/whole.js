@@ -57,9 +57,12 @@ export async function game({ night = 1, seed = 5, camp = false } = {}) {
   /** So many frames of the game; `each` is called after every one of them (true ends it). Returns how many it was. */
   const step = (n = 1, each = null) => {
     for (let i = 1; i <= n; i++) {
+      ctx.net?.beforeUpdate?.();
       player.update(DT, frame);
       level.update(DT);
+      ctx.net?.afterUpdate?.(DT);
       bag.update(DT);
+      whole.meanwhile?.();
       if (each?.(i)) return i;
     }
     return n;
@@ -70,8 +73,10 @@ export async function game({ night = 1, seed = 5, camp = false } = {}) {
     if (turn) c.orientation.copy(turn);
     c.position.copy(to).sub(player.loco.root).sub(PALM_IN_GRIP.clone().applyQuaternion(c.orientation));
   };
-  return {
+  const whole = {
     ctx, level, director, player, bag, heard, told, step, palm,
+    /** What else goes on: called after every frame of this one (somebody else's game, say). */
+    meanwhile: null,
     /** One of its doors or windows. */
     way: (id) => level.entrances.find((e) => e.id === id),
     /** It's this part of the night, and nothing comes by itself. */
@@ -102,8 +107,15 @@ export async function game({ night = 1, seed = 5, camp = false } = {}) {
       step(2);
     },
     squeeze(name, on = true) { Object.assign(controllers[name].buttons[1], { pressed: on, value: on ? 1 : 0 }); step(2); },
+    /** Let go of what's in that hand, not throwing it. (How hard you throw something goes by the real clock.) */
+    async putDown(name) {
+      await new Promise((done) => setTimeout(done, 100));
+      step(2);
+      this.squeeze(name, false);
+    },
     hold(name, on = true) { Object.assign(controllers[name].buttons[0], { pressed: on, value: on ? 1 : 0 }); step(1); },
     pull(name) { for (const on of [true, false]) { Object.assign(controllers[name].buttons[0], { pressed: on, value: on ? 1 : 0 }); step(2); } },
     press(name, button = 5) { for (const on of [true, false]) { controllers[name].buttons[button].pressed = on; step(1); } },
   };
+  return whole;
 }
