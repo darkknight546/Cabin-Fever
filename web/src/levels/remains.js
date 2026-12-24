@@ -8,6 +8,7 @@ import { loadShape, placeMatrix } from './forest.js';
 import { distanceToPath, downPath, alongPath } from './forest-layout.js';
 import { seeded } from './build.js';
 import { GENERATOR, TRAIL } from './generator.js';
+import { inTheLake } from './lake-layout.js';
 import { HANGS, BY_TRAIL, needles, trunkAt, fur } from './dead.js';
 
 /**
@@ -106,7 +107,7 @@ export function placeRemains(forest, seed, hung, stakes = []) {
     if (HANGS[h.kind].cord < 1 || rnd() > (distanceToPath(TRAIL, h.at.x, h.at.z) < BY_TRAIL ? 0.8 : 0.4)) continue;
     for (let tries = 0; tries < 8; tries++) {
       const a = rnd() * TAU, d = 0.35 + rnd() * 0.6, x = h.at.x + cos(a) * d, z = h.at.z + sin(a) * d;
-      if (forest.around(x, z, 0.3).length || distanceToPath(TRAIL, x, z) < 0.9) continue;
+      if (forest.around(x, z, 0.3).length || inTheLake(x, z) || distanceToPath(TRAIL, x, z) < 0.9) continue;
       lying(some(Object.keys(SKULLS)), x, 0, z, rnd() * TAU);
       break;
     }
@@ -124,7 +125,7 @@ export function placeRemains(forest, seed, hung, stakes = []) {
         aside = (rnd() < 0.5 ? -1 : 1) * (3.2 + rnd() * 5);
         x = ax + (bz - az) * aside; z = az - (bx - ax) * aside;
       } else { const a = rnd() * TAU, d = 28 + rnd() * 55; x = sin(a) * d; z = cos(a) * d; }
-      if (forest.around(x, z, ROOM).length || hypot(x - GENERATOR.x, z - GENERATOR.z) < 9 || distanceToPath(TRAIL, x, z) < (i ? 18 : 2.7)) continue;
+      if (forest.around(x, z, ROOM).length || inTheLake(x, z, 2) || hypot(x - GENERATOR.x, z - GENERATOR.z) < 9 || distanceToPath(TRAIL, x, z) < (i ? 18 : 2.7)) continue;
       if (hung.some((h) => hypot(h.at.x - x, h.at.z - z) < 1.7) || bears.some((b) => hypot(b.x - x, b.z - z) < 40)) continue;
       const worse = count(plants, x, z, 1) + 3 * count(bushes, x, z, 2) + 0.4 * abs(aside);
       if (!best || worse < best.worse) best = { x, z, worse };

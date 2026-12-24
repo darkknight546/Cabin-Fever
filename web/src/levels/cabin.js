@@ -16,6 +16,7 @@ import { Flashlight } from '../game/flashlight.js';
 import { ShockSwitch } from '../game/shock.js';
 import { Torch, STROKE } from '../game/torch.js';
 import { FishStock } from '../game/fish.js';
+import { Swim } from '../game/swim.js';
 import { Director } from '../game/director.js';
 import { loadProp } from '../models.js';
 import { FloorMap, Storeys, Ways } from '../game/nav.js';
@@ -23,7 +24,7 @@ import { buildForest } from './forest.js';
 import { Generator, buildWire, WOODS } from './generator.js';
 import { Crates } from './crates.js';
 import { Lake } from './lake.js';
-import { overLake } from './lake-layout.js';
+import { overLake, onLadder, roundTheLake, dryLand } from './lake-layout.js';
 import { Dead } from './dead.js';
 import { Remains } from './remains.js';
 import { Flies } from './flies.js';
@@ -158,6 +159,7 @@ export class CabinLevel extends Level {
     this.remains = new Remains(this, this.seed, this.dead.hung, stakes);
     this.flies = new Flies(this, [...this.dead.carcasses(), ...this.remains.bears.map((b) => new THREE.Vector3(b.x, 0.55, b.z))]);
     this.director = new Director(this, ctx, lengthScale, night);
+    this.swim = new Swim(this);
   }
 
   /**
@@ -189,8 +191,8 @@ export class CabinLevel extends Level {
       // Going out they open it themselves (unless it's boarded). Coming in, it has to be open.
       passable: (goingOut) => (goingOut ? e.model.boardCount === 0 : e.model.openness > 0.75),
     }));
-    this.ways = new Ways({ nav, floor, doors, inside });
-    this.shutWays = new Ways({ nav, floor, doors: [], inside }); // for whoever doesn't use doors: no way in or out
+    this.ways = new Ways({ nav, floor, doors, inside, round: roundTheLake, land: dryLand });
+    this.shutWays = new Ways({ nav, floor, doors: [], inside, round: roundTheLake, land: dryLand }); // for whoever doesn't use doors: no way in or out
     // Where one coming through a window ends up has to be clear floor too.
     for (const e of this.entrances) if (!floor.isOpen(e.inside.x, e.inside.z)) { const p = floor.nearest(e.inside); e.inside.set(p.x, 0, p.z); }
   }
@@ -787,6 +789,9 @@ export class CabinLevel extends Level {
     return overLake(x, z) ? this.lake.groundAt(x, z, y) : 0;
   }
 
+  /** ...and for a keyboard player who's getting out of the lake: how far up the ladder on the dock that is. null: it isn't here. */
+  climbAt(x, z) { return onLadder(x, z); }
+
   /** Every frame, host or not: how bright the cabin's lamps are. */
   setLamps(on, flicker = 0) {
     const eye = this.ctx.player.headPos, lent = this.lamps[1];
@@ -893,6 +898,9 @@ export class CabinLevel extends Level {
       if (dead) player.banner('YOU ARE DEAD', 'You can go about and look on. You are back at sunrise, if somebody lives.', '#ff8a70');
     });
   }
+
+  /** You've drowned at night. (A guest's game asks the host's.) */
+  drown() { this.director.drowned(this.ctx.player.id); }
 
   /** What doesn't stop you while you're dead: doors, whatever is nailed across them, and the monsters. */
   _letsBy() {
@@ -1457,6 +1465,7 @@ export class CabinLevel extends Level {
     for (const e of this.doors) e.shock.hands(dt);
     this.crates.update(dt);
     this.lake.update(dt);
+    this.swim.update(dt);
     this.fish.update(dt);
     this.dead.update(dt);
     this.flies.update(dt);
@@ -1475,6 +1484,9 @@ export class CabinLevel extends Level {
     this.gone = true;
     this.ctx.torch.intensity = 0;
     PS1.openSky();
+    this.ctx.sfx.submerge?.(false);
+    this.ctx.player.water = this.ctx.player.loco.water = null;
+    this.ctx.player.murk = 0;
     this.ctx.player.setWatching(false);
     this.director.dispose();
     super.dispose(scene);

@@ -24,6 +24,7 @@ import { Stilt } from './stilt.js';
 import { Crawler } from './crawler.js';
 import { noteNightStarted, noteRunWon } from './progress.js';
 import { PlayerAvatar } from '../avatar.js';
+import { LAKE_SOUNDS } from '../sfx.js';
 
 // Sky and light at the START of each phase. The look blends toward the next phase's values
 // as the phase runs out. sun: the moon, at night. That only gets down to the ground round the cabin: `woods`
@@ -385,15 +386,21 @@ export class Director {
     const id = idOf(who), others = this._heads().filter((h) => idOf(h) !== id);
     if (this.clock.state !== 'running' || this.out.has(id)) return;
     const name = others.length ? this.ctx.net?.nameOf(id) ?? 'someone' : 'you';
-    const what = by === this.crawler ? 'The crawler' : by === this.stilt ? 'The Stilt' : 'A Hollow';
+    const what = !by ? 'The lake' : by === this.crawler ? 'The crawler' : by === this.stilt ? 'The Stilt' : 'A Hollow';
     this.out.add(id);
     const left = this.living().length;
     if (left) {
       for (const h of others) this._bannerFor(h.id, '', `${what} got ${name}. ${left > 1 ? `${left} of you are still alive.` : this.out.has(idOf(h)) ? 'One of you is still alive.' : 'You are the last one alive.'}`, RED);
       return;
     }
-    const where = by === this.stilt ? 'in the woods' : !this.level.isInside(who.pos) ? 'outside the cabin' : this.powerOn ? 'in the cabin' : 'in the dark';
+    const where = !by ? 'and it keeps what it gets' : by === this.stilt ? 'in the woods' : !this.level.isInside(who.pos) ? 'outside the cabin' : this.powerOn ? 'in the cabin' : 'in the dark';
     this._lose(others.length ? `Everyone is dead. ${what} got ${name} last.` : `${what} got you ${where}.`);
+  }
+
+  /** Somebody has drowned in the lake, by night. */
+  drowned(id) {
+    const who = this._heads().find((h) => idOf(h) === id || (h.me && id === this.ctx.player.id));
+    if (who && isNight(this.clock.phase.id)) this._caught(who, null);
   }
 
   _lose(reason) {
@@ -407,7 +414,7 @@ export class Director {
     const sfx = this.ctx.sfx;
     const mix = this.clock.state === 'lost' ? { drone: 0.3 } : AMBIENCE[this.clock.phase.id];
     for (const [name, v] of Object.entries(mix)) sfx.loop(name, v, 4);
-    sfx.only([...Object.keys(mix), ...(this.clock.state === 'lost' ? [] : ['stove', 'flies', ...(this.powerOn ? ['generator'] : [])])], this.clock.state === 'lost' ? 1 : 4);
+    sfx.only([...Object.keys(mix), ...(this.clock.state === 'lost' ? [] : ['stove', 'flies', ...LAKE_SOUNDS, ...(this.powerOn ? ['generator'] : [])])], this.clock.state === 'lost' ? 1 : 4);
   }
 
   // ---------- sunrise, and the next day ----------

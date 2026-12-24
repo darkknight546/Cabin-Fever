@@ -13,7 +13,7 @@ import { tex } from './common.js';
 import { Batch, box, log, xform, seeded, solids, noiseColors, projectUV, between } from './build.js';
 import { GroundCollider } from '../collision.js';
 import {
-  WATER, LAKE, CELL, HOLE, DOCK, DOCK_YAW, PATH_WIDE,
+  WATER, LAKE, CELL, HOLE, DOCK, DOCK_YAW, LADDER, PATH_WIDE,
   fromBank, bankAt, bedAt, onDock, hasDock, lakePath,
 } from './lake-layout.js';
 import { PORCH } from './cabin-build.js';
@@ -182,6 +182,15 @@ export class Lake {
         b.add('plank', box(0.1, t.length, 0.03, 0.8), D.clone().multiply(t.matrix), 0.2);
       }
     }
+
+    // A ladder, for whoever is in it.
+    const pole = (from_, to_, r, shade) => {
+      const t = between(from_, to_);
+      b.addLog('firewood', 'logEnd', log(r, t.length, { tile: 0.4, radial: 6 }), D.clone().multiply(t.matrix), shade, 0.4);
+      level.solidPost(from_, to_, r, r, { matrix: D, thin: true });
+    };
+    for (const side of [-1, 1]) pole([LADDER.w + side * LADDER.half, LADDER.down, -(to + 0.1)], [LADDER.w + side * LADDER.half, top + 0.78, -(to + 0.045)], 0.03, 0.42);
+    for (let y = top - 0.16; y > LADDER.down; y -= LADDER.step) pole([LADDER.w - LADDER.half - 0.03, y, -(to + 0.05)], [LADDER.w + LADDER.half + 0.03, y + jit(0.012), -(to + 0.05)], 0.021, y < WATER ? 0.24 : 0.5);
 
     this._things(b, S, D, rnd);
     b.build(this.group, { ...level.mats, rope: PS1.material({ map: tex('lake/Rope', 1, 1, 'Bark'), vertexColors: true }) });

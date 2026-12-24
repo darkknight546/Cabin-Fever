@@ -49,7 +49,7 @@ test('each night is harder than the one before', () => {
 
 test('the day is long: longer than any part of the night, and you have it to yourself', () => {
   const length = (id) => PHASES.find((p) => p.id === id).duration;
-  assert.ok(length('day') >= 300, 'five minutes at least');
+  assert.ok(length('day') >= 420, 'seven minutes at least');
   for (const p of PHASES) if (p.id !== 'day') assert.ok(length('day') >= p.duration * 2, `twice as long as ${p.id}`);
   assert.deepEqual(PHASES.filter((p) => isNight(p.id)).map((p) => p.id), ['nightfall', 'midnight', 'deepnight']);
 });
