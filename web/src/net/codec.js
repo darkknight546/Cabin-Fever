@@ -33,7 +33,7 @@ export function unpackPQ(a, i = 0) {
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v || 0));
 const MAX_PUSH = 2.6; // both hands of one player on a door (SHOVE in levels/cabin.js)
-const FARTHEST = 3;   // that any of the cabin's workings go (radians, or metres)
+const FARTHEST = 4;   // that any of the cabin's workings go (radians, or metres)
 
 // ---------- player pose ----------
 

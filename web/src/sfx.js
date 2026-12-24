@@ -117,6 +117,11 @@ export const SOUND_FILES = {
   freezer_open: many('freezer', ['lid_open']),
   freezer_creak: many('freezer', ['lid_creak_1', 'lid_creak_2']),
   freezer_shut: many('freezer', ['lid_shut']),
+  // The trapdoor to the attic: pushed up, on its hinges, right over, and shut
+  hatch_open: many('attic', ['hatch_groan']),
+  hatch_creak: many('attic', ['hatch_creak_1', 'hatch_creak_2', 'hatch_creak_3']),
+  hatch_slam: many('attic', ['hatch_slam']),
+  hatch_shut: many('attic', ['hatch_shut']),
   // What's yours when you call for it, and the lid of a supply crate
   hammer_out: many('wood', ['metal_clank_1']),
   torch_out: many('lamp', ['shake_2']),
@@ -131,7 +136,8 @@ const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'crea
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
   'door_unlock', 'door_locked', 'lock_pick', 'lock_tug', 'lock_rattle', 'door_slap', 'generator_start', 'generator_stop', 'generator_lever', 'breaker_dead',
   'lamp_flash', 'lamp_charge', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat',
-  'nail_pry', 'nail_out', 'shock_buzz', 'shock_spark', 'torch_shake', 'freezer_open', 'freezer_creak', 'freezer_shut'];
+  'nail_pry', 'nail_out', 'shock_buzz', 'shock_spark', 'torch_shake', 'freezer_open', 'freezer_creak', 'freezer_shut',
+  'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut'];
 
 // A monster has only the one throat. What comes out of it, and how much that matters: the next thing it says
 // cuts off the last, but it doesn't start to mutter in the middle of a screech.

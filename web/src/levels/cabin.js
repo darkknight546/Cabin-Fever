@@ -30,6 +30,7 @@ import { Flies } from './flies.js';
 import { Stove } from './stove.js';
 import { Cellar, CELLAR, FLIGHT, cellarGround, onStairs, storeyOf } from './cellar.js';
 import { Freezer } from './freezer.js';
+import { Attic } from './attic.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
   H, T, R, FLOOR, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, BED, STOVE, CHIMNEY, CLEARING, BREAKERS, STAIRS, STACK, DOOR_X, BLOCK, BARREL,
@@ -108,7 +109,7 @@ export class CabinLevel extends Level {
     super(ctx.world, ctx.scene);
     this.ctx = ctx;
     PS1.openSky();
-    PS1.uniforms.uHouse.value.set(HALF_X - 0.08, HALF_Z - 0.08, H + 0.1); // (the outside of a door is outside)
+    PS1.uniforms.uHouse.value.set(HALF_X - 0.08, HALF_Z - 0.08, H + 0.02); // (the outside of a door is outside)
     PS1.uniforms.uStairs.value.set(STAIRS.x0, STAIRS.x1, STAIRS.z0, STAIRS.z1);
     this.seed = seed;
     this.items = [];
@@ -138,6 +139,7 @@ export class CabinLevel extends Level {
     buildInterior(b, this);
     this.cellar = new Cellar(this, b);
     this.freezer = new Freezer(this, new THREE.Vector3(CELLAR.x1, CELLAR.floor, -2.88), -Math.PI / 2);
+    this.attic = new Attic(this);
     for (const e of this.entrances) if (e.kind === 'window') { curtains(b, this, e); this._sash(b, e); }
     this._lamps(b);
     this._breakerBox();
@@ -146,7 +148,7 @@ export class CabinLevel extends Level {
     this.generator = new Generator(this, b);
     this.stove = new Stove(this, new THREE.Vector3(STOVE.x, FLOOR + 0.05, STOVE.z), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
     // What there is to move by hand besides the doors, for the others to see it move (net/README.md): add new ones at the end.
-    this.workings = [this.stove, this.freezer];
+    this.workings = [this.stove, this.freezer, this.attic.hatch];
     this.lake = new Lake(this, b);
     b.build(this.group, mats);
     paperProps(this.group);
@@ -786,9 +788,9 @@ export class CabinLevel extends Level {
   /** Metres from here to the outside of the cabin's walls (nothing in there, or on its roof). */
   outside(p) { return Math.hypot(Math.max(0, Math.abs(p.x) - HALF_X), Math.max(0, Math.abs(p.z) - HALF_Z)); }
 
-  /** Height of what you'd stand on at (x, z): the cabin floor, the stairs, the cellar, the porch, the dock, or the ground. (y, walking: see Level.) */
+  /** Height of what you'd stand on at (x, z): the cabin floor, the attic, the stairs, the cellar, the porch, the dock, or the ground. (y, walking: see Level.) */
   groundAt(x, z, y = 1, walking = false) {
-    if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return cellarGround(x, z, y, walking) ?? FLOOR;
+    if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return this.attic.groundAt(x, z, y) ?? cellarGround(x, z, y, walking) ?? FLOOR;
     if (x > PORCH.x0 && x < PORCH.x1 && z > PORCH.z0 && z < PORCH.z1) return PORCH.top;
     return overLake(x, z) ? this.lake.groundAt(x, z, y) : 0;
   }

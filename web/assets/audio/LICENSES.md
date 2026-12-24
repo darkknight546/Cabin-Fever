@@ -5,7 +5,7 @@ Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12
 CC0 needs no credit, but the authors are listed so they can be credited in the game anyway.
 
 Changes made: converted to Ogg Vorbis, mixed to mono for one-shot sounds, resampled to 32 kHz (music 44.1 kHz),
-and loudness-normalised; the generator's engine, the flies and the freezer's hum were cut to a stretch that loops, and the lock, the door blows, the flash, the crates, the monsters' snarls, hisses, screeches, yelps and fall, the electric shock, the nails being pried out, the shaken flashlight, the creaking ropes, the freezer's lid and the lamps going out are short stretches of longer recordings. The Stilt's howls are two of these recordings at once, slowed down. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
+and loudness-normalised; the generator's engine, the flies and the freezer's hum were cut to a stretch that loops, and the lock, the door blows, the flash, the crates, the monsters' snarls, hisses, screeches, yelps and fall, the electric shock, the nails being pried out, the shaken flashlight, the creaking ropes, the freezer's lid, the attic's trapdoor and the lamps going out are short stretches of longer recordings. The Stilt's howls are two of these recordings at once, slowed down. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
 
 | Files | Source pack | Author | License |
 |---|---|---|---|
@@ -80,3 +80,5 @@ and loudness-normalised; the generator's engine, the flies and the freezer's hum
 | `freezer/lid_creak_1.ogg`, `freezer/lid_creak_2.ogg` | [Freezer close (squeaky).m4a](https://freesound.org/people/TiidWunduniik/sounds/489546/) | TiidWunduniik | CC0 |
 | `freezer/lid_shut.ogg` | [freezer close.WAV](https://freesound.org/people/samplecat/sounds/11582/) | samplecat | CC0 |
 | `freezer/hum_loop.ogg` | [Freezer hum.wav](https://freesound.org/people/NHumphrey/sounds/200978/) | NHumphrey | CC0 |
+| `attic/hatch_creak_1.ogg`, `attic/hatch_creak_2.ogg`, `attic/hatch_creak_3.ogg`, `attic/hatch_shut.ogg` | [attic hatch with springs squeaking - slow opening](https://freesound.org/people/gis_sweden/sounds/813164/) | gis_sweden | CC0 |
+| `attic/hatch_groan.ogg`, `attic/hatch_slam.ogg` | [ancient-hatch.wav](https://freesound.org/people/ilmari_freesound/sounds/672069/) | ilmari_freesound | CC0 |
