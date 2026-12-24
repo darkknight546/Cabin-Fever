@@ -416,8 +416,9 @@ export class LobbyLevel extends Level {
       'To begin, throw the log or the sticks into the fire.',
     ]);
     sheet(-0.318, 0.578, 0.595, 0.48, 'THE LAKE', [
-      'There is a rod in every second crate. The path leads to the dock.',
-      'Hold the trigger, swing the rod and let go: that is a cast. When the float goes under, pull up at once. Then turn the crank, but not while it pulls, or the line snaps.',
+      'Stay out of the water.',
+      'There is a rod in every second crate. The path leads to the dock. Hold the trigger, swing the rod and let go: that is a cast.',
+      'When the float goes under, pull up at once. Then turn the crank, but not while it pulls, or the line snaps.',
       'Fish keep in the freezer down in the cellar.',
     ], { head: 0.115, tilt: 0.015, edge: 0.02 });
     sheet(0.312, 0.572, 0.59, 0.49, 'THE ATTIC', [

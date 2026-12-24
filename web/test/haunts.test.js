@@ -99,8 +99,8 @@ test('the hands on the dock are where you are not looking; look, and they are go
 });
 
 test('something is always about to happen on the dock, nothing in the cabin, and it goes when you do', async () => {
-  const g = await lake('day'), { haunts: h } = g, loud = {};
-  g.ctx.sfx.loop = (name, v) => { loud[name] = v; };
+  const g = await lake('day'), { haunts: h } = g, loud = {}; // (as loud as each of them has been: it's hushed when there's something out there)
+  g.ctx.sfx.loop = (name, v) => { loud[name] = Math.max(loud[name] ?? 0, v); };
   let loaded = 0; g.ctx.sfx.load = () => { loaded++; };
   g.at.set(0, 1.7, 0); g.look(0, 0);
   g.run(40);

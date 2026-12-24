@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { loadProp } from '../models.js';
 import { Grabbable } from './items.js';
-import { KINDS } from './fish.js';
+import { KINDS, LOOKS } from './fish.js';
 import { fetchFish } from './fish-models.js';
 import { WATER, fromBank, bedAt, hasDock } from '../levels/lake-layout.js';
 import { isNight } from './round.js';
@@ -259,7 +259,7 @@ export class Fishing {
     rod.runs = 0;
     rod._tip(tip);
     if (!told) {
-      if (was) { if (was.snaps || was.strain > 0.95) this._sfx('line_snap', tip, 1); this._windIn(rod); }
+      if (was) { if (was.strain > 0.95) this._sfx('line_snap', tip, 1); this._windIn(rod); }
       rod.fish = null;
       if (rod.heldBy) this._move(rod, dt); else { p.copy(tip).y -= HANG; rod.speed.set(0, 0, 0); }
       return;
@@ -451,25 +451,25 @@ export class Fishing {
   }
 
   _hooked(rod, deep) {
-    const night = this.atNight, odd = this.heavy <= 0 && deep > HEAVY.deep && random() < (night ? HEAVY.night : HEAVY.day), kind = odd ? -1 : whatBites(deep, night), look = floor(random() * 16);
+    const night = this.atNight, odd = this.heavy <= 0 && deep > HEAVY.deep && random() < (night ? HEAVY.night : HEAVY.day), kind = odd ? -1 : whatBites(deep, night), look = floor(random() * LOOKS);
     const life = LIVES[kind] ?? { power: 0.8, lasts: 60 }, away = _v.copy(rod.end).sub(rod.tip).setY(0).normalize();
     rod.mode = 'on';
     rod.bite = 0;
     rod.catch = { kind, look, power: life.power, lasts: life.lasts, tired: 0, pull: odd ? 0 : 1, goes: !odd, next: odd ? 1e9 : 1.3, way: away.clone(), push: 1, deep: odd ? 2.2 : rand(0.5, 1.3), felt: 0, creak: 0, lost: 0 };
     rod.strain = 0.35;
     if (odd) this.heavy = HEAVY.rest;
-    else { rod.fish = this.level.hookFish(kind, look); if (rod.fish) rod.fish.heldBy = 'line'; else rod.catch.asked = true; }
+    else { rod.fish = this.level.hookFish(kind, look); if (rod.fish) rod.fish.heldBy = 'line'; else rod.catch.asked = kind * LOOKS + look; }
     this._buzz(rod, 1, 180);
     this._sfx('plop', rod.end, 1, { rate: 0.6, near: 3 });
     this.level.lake.ring(rod.end.x, rod.end.z, 1);
     this._say('hooked', this.level.ctx.renderer?.xr?.isPresenting ? 'It is on! Turn the crank with your other hand, or hold the trigger. When it pulls, let it run.' : 'It is on! Hold F to reel it in. When it pulls, let it run.', RED);
   }
 
-  /** (A guest's game: here's the one the host has given you.) */
+  /** (A guest's game: here's the one the host has given you. Is there still a line it's on?) */
   gotIt(fish) {
-    const rod = this.rods.find((r) => r.catch?.asked && !r.fish && this._in(r));
+    const rod = this.rods.find((r) => r.catch?.asked === fish.look && !r.fish && this._in(r));
     if (!rod) return false;
-    rod.catch.asked = false;
+    rod.catch.asked = null;
     rod.fish = fish;
     fish.heldBy = 'line';
     return true;
@@ -541,7 +541,6 @@ export class Fishing {
     if (!fish || fish.heldBy !== 'line') return;
     fish.heldBy = null;
     this.level.onRelease(fish, rod.speed.clone().clampLength(0, 3));
-    this.level.ctx.net?.slipped?.(fish);
   }
 
   /** You've let go of the rod. */
@@ -586,7 +585,7 @@ export class Fishing {
     // It turns on the line, this way and that, but always comes round to you again.
     rod.spin = (rod.spin ?? 0.9) + dt * ((rod.spun ?? 0) - 0.25 * (rod.spin ?? 0.9));
     rod.spun = (rod.spun ?? 0) * exp(-0.7 * dt) - 1.6 * rod.spin * dt + 0.5 * dt * sin(this.time * 0.6 + rod.index * 2);
-    fish.hang(p, line, rod.spin, dt);
+    fish.hang(p, line, rod.spin, dt, rod.mode === 'up');
   }
 
   // ---------- at a keyboard ----------
@@ -705,7 +704,7 @@ export class Fishing {
   _sfx(name, at, volume = 1, opts = {}) { this.level.ctx.sfx.play(name, at, { volume, ...opts }); }
   _buzz(rod, strength, ms) { const h = this._in(rod); if (h && h !== true) this.level.ctx.player.buzz(h, strength, ms); }
 
-  /** What the others have to know about the rods in your hands: [{rod, out, up, x, y, z, strain, fish}]. */
+  /** What the others have to know about the rods in your hands: which have a line out, is there something on that and is it up, where its end is, what pull there's on it, and which of level.items it is (-1: that isn't known yet). */
   get mine() {
     return this.rods.filter((r) => r.hasLineOut && this._in(r)).map((r) => ({
       rod: r.index, on: r.mode === 'on' || r.mode === 'up', up: r.mode === 'up', flying: r.flying, x: r.end.x, y: r.end.y, z: r.end.z, strain: r.strain, fish: r.fish ? this.level.items.indexOf(r.fish) : -1,

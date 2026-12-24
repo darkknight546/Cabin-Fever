@@ -40,12 +40,14 @@ const FARTHEST = 4;   // that any of the cabin's workings go (radians, or metres
 /**
  * A player's pose for one moment.
  * @param {object} p {t, lv: level key, head: {pos, quat}, left/right: {pos, quat, grip, trigger},
- *                    voice: 0..1, mood: one of MOODS (tone.js), strength: 0..1, tone: -1..1, vr: bool, held: [{i, a, pos, quat}], doors: [[entranceId, push]], torch: 0..1, lever: 0..1, workings: [[index, how far]]}
+ *                    voice: 0..1, mood: one of MOODS (tone.js), strength: 0..1, tone: -1..1, vr: bool, held: [{i, a, pos, quat}], doors: [[entranceId, push]], torch: 0..1, lever: 0..1, workings: [[index, how far]], rods: [{rod, on, up, flying, x, y, z, strain, fish}]}
  *   held: items in their hands: item index, anchor (0 left hand, 1 right hand, 2 head) and
  *   the item's position and rotation relative to that anchor, so it moves exactly with it.
  *   doors: the ones they're pushing shut, and how hard. torch: how much is left in their own flashlight.
  *   lever: how far down they have the one on the generator. workings: how far they have moved what else there is to
  *   work by hand (level.workings: the stove's door, the freezer's lid...), while they're moving it.
+ *   rods: the fishing rods in their hands with a line out (`mine` in game/rod.js): which one, whether something is on it, and
+ *   up out of the water, or it's flying still, where the end of the line is, what pull there's on that (0..1), and which item is on it.
  */
 export function packPose(p) {
   const hand = (h) => [...packPQ(h.pos, h.quat), r(clamp01(h.grip) * 100), r(clamp01(h.trigger) * 100)];
@@ -65,6 +67,7 @@ export function packPose(p) {
   if (p.torch > 0) out.f = r(clamp01(p.torch) * 100);
   if (p.lever > 0) out.g = r(clamp01(p.lever) * 100);
   if (p.workings?.length) out.w = p.workings.map(([i, far]) => [i, r(far * 100)]);
+  if (p.rods?.length) out.r = p.rods.map(o => [o.rod, (o.on ? 1 : 0) | (o.up ? 2 : 0) | (o.flying ? 4 : 0), ...packV(o), r(clamp01(o.strain) * 100), o.fish]);
   return out;
 }
 
@@ -91,6 +94,8 @@ export function unpackPose(o) {
     lever: clamp01(o.g / 100),
     workings: Array.isArray(o.w) ? o.w.filter(w => Array.isArray(w) && Number.isInteger(w[0]) && Number.isFinite(w[1])).slice(0, 8)
       .map(([i, far]) => [i, Math.min(FARTHEST, Math.max(0, far / 100))]) : [],
+    rods: Array.isArray(o.r) ? o.r.filter(a => Array.isArray(a) && a.length >= 7 && a.every(Number.isFinite)).slice(0, 2)
+      .map(([rod, is, x, y, z, strain, fish]) => ({ rod, on: !!(is & 1), up: !!(is & 2), flying: !!(is & 4), ...unpackV([x, y, z]), strain: clamp01(strain / 100), fish })) : [],
   };
 }
 

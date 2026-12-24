@@ -6,6 +6,8 @@
 // Kick free of it (hard strokes with your arms), and by day it lets go of you after a while by itself.
 //
 // Out of breath by day you wake up washed ashore. By night you're dead until sunrise.
+//
+// Of the others in there you hear and see what your own headset makes of where their heads are.
 import * as THREE from 'three';
 import { WATER, DOCK, fromBank, bedAt, overLake, onDock } from '../levels/lake-layout.js';
 import { isNight } from './round.js';
@@ -31,6 +33,9 @@ const PALE = '#9fd8c4', RED = '#ff5040';
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
+/** How much of somebody with their eyes at this height is in the water, 0 to 1; and is their head? */
+const soaks = (eyes) => clamp((WATER - (eyes - 0.6)) / 0.75, 0, 1), dives = (eyes) => eyes < WATER - 0.03;
+
 export class Swim {
   /** level: the cabin's. */
   constructor(level) {
@@ -48,6 +53,7 @@ export class Swim {
     this.kicking = [false, false];
     this.loud = {};         // how loud each of the sounds that go on all the time is
     this.told = new Set();
+    this.others = new Map(); // whoever else is in it, by their id: {at, soaked, under: for how long, next: seconds till you hear them again}
     this._bubbles();
   }
 
@@ -57,8 +63,8 @@ export class Swim {
     const { player, sfx } = this.level.ctx, eye = player.headPos, over = this.level.director.clock.state === 'lost'; // (then it's the defeat screen's)
     const d = !over && overLake(eye.x, eye.z) ? fromBank(eye.x, eye.z) : -1, wet = d > 0, deep = wet ? WATER - bedAt(eye.x, eye.z) : 0, was = { soaked: this.soaked, under: this.under }, alive = !over && !player.watching;
     player.water = player.loco.water = wet ? this.water : null;
-    this.soaked = wet ? clamp((WATER - (eye.y - 0.6)) / 0.75, 0, 1) : 0;
-    this.under = wet && eye.y < WATER - 0.03;
+    this.soaked = wet ? soaks(eye.y) : 0;
+    this.under = wet && dives(eye.y);
     sfx.submerge(this.under);
 
     this.inIt = this.soaked > 0.3 ? this.inIt + dt : max(0, this.inIt - 2 * dt);
@@ -70,6 +76,7 @@ export class Swim {
     this.water.pull = 0;
     if (alive) { this._breathe(dt); this._ankle(dt, deep); } else { this.air = 1; this.held = null; this.drowning = this.late = 0; }
     this._hear(dt, wet, deep);
+    this._others(dt);
     this._show(dt);
     player.murk = alive && this.under ? smooth(SHORT - this.air, 0, SHORT) * 0.82 : max(0, player.murk - dt * 0.8);
   }
@@ -89,6 +96,7 @@ export class Swim {
     const { sfx, player } = this.level.ctx, eye = player.headPos, at = _w.copy(eye).setY(WATER), v = player.loco.velocity, { next, soaked } = this;
     if (soaked > 0.25 && was.soaked <= 0.25 && v.y < -1.2) {
       sfx.play('splash_in', at, { volume: min(1.2, 0.35 - v.y * 0.16) });
+      this.level.lake.ring(at.x, at.z, 2);
       for (const h of player.hands) player.buzz(h, 0.6, 120);
       this._burst(eye, 22);
     }
@@ -112,6 +120,37 @@ export class Swim {
     if (next.stroke > 0) return;
     next.stroke = rand(0.7, 1.1);
     sfx.play(arms || soaked > 0.6 ? 'swim_stroke' : 'wade', at, { volume: arms ? 0.6 : 0.45, rate: rand(0.9, 1.1) });
+    this.level.lake.ring(at.x, at.z, 0.8);
+  }
+
+  /** Whoever else is in it: what you hear of them, and see of them on the water. */
+  _others(dt) {
+    const { net, sfx } = this.level.ctx, { lake, director } = this.level;
+    for (const { id, pos, me } of net?.allHeads?.() ?? []) {
+      const in_ = !me && !director.out.has(id) && overLake(pos.x, pos.z) && fromBank(pos.x, pos.z) > 0, was = this.others.get(id);
+      if (!in_ || !was || was.at.distanceTo(pos) > 2) { // (they've just come, or been put there)
+        if (in_) this.others.set(id, { at: pos.clone(), soaked: soaks(pos.y), under: 0, next: 1 }); else this.others.delete(id);
+        continue;
+      }
+      const at = _w.copy(pos).setY(WATER), soaked = soaks(pos.y), falls = (was.at.y - pos.y) / dt, pace = hypot(pos.x - was.at.x, pos.z - was.at.z) / dt;
+      const hear = (name, volume, size, opts = {}) => { sfx.play(name, at, { volume, near: 2.5, rate: rand(0.9, 1.1), ...opts }); lake.ring(at.x, at.z, size); };
+      if (dives(pos.y)) {
+        if (!was.under && falls > 1.2) hear('splash_in', min(1.2, 0.3 + 0.16 * falls), 2);
+        was.under += dt;
+        if ((was.next -= dt) <= 0) { // their breath
+          was.next = rand(2, 3.6);
+          hear('bubbles', 0.4, 0.5, this.under ? { wet: true } : {});
+          if (this.under) this._burst(pos, 6);
+        }
+      } else if (was.under) {
+        hear('splash_up', 0.8, 1.4);
+        if (was.under > 8) sfx.play('gasp', pos, { volume: 0.7 });
+        was.under = 0;
+      } else if (soaked > 0.25 && was.soaked <= 0.25 && falls > 1.2) hear('splash_in', min(1.2, 0.35 + 0.16 * falls), 2);
+      else if (soaked > 0.02 && (was.next -= dt * min(2, pace * 0.9)) <= 0) { was.next = rand(0.7, 1.1); hear(soaked > 0.6 ? 'swim_stroke' : 'wade', 0.5, 0.8); }
+      was.soaked = soaked;
+      was.at.copy(pos);
+    }
   }
 
   // ---------- your breath ----------
