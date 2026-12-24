@@ -6,51 +6,54 @@
 //
 // Where a fish can be put (a freezer, the tray of a pulley) is up to those places: they join level.fish.places
 // and are asked, whenever somebody lets go of a fish, whether they take it (see Places below).
+//
+// What they look like and how they move is fish-models.js's.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as PS1 from '../ps1.js';
 import { Grabbable } from './items.js';
+import { FishBody, MODELS } from './fish-models.js';
+
+const { random, exp } = Math;
+const rand = (a, b) => a + (b - a) * random();
 
 export const STOCK = 16;   // fish there can be out of the lake at one time
 export const LOOKS = 16;   // how many ways there are to be one kind: a bit bigger or smaller, darker or paler
 
 /**
- * The kinds there are. size: [how thick, how high, how long] in metres, nose to tail along Z. flat: it lies on
- * its belly (a ray), all the others lie on their side.
+ * The kinds there are. size: [how thick, how high, how long] in metres, nose to tail along Z, fins and all. flat: it
+ * lies on its back (a ray), all the others lie on their side.
  */
 export const KINDS = [
-  { id: 'mourner', name: 'the Mourner', size: [0.13, 0.22, 0.54] },
-  { id: 'gullet', name: 'the Gullet', size: [0.15, 0.24, 0.6] },
-  { id: 'veil', name: 'the Veil', size: [0.44, 0.08, 0.76], flat: true },
-  { id: 'wick', name: 'the Wick', size: [0.2, 0.26, 0.4] },
-  { id: 'choir', name: 'the Choir', size: [0.1, 0.13, 0.8] },
-  { id: 'vessel', name: 'the Vessel', size: [0.14, 0.2, 0.36] },
+  { id: 'mourner', name: 'the Mourner', size: [0.14, 0.25, 0.53] },          // a carp with a weeping face, and hands for fins
+  { id: 'gullet', name: 'the Gullet', size: [0.15, 0.23, 0.56] },            // all teeth, and somebody looking out of its throat
+  { id: 'veil', name: 'the Veil', size: [0.44, 0.12, 0.68], flat: true },    // a ray, and all of its belly a face
+  { id: 'wick', name: 'the Wick', size: [0.2, 0.24, 0.38] },                 // what glows in front of its mouth is a little person
+  { id: 'choir', name: 'the Choir', size: [0.12, 0.13, 0.79] },              // an eel, blind, with mouths all along it
+  { id: 'vessel', name: 'the Vessel', size: [0.14, 0.2, 0.34] },             // swollen: there's somebody in there, and they're pushing
 ];
 
-const _q = new THREE.Quaternion(), _t = new THREE.Quaternion();
-const UP = new THREE.Vector3(0, 1, 0), ON_SIDE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+const LAST = 0.06;    // how much life there always is in one
+const FADES = 40;     // seconds till there's a third left of what it had
+const HEARS = 9;      // metres that you can hear one flop from
+const SEEN = 16;      // metres from which it's worth moving one
 
-let mat = null;
-/** A plain fish of this size, till the real one has been drawn. */
-function standIn([w, h, l]) {
-  mat ||= PS1.material({ color: 0x8a9a86 });
-  const body = new THREE.SphereGeometry(0.5, 8, 6).scale(w, h, l * 0.78).translate(0, 0, -l * 0.11);
-  const tail = new THREE.ConeGeometry(0.5, 1, 4).rotateX(-Math.PI / 2).scale(w * 0.2, h * 0.8, l * 0.24).translate(0, 0, l * 0.38);
-  return new THREE.Mesh(mergeGeometries([body, tail]), mat);
-}
+const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _a = new THREE.Vector3(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0), LONG = new THREE.Vector3(0, 0, 1);
 
 export class Fish extends Grabbable {
-  constructor(parent) {
+  constructor(level) {
     const g = new THREE.Group();
     super(g, 'fish', [[[0, 0, 0], [0.05, 0.05, 0.1]]]);
     g.visible = false;
-    parent.add(g);
+    level.group.add(g);
+    this.level = level;
     this.species = -1;   // which of KINDS it is, or -1 while it's still in the lake
     this.look = -1;      // that and which way of being one, in one number (what the others are told)
     this.scale = 1;      // how big it is for one of those
     this.place = null;   // what it has been put in or on (see Places), or null
     this.landed = 0;     // when it came out of the lake: the how-manieth one it was
-    this.body = null;
+    this.body = null;    // what you see of it (a FishBody)
+    this.life = 0;       // 1 when it has just come out of the water, and then less and less
+    this.next = 0;       // seconds till it does something
   }
 
   /** Is it out of the lake? */
@@ -61,24 +64,66 @@ export class Fish extends Grabbable {
     if (look === this.look) return;
     this.look = look;
     this.species = look < 0 ? -1 : Math.floor(look / LOOKS) % KINDS.length;
-    if (this.body) this.object.remove(this.body);
+    this.body?.dispose();
     this.body = null;
     if (!this.caught) return;
-    const { size, flat } = KINDS[this.species], [w, h, l] = size, scale = this.scale = 0.86 + 0.14 * ((look % LOOKS) / (LOOKS - 1));
-    this.body = standIn(size);
-    this.body.scale.setScalar(scale);
-    this.object.add(this.body);
-    this.boxes = [[[0, 0, 0], [w * scale / 2, h * scale / 2, l * scale / 2]]];
-    this.feel = [-0.4, 0, 0.4].map((z) => [0, 0, z * l * scale]);
+    const { id, flat } = KINDS[this.species], own = look % LOOKS, { body: [mid, half] } = MODELS[id], scale = this.scale = 0.86 + 0.14 * (own / (LOOKS - 1));
+    this.body = new FishBody(id, scale, (own * 5 % LOOKS) / (LOOKS - 1));
+    this.object.add(this.body.object);
+    this.life = 1;
+    this.next = rand(0.2, 1);
+    this.boxes = [[mid.map((x) => x * scale), half.map((x) => x * scale)]];
+    this.feel = [-0.8, 0, 0.8].map((z) => [0, 0, (mid[2] + z * half[2]) * scale]);
     this.side.set(flat ? 0 : 1, flat ? 1 : 0, 0);
-    this.restHeight = (flat ? h : w) * scale / 2;
+    this.restHeight = half[flat ? 1 : 0] * scale;
+  }
+
+  /** It throws itself about. hard: up to 1.4 or so. */
+  flop(hard = 1) { this.body?.flop(hard); }
+
+  /**
+   * It hangs from a hook at `at`, the line going up from there along `line`. Whoever sees it: it's to you that it turns.
+   * askew: how far it's turned away just now (radians).
+   */
+  hang(at, line, askew, dt) {
+    const { level } = this, o = this.object, [tip, turned] = MODELS[KINDS[this.species].id].hung;
+    _a.copy(level.ctx.player.headPos).sub(at).addScaledVector(line, -_a.dot(line));
+    if (_a.lengthSq() < 1e-4) _a.set(0, 0, 1);
+    _a.normalize().applyAxisAngle(line, askew);           // to you
+    _z.copy(line).multiplyScalar(-Math.cos(tip)).addScaledVector(_a, -Math.sin(tip)); // its tail
+    _y.copy(line).multiplyScalar(Math.sin(tip)).addScaledVector(_a, -Math.cos(tip));  // its back
+    _q.setFromRotationMatrix(_m.makeBasis(_x.crossVectors(_y, _z), _y, _z)).multiply(_p.setFromAxisAngle(LONG, turned));
+    o.quaternion.slerp(_q, 1 - exp(-9 * dt));
+    o.position.copy(at).sub(this.body.mouthAt(_v).applyQuaternion(o.quaternion));
+    this.resting = true;
+  }
+
+  /** Every frame, on everybody's own game: what's left of its life, and what you see and hear of it. */
+  update(dt) {
+    const { player, sfx } = this.level.ctx, o = this.object, at = o.position, hand = player.hands.find((h) => h.held === this);
+    const on = this.heldBy === 'line' ? 'line' : this.heldBy ? 'hand' : this.place ? 'place' : 'ground';
+    this.life = LAST + (this.life - LAST) * exp(-dt / FADES * (on === 'place' ? 4 : 1));
+    if (on !== this.on) { if (this.on === 'hand' || on === 'hand') { this.life = Math.min(1, this.life + 0.2); this.next = rand(0.1, 0.5); } this.on = on; }
+    const { headPos: eye, headDir: dir } = player, off = eye ? at.distanceTo(eye) : Infinity;
+    // On a line of yours it's the rod that says when (rod.js).
+    if (on !== 'line' && (this.next -= dt) <= 0) {
+      const { life } = this, hard = rand(0.35, 1) * (0.45 + 0.65 * life);
+      this.next = (on === 'place' ? rand(25, 90) : rand(0.35, 1.9) / life ** 1.3);
+      this.flop(hard);
+      if (off < HEARS && sfx) {
+        if (on === 'hand') { sfx.play('fish_wet', at, { volume: 0.3 + 0.4 * hard }); if (hand) player.buzz?.(hand, 0.55 * hard, 60); }
+        else sfx.play(on === 'place' ? 'fish_wet' : 'fish_flop', at, { volume: (on === 'place' ? 0.25 : 0.65) * hard, rate: rand(0.9, 1.1) });
+      }
+    }
+    if (off < SEEN) this.body.update(dt, { o, life: this.life, eye, dir, on });
   }
 
   /** Lay it down here the way it lies, its nose towards `yaw` (0: -Z). on: what's under its middle. */
   layAt(on, yaw = 0) {
     const o = this.object;
     o.quaternion.setFromAxisAngle(UP, yaw);
-    if (!KINDS[this.species]?.flat) o.quaternion.multiply(ON_SIDE);
+    const [x = 1, y = 0] = MODELS[KINDS[this.species]?.id]?.up || [1, 0]; // the side of it to see
+    o.quaternion.multiply(_q.setFromAxisAngle(LONG, Math.atan2(x, y)));
     o.position.copy(on);
     o.position.y += this.restHeight;
     this.velocity.set(0, 0, 0);
@@ -100,9 +145,10 @@ export class Fish extends Grabbable {
 export class FishStock {
   constructor(level) {
     this.level = level;
-    this.all = Array.from({ length: STOCK }, () => new Fish(level.group));
+    this.all = Array.from({ length: STOCK }, () => new Fish(level));
     this.places = [];
     this.count = 0;
+    this.quiet = 6; // seconds till one of them is heard
   }
 
   /**
@@ -143,8 +189,25 @@ export class FishStock {
   }
 
   /** Every frame, whoever's game it is. */
-  update() {
-    for (const f of this.all) if (f.heldBy) f.place = null;
+  update(dt = 0) {
+    for (const f of this.all) {
+      if (f.heldBy) f.place = null;
+      if (f.caught && dt) f.update(dt);
+    }
+    this._voices(dt);
+  }
+
+  /** Now and then you hear that there's somebody in one of them. */
+  _voices(dt) {
+    if ((this.quiet -= dt) > 0) return;
+    this.quiet = rand(9, 24);
+    const { player, sfx } = this.level.ctx, eye = player.headPos;
+    const [f] = this.all.filter((x) => x.caught && x.object.position.distanceTo(eye) < 5).sort((a, b) => a.object.position.distanceToSquared(eye) - b.object.position.distanceToSquared(eye));
+    if (!f) return;
+    // Hold one to your ear, and it's words.
+    const close = f.heldBy && _v.copy(f.object.position).distanceTo(eye) < 0.45;
+    sfx?.play(close ? 'lake_whisper' : 'fish_soul', f.object.position, { volume: close ? 0.8 : f.place ? 0.3 : 0.55, near: close ? 0.25 : 0.8 });
+    if (close) this.quiet = rand(4, 9);
   }
 
   /** A new day: what isn't in a place that keeps it has gone off. */

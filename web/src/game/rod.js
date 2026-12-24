@@ -14,6 +14,7 @@ import * as PS1 from '../ps1.js';
 import { loadProp } from '../models.js';
 import { Grabbable } from './items.js';
 import { KINDS } from './fish.js';
+import { fetchFish } from './fish-models.js';
 import { WATER, fromBank, bedAt, hasDock } from '../levels/lake-layout.js';
 import { isNight } from './round.js';
 
@@ -67,8 +68,8 @@ export function whatBites(deep, night, dice = random()) {
   return i < 0 ? 0 : i;
 }
 
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Quaternion();
-const UP = new THREE.Vector3(0, 1, 0), NOSE = new THREE.Vector3(0, 0, -1);
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3(), _q = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
 
 let picture = null;
 /** A float in the mist: red over white, a few pixels of it. */
@@ -217,6 +218,7 @@ export class Fishing {
       if (hand) run = max(run, rod.runs || 0);
     }
     if (run !== this.running) this.level.ctx.sfx.loop('reel_run', this.running = run, 0.12);
+    if (!this.fetched && this.rods.some((r) => r.heldBy)) { this.fetched = true; fetchFish(); } // somebody's going fishing
   }
 
   /** One in your own hands. */
@@ -571,6 +573,7 @@ export class Fishing {
       this._sfx('fish_flop', rod.end, 0.35 + 0.3 * hard);
       this._buzz(rod, 0.35 * hard, 70);
       rod.whip.y -= 0.6 * hard;
+      rod.spun = (rod.spun ?? 0) + rand(-1.6, 1.6) * hard;
       rod.fish.flop?.(hard);
     }
     this._hang(rod, dt);
@@ -578,14 +581,12 @@ export class Fishing {
 
   /** Where the fish on it is: its mouth at the hook, the rest of it behind (or below) that. */
   _hang(rod, dt) {
-    const { fish, end: p, tip } = rod, o = fish.object, long = KINDS[fish.species]?.size[2] ?? 0.5;
-    rod.spin = (rod.spin ?? 0) + dt * 0.5 * sin(this.time * 0.6 + rod.index * 2);
-    const line = _v.copy(tip).sub(p).normalize();
+    const { fish, end: p, tip } = rod, line = _v.copy(tip).sub(p).normalize();
     if (rod.mode !== 'up') { const c = rod.catch, a = 0.35 * sin(this.time * 11) * (0.3 + (c?.pull ?? 0.5)); line.y *= 0.3; line.applyAxisAngle(UP, a).normalize(); }
-    _q.setFromUnitVectors(NOSE, line);
-    o.quaternion.slerp(_q.multiply(_p.setFromAxisAngle(NOSE, rod.spin)), 1 - exp(-10 * dt));
-    o.position.copy(p).addScaledVector(_w.copy(NOSE).applyQuaternion(o.quaternion), -(long / 2 - 0.03) * (fish.scale ?? 1));
-    fish.resting = true;
+    // It turns on the line, this way and that, but always comes round to you again.
+    rod.spin = (rod.spin ?? 0.9) + dt * ((rod.spun ?? 0) - 0.25 * (rod.spin ?? 0.9));
+    rod.spun = (rod.spun ?? 0) * exp(-0.7 * dt) - 1.6 * rod.spin * dt + 0.5 * dt * sin(this.time * 0.6 + rod.index * 2);
+    fish.hang(p, line, rod.spin, dt);
   }
 
   // ---------- at a keyboard ----------
