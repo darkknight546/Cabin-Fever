@@ -91,9 +91,9 @@ test('let go of nearly shut, it falls shut', () => {
 
 test('everyone else sees it move', () => {
   const a = room(), b = room(), pose = (stove) => unpackPose(packPose({
-    t: 1, lv: 'cabin:1', head: { pos: V(0, 1, 0), quat: { x: 0, y: 0, z: 0, w: 1 } }, voice: 0, stove: stove.mine,
+    t: 1, lv: 'cabin:1', head: { pos: V(0, 1, 0), quat: { x: 0, y: 0, z: 0, w: 1 } }, voice: 0, workings: stove.mine === null ? [] : [[0, stove.mine]],
     left: { pos: V(0, 1, 0), quat: { x: 0, y: 0, z: 0, w: 1 }, grip: 0, trigger: 0 }, right: { pos: V(0, 1, 0), quat: { x: 0, y: 0, z: 0, w: 1 }, grip: 0, trigger: 0 },
-  })).stove;
+  })).workings[0]?.[1] ?? null;
   assert.equal(pose(a.stove), null, 'nobody is at it');
   a.h.position.copy(a.stove.latch());
   a.stove.take(a.h);

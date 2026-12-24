@@ -58,7 +58,7 @@ export function cabinSnapshot(level) {
     ...Object.fromEntries(OWN.map(([key, kind]) => [key, whose(level.own[kind])])),
     ct: level.crates.mask,   // which crates are open
     fi: level.fish.looks,    // what has been caught
-    sv: r(level.stove.open * 100), // how far open the stove's door is
+    wk: level.workings.map(w => r(w.open * 100)), // how far open the stove's door is, the freezer's lid...
     out: [...d.out],         // who is dead until morning
     cr: d.creatures.map(cr => [
       cr.root.visible ? 1 : 0, ...packV(cr.root.position), r(cr.root.rotation.y * 1000),
@@ -161,7 +161,7 @@ export class CabinMirror {
       });
     });
 
-    // The big flashlight on its sill, whose hammer and flashlight are whose, the crates, the stove's door.
+    // The big flashlight on its sill, whose hammer and flashlight are whose, the crates, the stove's door and the like.
     const lamp = level.flashlight;
     if (Array.isArray(s.fl) && this.lampPredicted <= now && !lamp.mine) {
       const e = level.entrances[s.fl[0]];
@@ -171,7 +171,7 @@ export class CabinMirror {
     for (const [key, kind] of OWN) if (Array.isArray(s[key])) level.own[kind].forEach((it, i) => { it.belongs = typeof s[key][i] === 'string' && s[key][i] ? s[key][i] : null; });
     if (Number.isInteger(s.ct)) level.crates.mask = s.ct | (this.lidsPredicted > now ? level.crates.mask : 0);
     if (Array.isArray(s.fi)) level.fish.looks = s.fi;
-    if (Number.isFinite(s.sv)) level.stove.settle(s.sv / 100);
+    if (Array.isArray(s.wk)) level.workings.forEach((w, i) => { if (Number.isFinite(s.wk[i])) w.settle(s.wk[i] / 100); });
 
     // Creatures and the thing pretending to be a teammate: buffered, drawn smoothly.
     if (Array.isArray(s.cr)) s.cr.forEach((row, i) => { if (Array.isArray(row)) this.creatureBufs[i]?.push(t, row); });

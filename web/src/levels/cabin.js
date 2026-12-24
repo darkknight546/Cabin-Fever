@@ -29,6 +29,7 @@ import { Remains } from './remains.js';
 import { Flies } from './flies.js';
 import { Stove } from './stove.js';
 import { Cellar, CELLAR, FLIGHT, cellarGround, onStairs, storeyOf } from './cellar.js';
+import { Freezer } from './freezer.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
   H, T, R, FLOOR, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, BED, STOVE, CHIMNEY, CLEARING, BREAKERS, STAIRS, STACK, DOOR_X, BLOCK, BARREL,
@@ -65,7 +66,8 @@ const TORCH = 16;       // how bright one of those is, shaken right up
 const DARK = 1.7;       // seconds it stays black when you die, or come back
 const FIRELIGHT = 0xff7a30;
 const LAMPLIGHT = { color: 0xffb060, strength: 4.4, reach: 13, decay: 1.15 }; // of one of the two lamps
-const BULBLIGHT = { strength: 2.4, reach: 7, decay: 1.3 }; // ...and of the bulb in the cellar
+const BULBLIGHT = { strength: 2.4, reach: 7, decay: 1.3 }; // ...of the bulb in the cellar
+const COLDLIGHT = { color: 0xcfe6ff, strength: 1.3, reach: 3.4, decay: 1.2 }; // ...and of the one in the freezer
 // Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1.
 const near = ({ x, z }, x0, x1, y0, y1, z0, z1) => [x + x0, x + x1, y0, y1, z + z0, z + z1];
 const FURNITURE = [
@@ -135,6 +137,7 @@ export class CabinLevel extends Level {
     const porch = buildPorch(b, this);
     buildInterior(b, this);
     this.cellar = new Cellar(this, b);
+    this.freezer = new Freezer(this, new THREE.Vector3(CELLAR.x1, CELLAR.floor, -2.88), -Math.PI / 2);
     for (const e of this.entrances) if (e.kind === 'window') { curtains(b, this, e); this._sash(b, e); }
     this._lamps(b);
     this._breakerBox();
@@ -142,6 +145,8 @@ export class CabinLevel extends Level {
     const stakes = buildWire(b, this);
     this.generator = new Generator(this, b);
     this.stove = new Stove(this, new THREE.Vector3(STOVE.x, FLOOR + 0.05, STOVE.z), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
+    // What there is to move by hand besides the doors, for the others to see it move (net/README.md): add new ones at the end.
+    this.workings = [this.stove, this.freezer];
     this.lake = new Lake(this, b);
     b.build(this.group, mats);
     paperProps(this.group);
@@ -463,9 +468,9 @@ export class CabinLevel extends Level {
     return true;
   }
 
-  /** Squeezing grip by the flashlight on its sill, the generator's lever, the stove's door, a crate's lid or a door handle (nothing else to pick up there): take hold of it. */
+  /** Squeezing grip by the flashlight on its sill, the generator's lever, the stove's door, the freezer's lid, a crate's or a door handle (nothing else to pick up there): take hold of it. */
   grabFixture(h) {
-    if (this.flashlight.takeHold(h) || this.generator.lever.take(h) || this.stove.take(h)) return true;
+    if (this.flashlight.takeHold(h) || this.generator.lever.take(h) || this.workings.some((w) => w.take(h))) return true;
     const crate = this.crates.lidAt(h.position);
     if (crate >= 0) { this.openCrate(crate); return true; }
     for (const e of this.entrances) {
@@ -745,13 +750,14 @@ export class CabinLevel extends Level {
     this.items.push(...this.own.hammer);
     // The big flashlight, plugged in at the breaker box and clamped to the sill beside it.
     this.flashlight = new Flashlight(this, new THREE.Vector3(BREAKERS.x - 0.09, BREAKERS.y - 0.306, BREAKERS.z + 0.05),
-      { floor: FLOOR, walls: [IN_X - 0.02, IN_Z - 0.02], blocks: FURNITURE });
+      { floor: FLOOR, ceiling: H, walls: [IN_X - 0.02, IN_Z - 0.02], stairs: STAIRS, blocks: FURNITURE });
     this.items.push(this.flashlight);
     for (const c of [this.flashlight.hitbox, this.flashlight.rim]) this.addCollider(c);
     this.flashlight.clampTo(this.entrances.find((e) => e.id === 'back-window'));
     this.items.push(...this.own.torch);
     // And what comes out of the lake.
     this.fish = new FishStock(this);
+    this.fish.places.push(this.freezer.inside);
     this.items.push(...this.fish.all);
     // Hold a board up to a window or door and this shows where it'll go.
     this.place = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE.w, BOARD_SIZE.h, BOARD_SIZE.d),
@@ -834,6 +840,14 @@ export class CabinLevel extends Level {
       light.distance = 5.5;
       light.intensity = 1.9 * k * this.flashlight.returned;
     } else light.intensity *= this.flashlight.returned;
+    // From down there you can't see the other lamp either: with the lid of the freezer up it does for the one in that.
+    const other = this.lamps[0], cold = this.cellar.depth(eye) === 1 ? this.freezer.glow * 2 - 1 : -1, l = other.light;
+    const { color, reach, decay, strength } = cold > 0 ? COLDLIGHT : LAMPLIGHT;
+    l.position.copy(cold > 0 ? this.freezer.lightPos : other.home);
+    l.color.setHex(color);
+    l.distance = reach;
+    l.decay = decay;
+    l.intensity *= Math.abs(cold) * strength / LAMPLIGHT.strength;
   }
 
   /**
@@ -850,7 +864,7 @@ export class CabinLevel extends Level {
       sfx.loop('generator', on ? 1 : 0, on ? 2 : 0.5, gen.pos);
     }
     gen.update(dt, on, this.ctx.net?.leverPull() ?? 0);
-    this.stove.update(dt, this.ctx.net?.stoveDoor() ?? null);
+    this.workings.forEach((w, i) => w.update(dt, this.ctx.net?.working(i) ?? null, on));
     this.flashlight.update(dt, on);
     for (const e of this.doors) e.shock.update(dt, on);
     if (this.breakers.pilot) this.breakers.pilot.material = on ? this.mats.pilotOn : this.mats.pilotOff;
@@ -910,7 +924,7 @@ export class CabinLevel extends Level {
       const at = this._placeFor(item.object.position);
       if (at && this._placeBoard(item, at.e, at.i)) return;
     }
-    if (item.kind === 'fish' && this.fish.putDown(item)) return;
+    if (item.kind === 'fish' && this.fish.putDown(item, mine)) return;
     if (item === this.flashlight) {
       // (On a keyboard it goes to the window you're standing by.)
       const e = !mine ? null : this.ctx.renderer?.xr?.isPresenting ? item.sillFor(item.object.position) : item.sillBy(this.ctx.player.headPos);
@@ -1279,7 +1293,7 @@ export class CabinLevel extends Level {
     if (crate >= 0) { this.openCrate(crate); return; }
     const torch = held?.kind === 'torch' ? held : null;
     if (held && !torch) return;
-    if (this.generator.lever.pull(head) || this.stove.use(head)) return;
+    if (this.generator.lever.pull(head) || this.workings.some((w) => w.use(head))) return;
     if (!this.power && head.distanceTo(BREAKERS) < 1.8) { this._breakersAreFine(); return; }
     // By a door with your hands free: open it, or shut it.
     const e = this._nearestDoor(head, 1.8);

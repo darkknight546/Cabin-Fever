@@ -1168,5 +1168,35 @@
   "category": "ambience",
   "source": "freesound-324590",
   "original": "Blowflies!"
+ },
+ {
+  "file": "freezer/lid_open.ogg",
+  "category": "freezer",
+  "source": "freesound-452634",
+  "original": "freezer lid open squeak big creak.wav"
+ },
+ {
+  "file": "freezer/lid_creak_1.ogg",
+  "category": "freezer",
+  "source": "freesound-489546",
+  "original": "Freezer close (squeaky).m4a"
+ },
+ {
+  "file": "freezer/lid_creak_2.ogg",
+  "category": "freezer",
+  "source": "freesound-489546",
+  "original": "Freezer close (squeaky).m4a"
+ },
+ {
+  "file": "freezer/lid_shut.ogg",
+  "category": "freezer",
+  "source": "freesound-11582",
+  "original": "freezer close.WAV"
+ },
+ {
+  "file": "freezer/hum_loop.ogg",
+  "category": "freezer",
+  "source": "freesound-200978",
+  "original": "Freezer hum.wav"
  }
 ]

@@ -166,10 +166,11 @@ export class GameSync {
     return most;
   }
 
-  /** How far open another player has the stove's door in their hand just now (null: nobody has). */
-  stoveDoor() {
-    for (const p of this.remotes.all()) if (p.present && Number.isFinite(p.latest?.stove)) return p.latest.stove;
-    return null;
+  /** How far another player has one of the cabin's workings (level.workings) moved just now, the furthest if it's two (null: nobody has it). */
+  working(i) {
+    let most = null;
+    for (const p of this.remotes.all()) if (p.present) for (const [k, far] of p.latest?.workings ?? []) if (k === i) most = Math.max(most ?? 0, far);
+    return most;
   }
 
   /** How much is left in another player's own flashlight, 0 to 1 (their game keeps count of it). */
@@ -507,7 +508,8 @@ export class GameSync {
     this.session.send('po', packPose({
       t: now, lv: this.levelKey, head, left: hand(p.left), right: hand(p.right),
       voice: this.voice?.localLevel() || 0, ...this.voice?.tone.now, vr: !!this.ctx.renderer?.xr?.isPresenting,
-      held, doors: this.mirror?.localDoors, torch: torch?.power, lever: this.level.generator?.lever.mine, stove: this.level.stove?.mine,
+      held, doors: this.mirror?.localDoors, torch: torch?.power, lever: this.level.generator?.lever.mine,
+      workings: this.level.workings?.flatMap((w, i) => (w.mine === null ? [] : [[i, w.mine]])),
     }));
   }
 

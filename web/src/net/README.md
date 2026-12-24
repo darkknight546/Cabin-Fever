@@ -17,13 +17,13 @@ the microphone and connections to other players.
   (`session.js`, `sync.js`).
 - **Each player** sends 20 times a second (`codec.js`): their head and hands, what they hold, the
   doors they push shut and how hard, how loud they are and how they sound, what is left in their
-  flashlight, and how far they have the generator's lever or the stove's door. They ask the host to
+  flashlight, and how far they have the generator's lever, the stove's door or the freezer's lid. They ask the host to
   change the world: grab, release, nail, draw a nail, hit a monster, start the generator, swing a
   door, work a bolt, send the current through a lock, call for their own hammer or flashlight, set
   off the big flashlight, open a crate, start a night, skip a phase. Your own hands act at once on
   your own headset, and the host confirms (a bolted or boarded door on the host's game won't swing open).
 - **The host** sends a world snapshot 10 times a second: items, the clock, power, boards, nails,
-  doors, the switches beside them, the stove's door, whose hammer and flashlight is whose, open
+  doors, the switches beside them, the stove's door and the freezer's lid, whose hammer and flashlight is whose, open
   crates, who is dead, creatures and the fake teammate (`sync.js`, `cabin-sync.js`). It also sends its
   sounds (one that comes from a creature follows that creature on every headset), banners, fades and
   haptic hits. Footsteps and murmurs are worked out on each headset, from where that player is.
@@ -51,8 +51,12 @@ the microphone and connections to other players.
   Hollow, each creature reacts to the nearest player, and the Stilt follows whoever strayed farthest.
 - `ctx.net.privately(fn)`: sounds, banners and fades inside `fn` are for this headset alone.
 - `ctx.net.doorShove(id)`: how hard the other players push that door shut, together.
-  `ctx.net.leverPull()` and `ctx.net.stoveDoor()`: how far one of them has the generator's lever down, or
-  the stove's door open. `ctx.net.torchOf(id)`: what is left in their flashlight.
+  `ctx.net.leverPull()`: how far one of them has the generator's lever down. `ctx.net.torchOf(id)`: what is
+  left in their flashlight.
+- `level.workings` lists what else there is to move by hand (the stove's door, the freezer's lid). Each has
+  `open`, how far it is; `mine`, the same while you are moving it yourself and null when you aren't; and
+  `settle(open)`, for what the host's game says, which it heeds only once nobody has touched it for a while.
+  `ctx.net.working(i)` is how far another player has the i-th of them just now (null: nobody has it).
 - The cabin calls `level.onDoorMoved(entrance)` when your own hand or head swings a door, and
   `level.onLockToggled(entrance, on)` when you work a bolt; on a guest's headset these are sent
   to the host (`dm`, `lk`). What else your hands do goes the same way: `level.fireFlash` (`fl`),

@@ -407,7 +407,7 @@ export class Director {
     const sfx = this.ctx.sfx;
     const mix = this.clock.state === 'lost' ? { drone: 0.3 } : AMBIENCE[this.clock.phase.id];
     for (const [name, v] of Object.entries(mix)) sfx.loop(name, v, 4);
-    sfx.only([...Object.keys(mix), ...(this.clock.state === 'lost' ? [] : ['stove', 'flies', ...(this.powerOn ? ['generator'] : [])])], this.clock.state === 'lost' ? 1 : 4);
+    sfx.only([...Object.keys(mix), ...(this.clock.state === 'lost' ? [] : ['stove', 'freezer', 'flies', ...(this.powerOn ? ['generator'] : [])])], this.clock.state === 'lost' ? 1 : 4);
   }
 
   // ---------- sunrise, and the next day ----------

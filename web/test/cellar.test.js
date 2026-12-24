@@ -81,3 +81,28 @@ test('the way across two floors goes by the stairs', async () => {
   assert.ok(!passes(floor.path(up, V(-2, 0.05, 1)), TOP), 'but not for somewhere on the same floor');
   assert.ok(!floor.isOpen(FOOT.x, STAIRS.z0 + 1), 'nobody walks over the opening');
 });
+
+test('the big flashlight stays upstairs: its cable is only so long', async () => {
+  const g = await game(), { level, player, told } = g, lamp = level.flashlight;
+  g.quiet();
+  lamp.unclamp();
+  const over = V((STAIRS.x0 + STAIRS.x1) / 2, FLOOR + 0.5, STAIRS.z1 - 0.3), upstairs = () => lamp.object.position.y > FLOOR && !level.groundAt(lamp.object.position.x, lamp.object.position.z).toFixed(2).startsWith('-');
+  // Down the stairs with it in your hand.
+  g.stand(TOP.clone().setY(FLOOR + EYES), 0);
+  lamp.object.position.copy(player.right.position);
+  g.squeeze('right');
+  assert.ok(player.right.held === lamp);
+  g.reach('right', over, 20);
+  g.reach('right', over.clone().add(V(0, -0.75, -0.2)), 20);
+  assert.ok(!player.right.held, 'it is tugged out of your hand');
+  assert.ok(told.some((t) => /cable/.test(t)));
+  g.squeeze('right', false);
+  g.step(150);
+  assert.ok(upstairs() && lamp.resting, `it lies on the floor: ${lamp.object.position.toArray().map((v) => v.toFixed(2))}`);
+  // Knocked down there.
+  lamp.object.position.copy(over);
+  lamp.velocity.set(0, -1, 0);
+  lamp.resting = false;
+  g.step(200);
+  assert.ok(upstairs() && lamp.resting, `it comes to rest up here: ${lamp.object.position.toArray().map((v) => v.toFixed(2))}`);
+});

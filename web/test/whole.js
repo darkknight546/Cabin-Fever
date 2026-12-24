@@ -42,7 +42,7 @@ export async function game({ night = 1, seed = 5, camp = false } = {}) {
   ctx.onBuildButton = () => bag.toggle();
   const level = ctx.level = camp ? new LobbyLevel(ctx) : new CabinLevel(ctx, { night, seed }), { director } = level;
   player.teleport(level.spawn);
-  for (let i = 0; i < 200 && !camp && !(level.stove.parts && director.creatures.every((c) => c.blend)); i++) await new Promise((done) => setTimeout(done, 10));
+  for (let i = 0; i < 200 && !camp && !(level.stove.parts && level.freezer.parts && director.creatures.every((c) => c.blend)); i++) await new Promise((done) => setTimeout(done, 10));
 
   // The headset: a head and two controllers, somewhere in your own room.
   const head = { position: V(0, EYES, 0), orientation: new THREE.Quaternion() }, controllers = {};

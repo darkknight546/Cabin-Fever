@@ -1,11 +1,11 @@
 # Cabin Fever sound licenses
 
-Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12-20 to 2026-12-23. Each source page lists its license as
+Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12-20 to 2026-12-24. Each source page lists its license as
 **CC0 1.0 (public domain dedication)**: https://creativecommons.org/publicdomain/zero/1.0/ .
 CC0 needs no credit, but the authors are listed so they can be credited in the game anyway.
 
 Changes made: converted to Ogg Vorbis, mixed to mono for one-shot sounds, resampled to 32 kHz (music 44.1 kHz),
-and loudness-normalised; the generator's engine and the flies were cut to a stretch that loops, and the lock, the door blows, the flash, the crates, the monsters' snarls, hisses, screeches, yelps and fall, the electric shock, the nails being pried out, the shaken flashlight, the creaking ropes and the lamps going out are short stretches of longer recordings. The Stilt's howls are two of these recordings at once, slowed down. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
+and loudness-normalised; the generator's engine, the flies and the freezer's hum were cut to a stretch that loops, and the lock, the door blows, the flash, the crates, the monsters' snarls, hisses, screeches, yelps and fall, the electric shock, the nails being pried out, the shaken flashlight, the creaking ropes, the freezer's lid and the lamps going out are short stretches of longer recordings. The Stilt's howls are two of these recordings at once, slowed down. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
 
 | Files | Source pack | Author | License |
 |---|---|---|---|
@@ -76,3 +76,7 @@ and loudness-normalised; the generator's engine and the flies were cut to a stre
 | `ambience/flies_loop.ogg` | [Blowflies!](https://freesound.org/people/kangaroovindaloo/sounds/324590/) | kangaroovindaloo | CC0 |
 | `wood/rope_creak_1.ogg`, `wood/rope_creak_2.ogg`, `wood/rope_creak_3.ogg`, `wood/rope_creak_4.ogg` | [26.07.04- Creaky Playground Swing - Rope Friction 2](https://freesound.org/people/Valerie-Vivegnis/sounds/862996/) | Valerie-Vivegnis | CC0 |
 | `wood/rope_creak_5.ogg` | [26.07.04- Creaky Playground Swing - Rope Friction 1](https://freesound.org/people/Valerie-Vivegnis/sounds/862995/) | Valerie-Vivegnis | CC0 |
+| `freezer/lid_open.ogg` | [freezer lid open squeak big creak.wav](https://freesound.org/people/kyles/sounds/452634/) | kyles | CC0 |
+| `freezer/lid_creak_1.ogg`, `freezer/lid_creak_2.ogg` | [Freezer close (squeaky).m4a](https://freesound.org/people/TiidWunduniik/sounds/489546/) | TiidWunduniik | CC0 |
+| `freezer/lid_shut.ogg` | [freezer close.WAV](https://freesound.org/people/samplecat/sounds/11582/) | samplecat | CC0 |
+| `freezer/hum_loop.ogg` | [Freezer hum.wav](https://freesound.org/people/NHumphrey/sounds/200978/) | NHumphrey | CC0 |
