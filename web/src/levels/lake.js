@@ -19,6 +19,7 @@ import {
 import { PORCH } from './cabin-build.js';
 import { sunkenBoat, signpost } from './lake-things.js';
 import { Drowned } from './drowned.js';
+import { Haunts } from './haunts.js';
 
 const { min, max, hypot, sin, cos, PI } = Math;
 const smooth = THREE.MathUtils.smoothstep, lerp = THREE.MathUtils.lerp;
@@ -68,6 +69,7 @@ export class Lake {
     this._dock();
     this._water();
     this.drowned = new Drowned(level, this.group, level.seed ?? 1);
+    this.haunts = new Haunts(level, this);
     const { uMistAt, uMistTo } = PS1.uniforms, [ax, az] = LAKE.along, l = LAKE.long + MIST.long, s = LAKE.short + MIST.short;
     uMistAt.value.set(LAKE.x, WATER, LAKE.z);
     uMistTo.value.set(ax / l, 0, az / l, 0, 1 / MIST.high, 0, -az / s, 0, ax / s);
@@ -295,11 +297,12 @@ export class Lake {
   /** Every frame, host or not. */
   update(dt) {
     this.time += dt;
-    const flicker = 0.82 + 0.1 * sin(this.time * 9.1) * sin(this.time * 3.7) + 0.08 * Math.random();
+    const flicker = (0.82 + 0.1 * sin(this.time * 9.1) * sin(this.time * 3.7) + 0.08 * Math.random()) * (1 - 0.55 * this.haunts.hush); // (it burns low when there's something out there)
     this.burning = flicker;
     this.shine.value.w = flicker * lerp(0.35, 1, this.level.director.dark);
     this.flame.material.color.setRGB(1 * flicker, 0.5 * flicker, 0.16 * flicker);
     this.drowned.update(dt);
+    this.haunts.update(dt);
   }
 
   /** The one light that's lent about (CabinLevel.setLamps) is the lantern's while you're near that. Is it? */
@@ -307,9 +310,9 @@ export class Lake {
     if (eye.distanceTo(this.lamp) > 22) return false;
     light.position.copy(this.lamp);
     light.color.setHex(0xff9440);
-    light.distance = 9;
-    light.decay = 1.3;
-    light.intensity = 3.4 * this.burning;
+    light.distance = 11;
+    light.decay = 1.2;
+    light.intensity = 5 * this.burning;
     return true;
   }
 
@@ -319,7 +322,7 @@ export class Lake {
     const out = hypot(eye.x - LAKE.x, eye.z - LAKE.z) - LAKE.long - MIST.long; // metres till the mist, or less
     const seen = out < fogFar;
     this.group.visible = seen;
-    uMist.value = seen ? MIST.thick * lerp(1, 1.15, dark) : 0;
+    uMist.value = seen ? MIST.thick * lerp(1, 1.15, dark) * (0.94 + 0.16 * sin(this.time * 0.05) * sin(this.time * 0.033 + 2)) : 0; // (it comes and goes)
     this.inMist = seen ? PS1.mistAt(eye) : 0;
     // Where you can look into the water, it's told how; anywhere else there could be a cellar at that depth.
     const d = seen ? fromBank(eye.x, eye.z) : -Infinity;
@@ -337,6 +340,7 @@ export class Lake {
     if (this.wet) sky.setRGB(uMurk.value.r, uMurk.value.g, uMurk.value.b, THREE.SRGBColorSpace).multiplyScalar(Math.exp(2.2 * MURK.dark * (eye.y - WATER)));
     else sky.lerp(_c.setRGB(lerp(COLOR.mist[0].r, COLOR.mist[1].r, dark), lerp(COLOR.mist[0].g, COLOR.mist[1].g, dark), lerp(COLOR.mist[0].b, COLOR.mist[1].b, dark), THREE.SRGBColorSpace), smooth(this.inMist, 0, 0.6));
     scene.fog.color.copy(sky);
+    this.haunts.draw(eye);
     return fogFar;
   }
 }

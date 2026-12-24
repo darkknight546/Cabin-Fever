@@ -98,8 +98,11 @@ function flesh(kind) {
     },
   });
 }
-let ironMat = null;
-const iron = () => ironMat ||= PS1.material({ map: drownedAtlas(), vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5 });
+/** Anything else that's in the picture, and doesn't drift. faint: you can just make it out in the dark, as you can them. */
+export const plain = (faint = false) => mats[faint ? 'faint' : 'plain'] ||= PS1.material({
+  map: drownedAtlas(), vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5,
+  ...(faint && { more: { key: 'faint', uniforms: { uPale: pale }, fragment: ['uniform float uPale;\n', 'totalEmissiveRadiance += diffuseColor.rgb * uPale;\n'] } }),
+});
 
 /** A shape by name, ready to be drawn many times over: with aBend, and aLook for so many copies. */
 export function drownedShape(kind, most, done) {
@@ -204,8 +207,8 @@ export class Drowned {
       const c = this.kinds[kind] = new Copies(this.group, `drowned:${kind}`, SHOWN, flesh(kind));
       drownedShape(kind, SHOWN, (g) => { if (!level.gone) c.mesh.geometry = g; });
     }
-    this.chain = new Copies(this.group, 'drowned:chain', PIECES, iron(), chainShape());
-    this.stone = new Copies(this.group, 'drowned:stone', SHOWN + 8, iron(), stoneShape());
+    this.chain = new Copies(this.group, 'drowned:chain', PIECES, plain(), chainShape());
+    this.stone = new Copies(this.group, 'drowned:stone', SHOWN + 8, plain(), stoneShape());
     this.close = [];     // the ones near enough to bother with, nearest first
     this.holds = null;   // the one that has you by the ankle
   }
