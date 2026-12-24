@@ -17,7 +17,7 @@ const { Flashlight, Cable, RECHARGE } = await import('../src/game/flashlight.js'
 const { Player } = await import('../src/player.js');
 const { placeCrates, CRATES, PLANKS } = await import('../src/levels/crates.js');
 const { layoutForest, walkingRound, distanceToPath } = await import('../src/levels/forest-layout.js');
-const { GENERATOR, TRAIL, PLACES } = await import('../src/levels/generator.js');
+const { GENERATOR, TRAIL, PLACES, WOODS } = await import('../src/levels/generator.js');
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), DT = 1 / 60;
 const model = (name) => JSON.parse(fs.readFileSync(new URL(`../assets/props/${name}.json`, import.meta.url), 'utf8'));
@@ -210,12 +210,7 @@ test("nobody else can take somebody's own hammer", () => {
 
 // ---------- supply crates ----------
 
-const layout = layoutForest({
-  radius: 120, seed: 7,
-  exclude: (x, z, pad = 0.6) => x > -6 - pad && x < 6 + pad && z > -6 - pad && z < 8 + pad,
-  reserve: [[GENERATOR.x, GENERATOR.z, GENERATOR.clearing]],
-  paths: [{ points: TRAIL, width: 2.6 }],
-});
+const layout = layoutForest(WOODS);
 const { solid, trees } = walkingRound(layout);
 const forest = { layout, trees, around: (x, z, r) => solid.filter((s) => Math.hypot(s.x - x, s.z - z) < r + s.r) };
 

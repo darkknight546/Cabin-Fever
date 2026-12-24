@@ -406,7 +406,7 @@ export class Cable {
     }
     geo.setIndex(index);
     for (const name of ['position', 'normal']) geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(POINTS * SIDES * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 6);
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 8);
     this.mesh = new THREE.Mesh(geo, PS1.material({ color: 0x3a3b3e, emissive: 0x060606 }));
     this.mesh.name = 'flashlight-cable';
     parent.add(this.mesh);

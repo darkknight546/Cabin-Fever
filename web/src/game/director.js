@@ -52,7 +52,7 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const mixHex = (a, b, t, out) => out.copy(ca.setHex(a)).lerp(cb.setHex(b), t);
 const RED = '#ff5040', WARM = '#ffd9a0';
 
-const STRAYED = 12, HOME = 9; // metres from the middle of the cabin: out here the Stilt follows you, back here it lets you go
+const STRAYED = 9.2, HOME = 6.2; // metres from the walls of the cabin: out here the Stilt follows you, back here it lets you go
 const RUNS = 3.3;             // metres a second across the ground for a second or two: that's faster than anyone jogs
 const PUT = 1.5;              // metres in a single frame: nobody runs that, they've been put somewhere else
 const VISIT_ENDS = 120;       // seconds one visit may take before the monster gives up and goes
@@ -551,7 +551,7 @@ export class Director {
   _stiltTurn(dt) {
     if (!isNight(this.clock.phase.id)) return;
     this.stilt.arrive();
-    const heads = this.living(), out = (h) => Math.hypot(h.pos.x, h.pos.z);
+    const heads = this.living(), out = (h) => this.level.outside(h.pos);
     const runners = heads.filter((h) => this._pace(h, dt) > RUNS && out(h) > STRAYED);
     const followed = this.strayed !== null && heads.find((h) => idOf(h) === this.strayed);
     const stillOut = !!followed && out(followed) > HOME;

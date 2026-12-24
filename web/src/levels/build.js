@@ -220,6 +220,8 @@ export function seeded(seed = 1) {
 export function solids(b, level, at = null, solidAt = at) {
   const put = (m, by) => (by ? new THREE.Matrix4().multiplyMatrices(by, m) : m);
   return {
+    /** Where something drawn among these goes that isn't solid itself (a stain, a page). */
+    at: (pos, rot) => put(xform(pos, rot), at),
     /** A box [w, h, d]. */
     box(key, size, m, shade, tile = 0.6, o = {}) {
       b.add(key, box(...size, tile), put(m, at), shade);

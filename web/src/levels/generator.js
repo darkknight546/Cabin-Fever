@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { box, log, projectUV, between, xform, seeded } from './build.js';
+import { BREAKERS, CLEARING, OUT_Z, PORCH, inYard } from './cabin-build.js';
 import { Lever } from './lever.js';
 import { loadProp } from '../models.js';
 import { Smoke } from '../game/smoke.js';
@@ -17,14 +18,20 @@ import { Smoke } from '../game/smoke.js';
 /** Where the lean-to stands. Its open side (+Z before turning) faces back down the trail. */
 export const GENERATOR = { x: 17.6, z: -56.3, yaw: -0.24, clearing: 5.2 };
 /** Where the cable leaves the cabin: through the back wall behind the breaker box. */
-export const WIRE_START = [2.5, 1.15, -2.67];
+export const WIRE_START = [BREAKERS.x, 1.15, -OUT_Z - 0.04];
 /** The stakes it hangs on, from the cabin to the lean-to. */
 export const STAKES = [
-  [2.2, -5.4], [3.6, -10.0], [2.0, -14.6], [4.4, -18.9], [8.6, -21.4], [10.2, -26.0], [8.0, -30.4],
+  [3.0, -6.6], [3.6, -10.0], [2.0, -14.6], [4.4, -18.9], [8.6, -21.4], [10.2, -26.0], [8.0, -30.4],
   [8.8, -35.2], [12.6, -38.4], [15.6, -42.4], [14.8, -47.2], [16.6, -51.6],
 ];
 /** The way there on foot, beside the wire: [[x, z], ...] from the back of the cabin to the lever. */
-export const TRAIL = [[2.5, -2.9], ...STAKES, [17.9, -54.4]];
+export const TRAIL = [[BREAKERS.x, -OUT_Z - 0.27], ...STAKES, [17.9, -54.4]];
+/** The woods all this is in (see layoutForest): kept off the yard, the path out to the trees from the porch step, the lean-to and the trail to it. */
+export const WOODS = {
+  radius: 120, seed: 7, clearing: CLEARING, exclude: (x, z, pad = 0.6) => inYard(x, z, pad),
+  reserve: [...Array.from({ length: 8 }, (_, i) => [PORCH.stepX, PORCH.z1 + 1.2 + i * 1.5, 1.3]), [GENERATOR.x, GENERATOR.z, GENERATOR.clearing]],
+  paths: [{ points: TRAIL, width: 2.6 }],
+};
 
 const STAKE_H = 0.86, HOOK = 0.68; // the stakes' height, and how high the cable hangs on them
 
@@ -53,7 +60,8 @@ export function buildWire(b, level) {
     }
   };
   // In the cabin, out of the top of the breaker box and back through the wall.
-  cable([[2.6, 1.46, -2.325], [2.6, 1.525, -2.327], [2.6, 1.57, -2.35], [2.6, 1.59, -2.44]], 0.0085);
+  const bx = BREAKERS.x + 0.1, bz = BREAKERS.z;
+  cable([[bx, 1.46, bz + 0.045], [bx, 1.525, bz + 0.043], [bx, 1.57, bz + 0.02], [bx, 1.59, bz - 0.07]], 0.0085);
   // Out of the wall through a junction box, down to the ground, then stake to stake.
   const [wx, wy, wz] = WIRE_START;
   b.add('paint', box(0.18, 0.22, 0.09, 1), xform([wx, wy, wz + 0.01]), 0x4a4d52);

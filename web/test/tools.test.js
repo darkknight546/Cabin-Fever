@@ -14,6 +14,7 @@ const { Torch, brightness, LASTS, STROKE } = await import('../src/game/torch.js'
 const { ShockSwitch, RECHARGE } = await import('../src/game/shock.js');
 const { Unstuck, HOLD } = await import('../src/unstuck.js');
 const { wrapped } = await import('../src/levels/common.js');
+const { HALF_Z } = await import('../src/levels/cabin-build.js');
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), DT = 1 / 72;
 
@@ -79,17 +80,17 @@ test('it shines for some seconds, goes dim, flickers and dies; the others say fo
 function wired({ grips = false, power = true } = {}) {
   const at = (x, y, z) => { const o = new THREE.Object3D(); o.position.set(x, y, z); o.updateMatrixWorld(); return o; };
   const e = {
-    id: 'front-door', center: V(0.8, 1.05, 2.5), normal: V(0, 0, 1), width: 1, model: { openness: 0 },
-    door: { dir: 1, lock: V(1.17, 1.26, 2.43), handle: at(1.17, 1.0, 2.36), handleOut: at(1.17, 1.0, 2.53), knob: at(1.17, 1.26, 2.38) },
+    id: 'front-door', center: V(0.8, 1.05, HALF_Z), normal: V(0, 0, 1), width: 1, model: { openness: 0 },
+    door: { dir: 1, lock: V(1.17, 1.26, HALF_Z - 0.07), handle: at(1.17, 1.0, HALF_Z - 0.14), handleOut: at(1.17, 1.0, HALF_Z + 0.03), knob: at(1.17, 1.26, HALF_Z - 0.12) },
   };
   const heard = [], told = [], fired = [], hand = { position: V(0, 1, 0), triggerDown: false, met: null };
   const level = {
-    group: new THREE.Group(), mats: {}, power, director: { crawler: { root: { visible: true }, alongIt: () => [V(1, 1, 3), V(1, 1.3, 3.1)] } },
-    solidBox: (size, m, o) => Object.assign(new THREE.Object3D(), o), tell: (text) => told.push(text), isInside: (p) => Math.abs(p.z) < 2.4,
+    group: new THREE.Group(), mats: {}, power, director: { crawler: { root: { visible: true }, alongIt: () => [V(1, 1, HALF_Z + 0.5), V(1, 1.3, HALF_Z + 0.6)] } },
+    solidBox: (size, m, o) => Object.assign(new THREE.Object3D(), o), tell: (text) => told.push(text), isInside: (p) => Math.abs(p.z) < HALF_Z,
     fireSwitch(door) { fired.push(door.id); s.goOff(grips); return grips; },
     ctx: { player: { hands: [hand], headPos: V(0, 1.2, 0), watching: false, buzz() {} }, sfx: { play: (n) => heard.push(n) }, renderer: { xr: { isPresenting: true } } },
   };
-  const s = new ShockSwitch(level, e, { add() {} }, [2.6, 1.46, -2.33]);
+  const s = new ShockSwitch(level, e, { add() {} }, [2.6, 1.46, 0.04 - HALF_Z]);
   const run = (seconds) => { for (let t = 0; t < seconds; t += 1 / 60) { s.hands(1 / 60); s.update(1 / 60, level.power); } };
   return { level, e, s, hand, heard, told, fired, run };
 }

@@ -1,33 +1,53 @@
-// The cabin's scenery: a one-room log cabin with a shingled gable roof, a front porch under a
+// The cabin's scenery: one big room of logs under a shingled gable roof, a front porch under a
 // tin roof, a stone chimney, and a lived-in (and abandoned in a hurry) interior. Everything
 // static goes into one Batch, so all this detail costs about twenty draw calls.
 //
-// Gameplay shapes (walls with their openings, doors, board slots) are made in cabin.js; this
-// file only has to agree with it on the numbers below.
+// Gameplay shapes (walls with their openings, doors, board slots) are made in cabin.js. Where things are is
+// down here, for both of them and for everyone else: the front is +Z, and the middle of the room is 0, 0.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { BoxCollider } from '../collision.js';
 import { tex, paintedPanel, wrapText } from './common.js';
 import { box, log, rock, projectUV, between, xform, seeded, solids } from './build.js';
+import { cutOut } from './forest-layout.js';
 
-export const H = 2.6;          // wall height (top of the front and back walls)
+const COURSES = 11;            // logs in the front and back walls, one on top of the other
 export const T = 0.26;         // wall thickness = log diameter
 export const R = T / 2;        // log radius
-export const HALF_X = 3, HALF_Z = 2.5;
+export const H = COURSES * T;  // wall height (top of the front and back walls)
+export const HALF_X = 5, HALF_Z = 4;
 export const PITCH = THREE.MathUtils.degToRad(30);
 const EXT = 0.24;              // logs run past the corners by this much
 const OUT_Z = HALF_Z + R, OUT_X = HALF_X + R;   // outer faces
-/** The chimney on the left gable: its middle, and how high its mouth is. */
-export const CHIMNEY = { x: -OUT_X - 0.3, z: 1.35, top: 4.7 };
 const IN_Z = HALF_Z - R, IN_X = HALF_X - R;     // inner faces
 const EAVE = 0.45, RAKE = 0.35;                 // roof overhangs
 const ROOF_T = 0.16;
+export const FLOOR = 0.05;     // top of the cabin floor
 export const SILL = 0.27;      // how far a window's inner sill comes into the room, from the middle of the wall
+/** Where along the front wall the front door is. */
+export const DOOR_X = 1.2;
+/** The chimney on the left gable: its middle, and how high its mouth is. The stove stands in front of it. */
+export const CHIMNEY = { x: -OUT_X - 0.3, z: 2.1, top: 5.75 };
 /** The front porch: deck extent and height, the railing posts, the gap in the railing by the step. */
 export const PORCH = (() => {
   const z0 = OUT_Z, z1 = OUT_Z + 1.75, x0 = -OUT_X - 0.25, x1 = OUT_X + 0.25;
-  return { z0, z1, x0, x1, top: 0.07, postZ: z1 - 0.15, posts: [x0 + 0.12, -0.38, 1.98, x1 - 0.12], stepX: 0.8 };
+  const gap = [DOOR_X - 1.18, DOOR_X + 1.18]; // (the crawler needs this much room at the door: see crawler.js)
+  return { z0, z1, x0, x1, top: 0.07, postZ: z1 - 0.15, posts: [x0 + 0.12, -3.55, -1.25, ...gap, 3.82, x1 - 0.12], gap, stepX: DOOR_X };
 })();
+/** The clearing the cabin stands in: no trees nearer the middle than this, */
+export const CLEARING = 10.2;
+/** ...and nothing at all lying about in its yard (or no nearer to it than `spare` metres). */
+export const inYard = (x, z, spare = 0) => x > -6.3 - spare && x < 7.3 + spare && z > -5.5 - spare && z < 6.4 + spare;
+/** The middle of the breaker box's back, on the back wall. */
+export const BREAKERS = new THREE.Vector3(3.3, 1.17, -IN_Z);
+/** The middle of the bed, and of the stove. */
+export const BED = { x: IN_X - 0.45, z: IN_Z - 0.89 }, STOVE = { x: -IN_X + 0.42, z: CHIMNEY.z };
+/** The opening in the floor for the stairs down to the cellar (cellar.js). */
+export const STAIRS = { x0: -4.75, x1: -3.85, z0: -3.05, z1: -0.95 };
+/** The stack of boards in the cabin: beside the wall round that. */
+export const STACK = { x: STAIRS.x1 + 0.195, z: -2 };
+/** What stands about in the yard for others to walk round: [x, z, how wide]. The chopping block, the rain barrel, the chimney. */
+export const BLOCK = [OUT_X + 1.47, 1.3], BARREL = [OUT_X + 0.42, -OUT_Z - 0.4];
 
 /** The materials the batch uses, by key. */
 export function cabinMaterials() {
@@ -65,9 +85,9 @@ function courses(side) {
   const out = [];
   if (side) {
     out.push([R * 0.5, 0.5]); // a split sill log
-    for (let i = 1; i <= 10; i++) out.push([2 * R * i, 1]);
+    for (let i = 1; i <= COURSES; i++) out.push([2 * R * i, 1]);
   } else {
-    for (let i = 0; i < 10; i++) out.push([R + 2 * R * i, 1]);
+    for (let i = 0; i < COURSES; i++) out.push([R + 2 * R * i, 1]);
   }
   return out;
 }
@@ -163,6 +183,8 @@ export function buildWall(b, level, wall, ops) {
 
 // ---------- roof ----------
 
+/** The beams under the ceiling, from the front to the back. (None over the middle of the room.) */
+export const BEAMS = [-4.2, -2.6, -1, 1, 2.6, 4.2];
 const underY = (z) => H + 0.02 + (OUT_Z - Math.abs(z)) * Math.tan(PITCH);
 
 export function buildRoof(b, level) {
@@ -185,8 +207,8 @@ export function buildRoof(b, level) {
       S.box('trim', [0.035, 0.22, slope + 0.04], xform(rake.toArray(), rot), 0.5);
     }
     // Rafter tails poking out under the eave.
-    for (let i = 0; i <= 8; i++) {
-      const x = -OUT_X + i * (2 * OUT_X / 8);
+    for (let i = 0; i <= 13; i++) {
+      const x = -OUT_X + i * (2 * OUT_X / 13);
       const p = new THREE.Vector3(x, underY(s * (OUT_Z + EAVE / 2)) - 0.06, s * (OUT_Z + EAVE / 2));
       S.box('trim', [0.06, 0.12, EAVE + 0.1], xform(p.toArray(), rot), 0.45, 0.5);
     }
@@ -207,33 +229,44 @@ export function buildRoof(b, level) {
     level.solidGeometry(g);
     b.add('boards', projectUV(g, 1.2), null, 0.6);
     // Battens over the board joints and a small vent.
-    for (let i = -6; i <= 6; i++) {
+    for (let i = -10; i <= 10; i++) {
       const z = i * 0.4, hTop = underY(z) - 0.04;
       if (hTop - (H + R) < 0.15) continue;
       b.add('trim', box(0.02, hTop - (H + R), 0.05, 0.6), xform([sx * (HALF_X + 0.045), (hTop + H + R) / 2, z]), 0.45);
     }
-    b.add('paint', box(0.03, 0.28, 0.36, 1), xform([sx * (HALF_X + 0.06), H + 0.75, 0]), 0x141414);
+    b.add('paint', box(0.03, 0.34, 0.44, 1), xform([sx * (HALF_X + 0.06), H + 1.25, 0]), 0x141414);
   }
 
-  // Ceiling inside: planks on joists, with three beams across.
-  b.add('boards', box(2 * HALF_X + T, 0.2, 2 * HALF_Z + T, 1.2), xform([0, H + 0.1, 0]), 0.6);
-  level.addCollider(new BoxCollider(new THREE.Vector3(0, H + 0.1, 0), new THREE.Vector3(HALF_X + R, 0.1, HALF_Z + R)));
-  for (const x of [-1.5, 0, 1.5]) {
+  // Ceiling inside: planks on joists, with beams across.
+  plates(b, level, 'boards', [-OUT_X, OUT_X, -OUT_Z, OUT_Z], H, H + 0.2, 0.6);
+  for (const x of BEAMS) {
     b.add('log', box(0.16, 0.2, 2 * IN_Z, 1), xform([x, H - 0.1, 0]), 0.65);
     level.solidBox([0.16, 0.2, 2 * IN_Z], xform([x, H - 0.1, 0]));
+  }
+}
+
+/**
+ * Boards laid flat, from y0 up to y1, over a rectangle [x0, x1, z0, z1] with holes in it. Their grain goes on
+ * from one piece to the next (and to whatever else is cut from the same boards with projectUV).
+ */
+function plates(b, level, key, whole, y0, y1, shade, holes = [], tile = 1.2) {
+  for (const [x0, x1, z0, z1] of cutOut(whole, holes)) {
+    const size = [x1 - x0, y1 - y0, z1 - z0], at = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+    b.add(key, projectUV(box(...size, tile).translate(...at), tile), null, shade);
+    level.solidBox(size, xform(at));
   }
 }
 
 // ---------- porch ----------
 
 export function buildPorch(b, level) {
-  const { z0, z1, x0, x1, top, postZ, posts } = PORCH, S = solids(b, level);
+  const { z0, z1, x0, x1, top, postZ, posts, gap } = PORCH, S = solids(b, level);
   // Deck on a log sill.
   b.add('floor', box(x1 - x0, top, z1 - z0, 1.2), xform([0, top / 2, (z0 + z1) / 2]), 0.7);
   level.addCollider(new BoxCollider(new THREE.Vector3(0, top / 2, (z0 + z1) / 2), new THREE.Vector3((x1 - x0) / 2, top / 2, (z1 - z0) / 2)));
   b.add('trim', box(x1 - x0, top + 0.005, 0.05, 0.6), xform([0, (top + 0.005) / 2, z1 - 0.025]), 0.45);
   // Posts, a beam, and the tin roof sloping off the wall.
-  const roofIn = 2.3, roofOut = 2.02, zEdge = z1 + 0.25;
+  const roofIn = H - 0.32, roofOut = H - 0.6, zEdge = z1 + 0.25;
   const roofY = (z) => roofIn + (roofOut - roofIn) * (z - z0) / (zEdge - z0);
   for (const x of posts) {
     const h = roofY(postZ) - 0.12 - top;
@@ -257,15 +290,13 @@ export function buildPorch(b, level) {
       S.box('trim', [0.035, 0.64, 0.035], xform([x, 0.585, z], [0, 0, jitter(0.03)]), 0.5);
     }
   };
-  rail(posts[0], postZ, posts[1], postZ);
-  rail(posts[2], postZ, posts[3], postZ);
-  rail(posts[0], z0 + 0.05, posts[0], postZ);
-  rail(posts[3], z0 + 0.05, posts[3], postZ);
+  posts.forEach((x, i) => { if (i && x !== gap[1]) rail(posts[i - 1], postZ, x, postZ); });
+  for (const x of [posts[0], posts[posts.length - 1]]) rail(x, z0 + 0.05, x, postZ);
   // A step down in front of the door.
   S.box('boards', [1.3, 0.04, 0.35], xform([PORCH.stepX, 0.02, z1 + 0.2]), 0.6, 1.2);
 
   // Rocking chair at the far end, and a bucket.
-  const chair = xform([-2.35, top, z0 + 0.8], [0, 0.5, 0]), C = solids(b, level, chair);
+  const chair = xform([x0 + 1.1, top, z0 + 0.8], [0, 0.5, 0]), C = solids(b, level, chair);
   for (const s of [-1, 1]) {
     // The runners: an arc, made solid as a string of short round lengths.
     const runner = new THREE.TorusGeometry(0.55, 0.02, 4, 10, 1.1).rotateZ(-Math.PI / 2 - 0.55).rotateY(Math.PI / 2);
@@ -277,37 +308,44 @@ export function buildPorch(b, level) {
   }
   C.box('plank', [0.5, 0.04, 0.45], xform([0, 0.44, 0]), 0.6, 0.5);
   C.box('plank', [0.46, 0.45, 0.03], xform([0, 0.78, -0.26], [-0.18, 0, 0]), 0.6, 0.5);
-  level.solidPost([2.8, top, z0 + 0.35], [2.8, top + 0.28, z0 + 0.35], 0.12, 0.15);
+  const bx = x1 - 0.98;
+  level.solidPost([bx, top, z0 + 0.35], [bx, top + 0.28, z0 + 0.35], 0.12, 0.15);
   const bucket = new THREE.CylinderGeometry(0.15, 0.12, 0.28, 10, 1, true);
-  b.add('paint', bucket, xform([2.8, top + 0.14, z0 + 0.35]), 0x4a4d50);
-  b.add('paint', new THREE.CircleGeometry(0.12, 10).rotateX(-Math.PI / 2), xform([2.8, top + 0.005, z0 + 0.35]), 0x1a1a1a);
+  b.add('paint', bucket, xform([bx, top + 0.14, z0 + 0.35]), 0x4a4d50);
+  b.add('paint', new THREE.CircleGeometry(0.12, 10).rotateX(-Math.PI / 2), xform([bx, top + 0.005, z0 + 0.35]), 0x1a1a1a);
   // A lantern hanging by the door; it glows while the power is on.
-  b.add('paint', new THREE.CylinderGeometry(0.004, 0.004, 0.18, 3), xform([1.7, roofY(z0 + 0.45) - 0.12, z0 + 0.45]), 0x222222);
+  const lx = DOOR_X + 0.9, ly = 1.9, hook = roofY(z0 + 0.45) - 0.02;
+  b.add('paint', new THREE.CylinderGeometry(0.004, 0.004, hook - ly - 0.1, 3), xform([lx, (hook + ly + 0.1) / 2, z0 + 0.45]), 0x222222);
   const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.16, 8), new THREE.MeshBasicMaterial({ color: 0xffc070 }));
-  lantern.position.set(1.7, roofY(z0 + 0.45) - 0.33, z0 + 0.45);
-  S.box('paint', [0.14, 0.03, 0.14], xform([1.7, lantern.position.y + 0.1, z0 + 0.45]), 0x2a2a2a, 0.2);
-  S.box('paint', [0.15, 0.03, 0.15], xform([1.7, lantern.position.y - 0.095, z0 + 0.45]), 0x2a2a2a, 0.2);
-  level.solidPost([1.7, lantern.position.y - 0.08, z0 + 0.45], [1.7, lantern.position.y + 0.08, z0 + 0.45], 0.055, 0.05, { thin: true });
+  lantern.position.set(lx, ly, z0 + 0.45);
+  S.box('paint', [0.14, 0.03, 0.14], xform([lx, ly + 0.1, z0 + 0.45]), 0x2a2a2a, 0.2);
+  S.box('paint', [0.15, 0.03, 0.15], xform([lx, ly - 0.095, z0 + 0.45]), 0x2a2a2a, 0.2);
+  level.solidPost([lx, ly - 0.08, z0 + 0.45], [lx, ly + 0.08, z0 + 0.45], 0.055, 0.05, { thin: true });
   return { lantern, top };
 }
 
 // ---------- outside ----------
 
 export function buildYard(b, level) {
-  // A worn path from the porch out to the trees, and bare dirt around the cabin (the ground itself
-  // comes with the woods).
-  const apron = new THREE.PlaneGeometry(2 * OUT_X + 2.6, 2 * OUT_Z + 4.2, 8, 8).rotateX(-Math.PI / 2);
-  const p = apron.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), z = p.getZ(i);
-    const edge = Math.abs(x) > OUT_X + 1.1 || Math.abs(z) > OUT_Z + 1.9;
-    if (edge) p.setXYZ(i, x * (0.9 + rnd() * 0.25), 0, z * (0.9 + rnd() * 0.2));
+  // Bare dirt all round the cabin, but not under it, with an uneven edge. (The ground itself comes with the woods.)
+  const span = (from, to, n) => Array.from({ length: n + 1 }, (_, i) => from + (to - from) * i / n);
+  const wx = OUT_X - 0.15, wz = OUT_Z - 0.15; // just under the walls
+  const xs = [-OUT_X - 1.3, ...span(-wx, wx, 8), OUT_X + 1.3], zs = [-OUT_Z - 1.5, ...span(-wz, wz, 7), OUT_Z + 1.4, OUT_Z + 2.7];
+  const at = zs.map((z, j) => xs.map((x, i) => {
+    const edge = i === 0 || j === 0 || i === xs.length - 1 || j === zs.length - 1;
+    return edge ? [x * (0.93 + rnd() * 0.19), 0.002, z * (0.93 + rnd() * 0.15)] : [x, 0.002, z];
+  })), corners = [];
+  for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
+    if (i > 0 && i < 9 && j > 0 && j < 8) continue;
+    const a = at[j][i], c = at[j + 1][i], d = at[j][i + 1], e = at[j + 1][i + 1];
+    corners.push(a, c, d, d, c, e);
   }
-  apron.translate(0, 0.002, 0.6);
+  const apron = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(corners.flat(), 3));
   b.add('dirt', projectUV(apron, 1.5), null, 0.8);
+  // And a worn path from the porch out to the trees.
   for (let i = 0; i < 7; i++) {
     const g = new THREE.CircleGeometry(0.55 + rnd() * 0.2, 9).rotateX(-Math.PI / 2).scale(1, 1, 1.9);
-    g.rotateY(jitter(0.3)).translate(0.8 + jitter(0.4), 0.003, OUT_Z + 2.6 + i * 1.5);
+    g.rotateY(jitter(0.3)).translate(PORCH.stepX + jitter(0.4), 0.003, OUT_Z + 2.6 + i * 1.5);
     b.add('dirt', projectUV(g, 1.5), null, 0.75 + rnd() * 0.1);
   }
   // Flat stones under the corners.
@@ -328,58 +366,58 @@ export function buildYard(b, level) {
   };
   stack(0.62, 2.1, 0.95, 1.05);
   stack(0.52, 0.25, 0.8, 2.2, cx + 0.02); // shoulder
-  stack(0.46, 2.4, 0.62, 3.4, cx + 0.04);
+  stack(0.46, CHIMNEY.top - 2.3, 0.62, CHIMNEY.top / 2 + 1.05, cx + 0.04);
   b.add('stone', projectUV(box(0.56, 0.08, 0.72, 1).translate(cx + 0.04, CHIMNEY.top - 0.06, cz), 1), null, 0.65);
-  b.add('paint', box(0.26, 0.02, 0.36, 1), xform([cx + 0.04, 4.69, cz]), 0x0a0a0a);
-  level.solidBox([0.56, 0.1, 0.72], xform([cx + 0.04, 4.65, cz]));
+  b.add('paint', box(0.26, 0.02, 0.36, 1), xform([cx + 0.04, CHIMNEY.top - 0.01, cz]), 0x0a0a0a);
+  level.solidBox([0.56, 0.1, 0.72], xform([cx + 0.04, CHIMNEY.top - 0.05, cz]));
 
   // Firewood stacked under the eave along the right wall.
-  const S = solids(b, level), wx = OUT_X + 0.32;
+  const S = solids(b, level), fx = OUT_X + 0.32, fz = 1.05;
   for (let row = 0; row < 6; row++) {
     for (let i = 0; i < 9; i++) {
-      const z = 0.75 + i * 0.165 + (row % 2) * 0.08, r = 0.065 + rnd() * 0.02;
-      if (z > 2.25) continue;
+      const u = 0.13 + i * 0.165 + (row % 2) * 0.08, r = 0.065 + rnd() * 0.02;
+      if (u > 1.63) continue;
       const len = 0.42 + rnd() * 0.06;
-      S.log(r, len, xform([wx + jitter(0.03), 0.08 + row * 0.14, z], [0, 0, Math.PI / 2]), 0.75 + rnd() * 0.25, 0.8 + rnd() * 0.2, { tile: 0.5, radial: 7 });
+      S.log(r, len, xform([fx + jitter(0.03), 0.08 + row * 0.14, fz + u], [0, 0, Math.PI / 2]), 0.75 + rnd() * 0.25, 0.8 + rnd() * 0.2, { tile: 0.5, radial: 7 });
     }
   }
-  for (const z of [0.62, 2.35]) S.box('log', [0.06, 0.95, 0.06], xform([wx, 0.47, z]), 0.55, 1);
-  level.solidBox([0.3, 0.74, 1.4], xform([wx, 0.4, 1.47])); // and nobody sees through the pile
+  for (const u of [0, 1.73]) S.box('log', [0.06, 0.95, 0.06], xform([fx, 0.47, fz + u]), 0.55, 1);
+  level.solidBox([0.3, 0.74, 1.4], xform([fx, 0.4, fz + 0.85])); // and nobody sees through the pile
   // Chopping block with the axe still in it.
-  const block = log(0.27, 0.5, { tile: 0.6, radial: 10, rTop: 0.25 });
-  b.addLog('firewood', 'logEnd', block, xform([4.6, 0.25, 1.3]), 0.8);
-  level.solidPost([4.6, 0, 1.3], [4.6, 0.5, 1.3], 0.265, 0.245);
-  const h = between([4.58, 0.52, 1.33], [4.78, 1.02, 1.5]);
+  const block = log(0.27, 0.5, { tile: 0.6, radial: 10, rTop: 0.25 }), [ax, az] = BLOCK;
+  b.addLog('firewood', 'logEnd', block, xform([ax, 0.25, az]), 0.8);
+  level.solidPost([ax, 0, az], [ax, 0.5, az], 0.265, 0.245);
+  const haft = [[ax - 0.02, 0.52, az + 0.03], [ax + 0.18, 1.02, az + 0.2]], head = xform([ax - 0.02, 0.52, az + 0.01], [0.6, 0.2, 0.3]), h = between(...haft);
   b.add('plank', new THREE.CylinderGeometry(0.018, 0.022, h.length, 6), h.matrix, 0.6);
-  b.add('paint', box(0.03, 0.12, 0.17, 0.2), xform([4.58, 0.52, 1.31], [0.6, 0.2, 0.3]), 0x3a3c3e);
-  level.solidPost([4.58, 0.52, 1.33], [4.78, 1.02, 1.5], 0.022, 0.018, { thin: true });
-  level.solidBox([0.03, 0.12, 0.17], xform([4.58, 0.52, 1.31], [0.6, 0.2, 0.3]), { thin: true });
+  b.add('paint', box(0.03, 0.12, 0.17, 0.2), head, 0x3a3c3e);
+  level.solidPost(...haft, 0.022, 0.018, { thin: true });
+  level.solidBox([0.03, 0.12, 0.17], head, { thin: true });
 
   // Rain barrel at the back corner.
-  const barrel = log(0.3, 0.85, { tile: 0.8, radial: 12, rTop: 0.29 });
-  b.add('boards', barrel.side, xform([OUT_X + 0.42, 0.425, -OUT_Z - 0.4]), 0.55);
-  b.add('paint', new THREE.CircleGeometry(0.28, 12).rotateX(-Math.PI / 2), xform([OUT_X + 0.42, 0.8, -OUT_Z - 0.4]), 0x0b0f12);
-  for (const y of [0.15, 0.7]) b.add('paint', new THREE.CylinderGeometry(0.31, 0.31, 0.04, 12, 1, true), xform([OUT_X + 0.42, y, -OUT_Z - 0.4]), 0x3a3634);
-  level.solidPost([OUT_X + 0.42, 0, -OUT_Z - 0.4], [OUT_X + 0.42, 0.85, -OUT_Z - 0.4], 0.305, 0.295);
+  const barrel = log(0.3, 0.85, { tile: 0.8, radial: 12, rTop: 0.29 }), [rx, rz] = BARREL;
+  b.add('boards', barrel.side, xform([rx, 0.425, rz]), 0.55);
+  b.add('paint', new THREE.CircleGeometry(0.28, 12).rotateX(-Math.PI / 2), xform([rx, 0.8, rz]), 0x0b0f12);
+  for (const y of [0.15, 0.7]) b.add('paint', new THREE.CylinderGeometry(0.31, 0.31, 0.04, 12, 1, true), xform([rx, y, rz]), 0x3a3634);
+  level.solidPost([rx, 0, rz], [rx, 0.85, rz], 0.305, 0.295);
 }
 
 // ---------- inside ----------
 
 /** The table: where it stands, and the matrix that places things on it (its front faces the room). */
 export const TABLE = (() => {
-  const x = IN_X - 0.4, z = -1.25;
+  const x = IN_X - 0.4, z = -1.9;
   return { x, z, y: 0.75, matrix: xform([x, 0, z], [0, -Math.PI / 2, 0]) };
 })();
 
 export function buildInterior(b, level) {
-  const F = 0.05, S = solids(b, level); // F: floor height
-  b.add('floor', box(2 * IN_X + 0.02, 0.05, 2 * IN_Z + 0.02, 1.2), xform([0, F - 0.025, 0]), 0.85);
-  // Rag rug in the middle of the room (fringe cut out by the texture's alpha).
-  const rug = new THREE.PlaneGeometry(1.35, 2.0).rotateX(-Math.PI / 2).rotateY(Math.PI / 2 + 0.06);
-  b.add('rug', rug, xform([0.15, F + 0.012, 0.25]), 0.85);
+  const F = FLOOR, S = solids(b, level);
+  plates(b, level, 'floor', [-IN_X - 0.01, IN_X + 0.01, -IN_Z - 0.01, IN_Z + 0.01], 0, F, 0.85);
+  // Rag rug before the hearth (fringe cut out by the texture's alpha).
+  const rug = new THREE.PlaneGeometry(1.35, 2.0).rotateX(-Math.PI / 2).rotateY(0.07);
+  b.add('rug', rug, xform([-3.02, F + 0.012, STOVE.z - 0.1]), 0.85);
 
-  // The table stands against the right wall between the two windows, clear of the doors, with the
-  // note, someone's last meal and a candle stub on it.
+  // The table stands against the right wall, clear of the window and the doors, with the note,
+  // someone's last meal and a candle stub on it.
   const table = solids(b, level, TABLE.matrix), ty = TABLE.y;
   table.box('plank', [1.3, 0.06, 0.72], xform([0, ty - 0.03, 0]), 0.7, 1);
   for (const [dx, dz] of [[-0.56, -0.28], [0.56, -0.28], [-0.56, 0.28], [0.56, 0.28]]) table.box('plank', [0.07, ty - 0.06, 0.07], xform([dx, (ty - 0.06) / 2 + F * 0.5, dz]), 0.6);
@@ -403,20 +441,20 @@ export function buildInterior(b, level) {
     for (const y of [0.68, 0.86]) piece([0.38, 0.06, 0.025], [0, y, -0.185], 0.6);
   };
   chair(TABLE.x - 0.63, TABLE.z + 0.34, Math.PI / 2 + 0.3, false);
-  chair(-0.12, -0.72, 1.1, true);
+  chair(2.45, -1.35, 1.1, true);
 
   // A brick hearth against the chimney wall, for the stove (stove.js).
-  const sz = 1.35;
+  const sz = STOVE.z;
   b.add('brick', projectUV(box(1.0, 0.05, 1.05, 1).translate(-IN_X + 0.5, F + 0.025, sz), 1), null, 0.75);
   b.add('brick', projectUV(box(0.06, 1.3, 1.05, 1).translate(-IN_X + 0.03, F + 0.65, sz), 1), null, 0.7);
   level.solidBox([1.0, 0.05, 1.05], xform([-IN_X + 0.5, F + 0.025, sz]));
   level.solidBox([0.06, 1.3, 1.05], xform([-IN_X + 0.03, F + 0.65, sz]));
   // Firewood box by the stove, right against the logs of the wall (a hand gets stuck in a gap).
-  S.box('plank', [0.42, 0.3, 0.36], xform([-IN_X + 0.21, F + 0.15, 2.06]), 0.6, 0.6, { thin: false });
-  for (let i = 0; i < 5; i++) S.log(0.05, 0.4, xform([-IN_X + 0.24 + jitter(0.06), F + 0.33 + (i % 2) * 0.05, 1.96 + i * 0.05], [0, jitter(0.3), Math.PI / 2]), 0.85, 0.85, { tile: 0.5, radial: 6 });
+  S.box('plank', [0.42, 0.3, 0.36], xform([-IN_X + 0.21, F + 0.15, sz + 0.71]), 0.6, 0.6, { thin: false });
+  for (let i = 0; i < 5; i++) S.log(0.05, 0.4, xform([-IN_X + 0.24 + jitter(0.06), F + 0.33 + (i % 2) * 0.05, sz + 0.61 + i * 0.05], [0, jitter(0.3), Math.PI / 2]), 0.85, 0.85, { tile: 0.5, radial: 6 });
 
   // Bed in the front-right corner: frame, thin mattress, a grimy blanket half off it.
-  const bx = IN_X - 0.45, bz = 1.55;
+  const { x: bx, z: bz } = BED;
   // Open underneath, for whatever hides there.
   for (const [dx, dz, hh] of [[-0.38, -0.85, 0.55], [0.38, -0.85, 0.55], [-0.38, 0.85, 0.85], [0.38, 0.85, 0.85]]) S.box('plank', [0.07, hh, 0.07], xform([bx + dx, F + hh / 2, bz + dz]), 0.6);
   for (const dx of [-0.38, 0.38]) S.box('plank', [0.05, 0.14, 1.7], xform([bx + dx, F + 0.32, bz]), 0.55);
@@ -427,7 +465,7 @@ export function buildInterior(b, level) {
   S.box('fabric', [0.04, 0.36, 0.8], xform([bx - 0.43, F + 0.36, bz - 0.3], [0, 0.08, 0.12]), 0xa8584a);
 
   // Shelves on the back wall between the door and the window: jars, cans, books, a radio.
-  const shx = 0.12, shz = -IN_Z + 0.16;
+  const shx = 0, shz = -IN_Z + 0.16;
   for (const dx of [-0.66, 0.66]) S.box('plank', [0.035, 1.95, 0.3], xform([shx + dx, F + 0.975, shz]), 0.55);
   for (const y of [0.3, 0.8, 1.3, 1.8]) S.box('plank', [1.36, 0.035, 0.3], xform([shx, F + y, shz]), 0.6);
   const jarColors = [0x7a6a2a, 0x3a5a3a, 0x8a5a2a, 0x5a3a2a, 0x9a9a7a];
@@ -461,7 +499,7 @@ export function buildInterior(b, level) {
   b.add('paint', new THREE.CircleGeometry(0.05, 10), xform([shx + 0.28, F + 1.92, shz + 0.071]), 0x9a8a6a);
 
   // Coat pegs over the head of the bed, with a coat and a hat. (The switch goes between them and the door: cabin.js.)
-  const peg = 2.27;
+  const peg = BED.x - 0.15;
   S.box('plank', [0.7, 0.07, 0.03], xform([peg, 1.62, IN_Z - 0.02]), 0.55);
   for (const x of [-0.25, 0, 0.25]) S.round('plank', 0.012, 0.012, 0.09, xform([peg + x, 1.62, IN_Z - 0.06], [Math.PI / 2 - 0.3, 0, 0]), 0.5, 5);
   S.box('fabric', [0.4, 0.8, 0.12], xform([peg - 0.23, 1.16, IN_Z - 0.1], [0.08, 0, 0.04]), 0x7a6a50, 0.6, { thin: false });
@@ -471,13 +509,92 @@ export function buildInterior(b, level) {
   // Antlers over the inside of the front door.
   for (const s of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
-      const a = between([0.8 + s * 0.04, 2.25, IN_Z - 0.05], [0.8 + s * (0.18 + i * 0.07), 2.38 + i * 0.05, IN_Z - 0.1 - i * 0.02]);
+      const a = between([DOOR_X + s * 0.04, 2.31, IN_Z - 0.05], [DOOR_X + s * (0.18 + i * 0.07), 2.44 + i * 0.05, IN_Z - 0.1 - i * 0.02]);
       S.round('paint', 0.015, 0.008, a.length, a.matrix, 0xcfc4a8, 4);
     }
   }
-  S.box('plank', [0.16, 0.12, 0.03], xform([0.8, 2.24, IN_Z - 0.02]), 0.55, 0.5);
+  S.box('plank', [0.16, 0.12, 0.03], xform([DOOR_X, 2.3, IN_Z - 0.02]), 0.55, 0.5);
+  buildMoreFurniture(b, level);
+}
 
-  return { F };
+/** The rest of what stands along the walls. It all goes right down to the floor and right up to the logs: no gaps for a hand to get stuck in. */
+function buildMoreFurniture(b, level) {
+  const F = FLOOR, dark = 0x3b2a1c;
+  // An old armchair in the corner by the stove, turned to the fire, its stuffing coming out.
+  const A = solids(b, level, xform([-3.86, F, 3.24], [0, Math.PI * 0.79, 0])), cloth = 0x55603f, solid = { thin: false };
+  A.box('fabric', [0.52, 0.4, 0.6], xform([0, 0.2, 0.04]), 0x3e472f, 0.6, solid);
+  A.box('fabric', [0.5, 0.1, 0.56], xform([0, 0.43, 0.06], [0.05, 0, 0]), cloth, 0.5, solid);
+  A.box('fabric', [0.76, 0.92, 0.17], xform([0, 0.46, -0.3], [-0.13, 0, 0]), cloth, 0.6, solid);
+  for (const s of [-1, 1]) {
+    A.box('fabric', [0.15, 0.56, 0.66], xform([s * 0.32, 0.28, 0.02]), cloth, 0.6, solid);
+    A.box('fabric', [0.18, 0.09, 0.68], xform([s * 0.32, 0.585, 0.03], [0.03, 0, s * 0.05]), 0x4b5538, 0.4, solid);
+  }
+  for (const [x, y, z, r] of [[0.08, 0.485, 0.12, 0.4], [-0.33, 0.632, 0.25, 0.9]]) b.add('fabric', new THREE.CircleGeometry(0.07, 6).rotateX(-Math.PI / 2).scale(1.5, 1, 0.8), A.at([x, y, z], [0.05, r, 0]), 0xe6dfc9);
+  b.add('fabric', new THREE.PlaneGeometry(0.5, 0.62, 3, 3), A.at([0.1, 0.72, -0.205], [-0.13, 0, 0.12]), 0x7d3f33); // a blanket thrown over the back
+
+  // A sideboard on the front wall, between the window and the door.
+  const D = solids(b, level, xform([-0.55, F, IN_Z - 0.21], [0, Math.PI, 0]));
+  D.box('plank', [1.26, 0.8, 0.4], xform([0, 0.4, 0]), 0.42, 0.8, solid);
+  D.box('plank', [1.34, 0.045, 0.44], xform([0, 0.82, 0.01]), 0.62, 0.8, solid);
+  for (const s of [-1, 0, 1]) {
+    for (const [y, h] of [[0.68, 0.16], [0.32, 0.46]]) {
+      D.box('plank', [0.38, h, 0.018], xform([s * 0.41, y, 0.207]), 0.55, 0.6);
+      D.round('iron', 0.014, 0.014, 0.03, xform([s * 0.41 + (h > 0.2 ? 0.14 * (s || 1) : 0), y + (h > 0.2 ? 0.1 : 0), 0.225], [Math.PI / 2, 0, 0]), 0x6b5a38, 6);
+    }
+  }
+  const on = 0.8425;
+  D.round('paint', 0.15, 0.21, 0.1, xform([0.34, on + 0.05, 0.01]), 0xb9bcb4, 12, solid); // an enamel basin
+  b.add('paint', new THREE.CircleGeometry(0.19, 12).rotateX(-Math.PI / 2), D.at([0.34, on + 0.101, 0.01]), 0x4d3326); // (what's in it has dried)
+  D.round('paint', 0.07, 0.05, 0.2, xform([-0.02, on + 0.1, -0.05]), 0x9aa39f, 10); // its jug
+  D.round('paint', 0.075, 0.075, 0.03, xform([-0.42, on + 0.015, 0]), 0x3a3224, 10); // an oil lamp with no oil in it
+  D.round('paint', 0.065, 0.03, 0.09, xform([-0.42, on + 0.075, 0]), 0x4a4330, 10);
+  D.round('glass', 0.035, 0.028, 0.18, xform([-0.42, on + 0.21, 0]), 0xffffff, 8);
+  D.round('paint', 0.03, 0.03, 0.09, xform([-0.24, on + 0.045, 0.1]), 0x5a2a1a, 8); // pill bottles
+  D.round('paint', 0.024, 0.024, 0.07, xform([-0.17, on + 0.035, 0.06]), 0x6a3018, 8);
+
+  // A tall cupboard in the back right corner. Its doors are nailed shut.
+  const cw = 0.9, cd = 0.5, C = solids(b, level, xform([IN_X - cw / 2, F, -IN_Z + cd / 2]));
+  C.box('plank', [cw, 1.95, cd], xform([0, 0.975, 0]), 0.4, 0.9, solid);
+  C.box('plank', [cw, 0.06, cd + 0.05], xform([0, 1.98, 0.025]), 0.55, 0.9, solid);
+  for (const s of [-1, 1]) {
+    C.box('boards', [cw / 2 - 0.05, 1.76, 0.02], xform([s * (cw / 4 - 0.01), 0.98, cd / 2 + 0.01]), 0.62, 1.2);
+    C.round('iron', 0.016, 0.016, 0.035, xform([s * 0.05, 1.02, cd / 2 + 0.035], [Math.PI / 2, 0, 0]), 0x3a3633, 6);
+  }
+  for (const [y, tilt] of [[1.4, 0.1], [0.62, -0.13]]) C.box('boards', [0.82, 0.13, 0.024], xform([0, y, cd / 2 + 0.032], [0, 0, tilt]), 0.85, 0.7);
+
+  // A trunk at the foot of the bed.
+  const K = solids(b, level, xform([BED.x, F, BED.z - 1.115]));
+  K.box('plank', [0.8, 0.32, 0.44], xform([0, 0.16, 0]), dark, 0.8, solid);
+  K.box('plank', [0.84, 0.1, 0.46], xform([0, 0.37, 0]), 0x4a3524, 0.8, solid);
+  for (const x of [-0.27, 0.27]) K.box('iron', [0.05, 0.43, 0.475], xform([x, 0.215, 0]), 0x2b2724, 0.5);
+  K.box('iron', [0.09, 0.11, 0.02], xform([0, 0.31, -0.23]), 0x54462c, 0.5);
+
+  // A bench by the front door, for pulling boots on, with a pair still under it, and a saw on the wall above.
+  const N = solids(b, level, xform([3.0, F, IN_Z - 0.18]));
+  N.box('plank', [1.3, 0.05, 0.36], xform([0, 0.435, 0]), 0.6, 0.8, solid);
+  for (const s of [-1, 1]) N.box('plank', [0.05, 0.41, 0.34], xform([s * 0.58, 0.205, 0]), 0.5, 0.6, solid);
+  N.box('plank', [1.11, 0.41, 0.03], xform([0, 0.205, 0.155]), 0.38, 0.8, solid);
+  for (const [x, yaw] of [[-0.2, 0.15], [-0.05, -0.1]]) {
+    const at = xform([x, 0, -0.02], [0, yaw, 0]), boot = solids(b, level, N.at([0, 0, 0]).multiply(at));
+    boot.box('paint', [0.1, 0.09, 0.27], xform([0, 0.045, -0.02]), 0x1d1712, 0.3);
+    boot.round('paint', 0.052, 0.058, 0.2, xform([0, 0.18, 0.055]), 0x231b15, 8);
+  }
+  const blade = new THREE.Shape([[-0.62, 0.04], [0.62, 0.04], [0.62, -0.02], ...Array.from({ length: 25 }, (_, i) => [0.6 - i * 0.05, i % 2 ? -0.075 : -0.05]), [-0.62, -0.02]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const saw = new THREE.ExtrudeGeometry(blade, { depth: 0.006, bevelEnabled: false });
+  b.add('paint', saw, xform([3.0, 1.74, IN_Z - 0.016], [0, 0, 0.03]), 0x4a3a30);
+  level.solidBox([1.24, 0.1, 0.012], xform([3.0, 1.73, IN_Z - 0.012], [0, 0, 0.03]), { thin: true });
+  for (const s of [-1, 1]) level.solidPost(...grip(b, [3.0 + s * 0.6, 1.71 + s * 0.02, IN_Z - 0.022]), 0.016, 0.016, { thin: true });
+
+  // A picture hung crooked over the sideboard, its glass gone.
+  const P = solids(b, level, xform([-0.55, 1.62, IN_Z - 0.015], [0, Math.PI, 0.07]));
+  for (const s of [-1, 1]) { P.box('trim', [0.62, 0.05, 0.03], xform([0, s * 0.205, 0]), 0.5, 0.5); P.box('trim', [0.05, 0.36, 0.03], xform([s * 0.285, 0, 0]), 0.5, 0.5); }
+}
+
+/** One of the handles of the two-man saw on the wall: returns its ends. */
+function grip(b, [x, y, z]) {
+  const ends = [[x, y - 0.06, z], [x, y + 0.11, z]], g = between(...ends);
+  b.add('plank', new THREE.CylinderGeometry(0.016, 0.016, g.length, 6), g.matrix, 0.6);
+  return ends;
 }
 
 /** A curtain pair and rod for a window (inside face). */
@@ -532,7 +649,7 @@ export function paperProps(group) {
       if (d < 19) { g.strokeStyle = 'rgba(150,20,10,0.85)'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 3, y + 2); g.lineTo(x + cw - 4, y + ch - 4); g.moveTo(x + cw - 4, y + 2); g.lineTo(x + 3, y + ch - 4); g.stroke(); }
     }
   }, { px: 340 });
-  cal.position.set(-2.3, 1.5, -IN_Z + 0.004);
+  cal.position.set(-3.2, 1.5, -IN_Z + 0.004);
   group.add(cal);
 
   const photo = paintedPanel(0.22, 0.28, (g, W, H) => {
@@ -545,7 +662,7 @@ export function paperProps(group) {
     g.strokeStyle = 'rgba(220,210,190,0.8)'; g.lineWidth = 3; // one face scratched out
     for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(W * 0.43 + Math.random() * W * 0.14, H * 0.36 + Math.random() * H * 0.06); g.lineTo(W * 0.43 + Math.random() * W * 0.14, H * 0.36 + Math.random() * H * 0.06); g.stroke(); }
   }, { px: 220 });
-  photo.position.set(IN_X - 0.002, 1.6, 0.95);
+  photo.position.set(IN_X - 0.002, 1.6, 1.5);
   photo.rotation.y = -Math.PI / 2;
   photo.rotation.z = 0.04;
   group.add(photo);

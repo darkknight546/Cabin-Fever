@@ -15,16 +15,11 @@ const { placeDead } = await import('../src/levels/dead.js');
 const { placeCrates } = await import('../src/levels/crates.js');
 const { placeMatrix } = await import('../src/levels/forest.js');
 const { layoutForest, walkingRound, distanceToPath, downPath, alongPath } = await import('../src/levels/forest-layout.js');
-const { GENERATOR, STAKES, TRAIL } = await import('../src/levels/generator.js');
+const { GENERATOR, STAKES, TRAIL, WOODS } = await import('../src/levels/generator.js');
 const { Flies } = await import('../src/levels/flies.js');
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), { hypot, sin, cos } = Math;
-const layout = layoutForest({ // as in levels/cabin.js
-  radius: 120, seed: 7,
-  exclude: (x, z, pad = 0.6) => x > -4.3 - pad && x < 5.3 + pad && z > -4 - pad && z < 4.9 + pad,
-  reserve: [[GENERATOR.x, GENERATOR.z, GENERATOR.clearing]],
-  paths: [{ points: TRAIL, width: 2.6 }],
-});
+const layout = layoutForest(WOODS);
 const { solid, trees } = walkingRound(layout);
 const forest = { layout, trees, around: (x, z, r) => solid.filter((s) => hypot(s.x - x, s.z - z) < r + s.r) };
 const stakes = STAKES.map(([x, z]) => V(x, 0.86, z));

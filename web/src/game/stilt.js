@@ -27,7 +27,7 @@ export const STILT = {
 };
 
 const ARRIVES = 45;      // metres from everyone: it never appears nearer than this
-const NEAR = 20, FAR = 42; // how far from the middle of the cabin it wanders
+const NEAR = 22, FAR = 42; // how far from the middle of the cabin it wanders
 const CATCH = 1.2;       // metres
 const COMES = 6;         // this near, it stops hiding
 const RISES = 1.8;       // seconds it stands over you before it runs

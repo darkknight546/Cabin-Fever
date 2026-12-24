@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import * as PS1 from '../src/ps1.js';
 import { game, V, DT } from './whole.js';
 import { RoomBoard } from '../src/net/room-board.js';
+import { IN_X, IN_Z } from '../src/levels/cabin-build.js';
 
 const BACK = Math.PI; // turned round, to the front wall
 const turned = (yaw, up) => new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), yaw).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), up));
@@ -137,7 +138,7 @@ test('your shoulder and hands against the crawler at the door: shut out, it goes
 
 test('at night the woods are all but black, except for the cable to follow; round the cabin there is light', async () => {
   const g = await game({ night: 2 }), { level, director, player, ctx } = g, sky = () => ctx.scene.background.r + ctx.scene.background.g + ctx.scene.background.b;
-  const woods = V(12, 0.9, -24), yard = V(0, 1.3, 5.2), look = (at) => { player.headPos.copy(at); director._applyLook(); return sky(); };
+  const woods = V(12, 0.9, -24), yard = V(0, 1.3, 6.8), look = (at) => { player.headPos.copy(at); director._applyLook(); return sky(); };
   const shade = PS1.uniforms.uShade.value;
   g.quiet();
   const day = look(woods);
@@ -164,8 +165,8 @@ test('nothing in the cabin holds on to your hands', async () => {
   const free = (p, size, of) => world.around(p, size, 0.001, undefined, []).every((c) => !c.enabled || !c[of]);
   const clear = (a, b) => { const way = b.clone().sub(a), far = way.length(); return !world.sphereCast(a, 0.03, way.divideScalar(far), far, true); };
   let stuck = 0, all = 0, worst = 0, reaches = 0;
-  while (reaches < 60) {
-    const at = V(between(-2.5, 2.5), 0.67, between(-2, 2));
+  while (reaches < 100) {
+    const at = V(between(-IN_X, IN_X), 0.67, between(-IN_Z, IN_Z)).multiplyScalar(0.9).setY(0.67);
     if (![0, -0.225, -0.45].every((y) => free(at.clone().add(V(0, y, 0)), 0.15, 'blocksBody'))) continue;
     const yaw = between(-Math.PI, Math.PI), local = V(between(-0.1, 0.6), between(-0.5, 0.4), -between(0.3, 0.7)), goal = local.applyAxisAngle(V(0, 1, 0), yaw).add(at);
     if (!free(goal, 0.05, 'blocksHands') || !clear(at, goal)) continue;
@@ -217,14 +218,14 @@ test('an evening by hand: a plank up at a window, both nails driven home, a door
   player.loco.settings.gravity.set(0, 0, 0); // (you're up on your other hand all the while)
 
   // The top plank of the pile, by one end, over to the window next to it.
-  const window = g.way('left-window'), board = level.items.filter((i) => i.kind === 'board' && i.object.position.length() < 4).sort((a, b) => b.object.position.y - a.object.position.y)[0];
+  const window = g.way('left-window'), board = level.items.filter((i) => i.kind === 'board' && level.isInside(i.object.position)).sort((a, b) => b.object.position.y - a.object.position.y)[0];
   const end = board.object.position.clone().add(V(0, 0.06, 0.4));
   g.stand(end.clone().add(V(0.5, 0.5, 0)), LEFT);
   g.reach('right', end.clone().add(V(0, 0.1, 0)));
   g.reach('right', end);
   g.squeeze('right');
   assert.equal(right.held, board);
-  g.stand(V(-2.1, 1.3, 0), LEFT, { keep: true });
+  g.stand(window.center.clone().add(V(0.9, 0, 0)).setY(1.3), LEFT, { keep: true });
   g.reach('right', window.slots[1].pos.clone().add(V(0.15, 0.05, 0.1)).add(right.position).sub(board.object.position), 30);
   g.squeeze('right', false);
   assert.ok(board.slot?.entrance === window && board.slot.index === 1, 'let go of there, it is up');
@@ -234,7 +235,7 @@ test('an evening by hand: a plank up at a window, both nails driven home, a door
   const hammer = out(g, 'hammer');
   for (const nail of [0, 1]) {
     const at = board.nailPos(nail);
-    g.stand(V(-2.1, 1.3, at.z), LEFT, { keep: true });
+    g.stand(V(window.center.x + 0.9, 1.3, at.z), LEFT, { keep: true });
     g.reach('right', player.headPos.clone().add(V(-0.05, -0.25, 0.1)), 20, turned(LEFT, 1.35));
     const face = right.position.clone().sub(hammer.headPos).add(V(0.073, 0, 0)); // from the front of its head to your hand
     g.reach('right', at.clone().add(face).add(V(0.35, 0, 0)));
@@ -270,8 +271,8 @@ test('an evening by hand: a plank up at a window, both nails driven home, a door
   g.squeeze('right');
   g.reach('right', player.headPos.clone().add(V(0.1, -0.25, -0.15)), 30);
   assert.equal(right.held, lamp, 'in your hand');
-  g.stand(V(2.1, 1.35, 0), -LEFT, { keep: true });
-  g.reach('right', V(2.45, 1.15, 0).add(right.position).sub(lamp.object.position), 30);
+  g.stand(there.center.clone().add(V(-0.9, 0, 0)).setY(1.35), -LEFT, { keep: true });
+  g.reach('right', there.center.clone().add(V(-0.55, 0, 0)).setY(1.15).add(right.position).sub(lamp.object.position), 30);
   g.squeeze('right', false);
   assert.equal(lamp.slot?.entrance, there);
   lamp.charge = 1;

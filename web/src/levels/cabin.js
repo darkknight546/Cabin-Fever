@@ -20,7 +20,7 @@ import { Director } from '../game/director.js';
 import { loadProp } from '../models.js';
 import { FloorMap, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
-import { Generator, buildWire, GENERATOR, TRAIL } from './generator.js';
+import { Generator, buildWire, WOODS } from './generator.js';
 import { Crates } from './crates.js';
 import { Dead } from './dead.js';
 import { Remains } from './remains.js';
@@ -28,11 +28,10 @@ import { Flies } from './flies.js';
 import { Stove } from './stove.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
-  H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, CHIMNEY,
-  cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps,
+  H, T, R, FLOOR, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, BED, STOVE, CHIMNEY, CLEARING, BREAKERS, STACK, DOOR_X, BLOCK, BARREL,
+  inYard, cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps,
 } from './cabin-build.js';
 
-const FLOOR = 0.05;     // top of the cabin floor
 const WINDOW = { w: 0.9, bottom: 0.8, top: 1.72 };
 const DOOR = { w: 1.0, bottom: 0, top: 2.0 };
 const DOOR_SWING = THREE.MathUtils.degToRad(95); // a door wide open (it swings into the cabin)
@@ -58,25 +57,28 @@ const SWING = 1.6;      // ...and hurts a monster
 // Its claw, on the boards across a door: it catches on a nail this near, if it's pointing at the wood at all.
 // Then your hand has to come this far out from the door to draw the nail, and that takes at least so long (seconds).
 const CLAW = { reach: 0.05, square: 0.35, pull: 0.11, takes: 0.45 };
-// The yard around the cabin that the woods keep clear of: x0, x1, z0, z1.
-const YARD = [-4.3, 5.3, -4.0, 4.9];
 const PLAYERS = 8;      // as many as fit in a room: each has a hammer and a small flashlight of their own
 const TORCH = 16;       // how bright one of those is, shaken right up
 const DARK = 1.7;       // seconds it stays black when you die, or come back
-const BREAKERS = new THREE.Vector3(2.5, 1.17, -IN_Z); // the middle of the breaker box's back, on the back wall
 const FIRELIGHT = 0xff7a30;
-// Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1. The table, the bed, the stove, its bucket and its tools.
-const FURNITURE = [[2.1, 2.84, 0.68, 0.76, -1.92, -0.58], [1.95, 2.87, 0.43, 0.6, 0.66, 2.42], [-2.68, -2.16, 0, 0.7, 1.04, 1.66], [-2.11, -1.87, 0, 0.39, 1.63, 1.87], [-2.73, -2.54, 0, 0.73, 0.86, 1]];
+const LAMPLIGHT = { color: 0xffb060, strength: 4.4, reach: 13, decay: 1.15 }; // of one of the two lamps
+// Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1.
+const near = ({ x, z }, x0, x1, y0, y1, z0, z1) => [x + x0, x + x1, y0, y1, z + z0, z + z1];
+const FURNITURE = [
+  near(TABLE, -0.37, 0.37, 0.68, 0.76, -0.67, 0.67),
+  near(BED, -0.47, 0.45, 0.43, 0.6, -0.89, 0.87), near(BED, -0.42, 0.42, 0, 0.47, -1.35, -0.89), // and the trunk at its foot
+  near(STOVE, -0.23, 0.29, 0, 0.7, -0.31, 0.31), near(STOVE, 0.34, 0.58, 0, 0.39, 0.28, 0.52), near(STOVE, -0.28, -0.09, 0, 0.73, -0.49, -0.35), // its bucket and its tools
+];
 
 // Openings: which wall, position along it, kind. Doors hinge on one side (-1/+1 along the wall)
 // and swing inward.
 const OPENINGS = [
-  { id: 'front-door', wall: 'front', u: 0.8, kind: 'door', name: 'front door', hinge: -1 },
-  { id: 'front-window', wall: 'front', u: -1.6, kind: 'window', name: 'front window' },
-  { id: 'back-window', wall: 'back', u: 1.4, kind: 'window', name: 'back window' },
-  { id: 'back-door', wall: 'back', u: -1.2, kind: 'door', name: 'back door', hinge: 1 },
-  { id: 'left-window', wall: 'left', u: 0, kind: 'window', name: 'left window' },
-  { id: 'right-window', wall: 'right', u: 0, kind: 'window', name: 'right window' },
+  { id: 'front-door', wall: 'front', u: DOOR_X, kind: 'door', name: 'front door', hinge: -1 },
+  { id: 'front-window', wall: 'front', u: -2.4, kind: 'window', name: 'front window' },
+  { id: 'back-window', wall: 'back', u: 2.2, kind: 'window', name: 'back window' },
+  { id: 'back-door', wall: 'back', u: -2.0, kind: 'door', name: 'back door', hinge: 1 },
+  { id: 'left-window', wall: 'left', u: 0.4, kind: 'window', name: 'left window' },
+  { id: 'right-window', wall: 'right', u: 0.2, kind: 'window', name: 'right window' },
 ];
 
 const WALLS = {
@@ -103,8 +105,8 @@ export class CabinLevel extends Level {
     this.seed = seed;
     this.items = [];
     this.entrances = [];
-    this.spawn = new THREE.Vector3(0, FLOOR, 0.6);
-    this.middle = new THREE.Vector3(0, FLOOR, 0); // for anyone who's stuck (unstuck.js)
+    this.spawn = new THREE.Vector3(0.2, FLOOR, 2.2);
+    this.middle = new THREE.Vector3(0, FLOOR, 1.1); // for anyone who's stuck (unstuck.js)
 
     const mats = this.mats = cabinMaterials();
     Object.assign(mats, {
@@ -126,30 +128,21 @@ export class CabinLevel extends Level {
     buildRoof(b, this);
     const porch = buildPorch(b, this);
     buildInterior(b, this);
-    this.addCollider(new BoxCollider(new THREE.Vector3(0, FLOOR / 2, 0), new THREE.Vector3(IN_X, FLOOR / 2, IN_Z)));
     for (const e of this.entrances) if (e.kind === 'window') { curtains(b, this, e); this._sash(b, e); }
     this._lamps(b);
     this._breakerBox();
     this._switches(b);
     const stakes = buildWire(b, this);
     this.generator = new Generator(this, b);
-    this.stove = new Stove(this, new THREE.Vector3(-IN_X + 0.42, FLOOR + 0.05, 1.35), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
+    this.stove = new Stove(this, new THREE.Vector3(STOVE.x, FLOOR + 0.05, STOVE.z), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
     b.build(this.group, mats);
     paperProps(this.group);
     this.porchLamp = porch.lantern;
     this.group.add(porch.lantern);
 
-    // The woods, kept off the yard, the path out to the trees from the porch step, and the trail to
-    // the generator.
-    const path = Array.from({ length: 8 }, (_, i) => [PORCH.stepX, PORCH.z1 + 1.2 + i * 1.5, 1.3]);
-    this.forest = buildForest(this, {
-      radius: 120, seed: 7,
-      exclude: (x, z, pad = 0.6) => x > YARD[0] - pad && x < YARD[1] + pad && z > YARD[2] - pad && z < YARD[3] + pad,
-      reserve: [...path, [GENERATOR.x, GENERATOR.z, GENERATOR.clearing]],
-      paths: [{ points: TRAIL, width: 2.6 }],
-    });
+    this.forest = buildForest(this, WOODS);
     this.generator.block(this.forest);
-    for (const [x, z, r] of [[4.6, 1.3, 0.27], [3.55, -3.03, 0.31], [-3.5, 1.35, 0.45]]) this.forest.block(x, z, r); // chopping block, rain barrel, chimney
+    for (const [x, z, r] of [[...BLOCK, 0.27], [...BARREL, 0.31], [CHIMNEY.x, CHIMNEY.z, 0.45]]) this.forest.block(x, z, r);
 
     this._ways();
     this._items();
@@ -170,7 +163,7 @@ export class CabinLevel extends Level {
       porch: [PORCH.x0, PORCH.x1, PORCH.z0, PORCH.z1],
       gate: { x: PORCH.stepX, z: PORCH.z1 + 0.7 },
       porchIn: { x: PORCH.stepX, z: PORCH.z1 - 0.5 },
-      gap: [PORCH.posts[1], PORCH.posts[2], PORCH.postZ],
+      gap: [...PORCH.gap, PORCH.postZ],
     };
     const body = 0.24, near = [];
     const floor = new FloorMap([-IN_X, IN_X, -IN_Z, IN_Z], (x, z) => {
@@ -640,17 +633,17 @@ export class CabinLevel extends Level {
   _lamps(b) {
     this.lamps = [];
     const beam = H - 0.2, S = solids(b, this);
-    for (const x of [-1.5, 1.5]) {
-      const y = 2.04, z = 0.0;
+    for (const x of [-2.6, 2.6]) {
+      const y = 2.16, z = 0.0;
       b.add('paint', new THREE.CylinderGeometry(0.005, 0.005, beam - (y + 0.13), 3), xform([x, (beam + y + 0.13) / 2, z]), 0x141414);
       S.round('paint', 0.02, 0.02, 0.04, xform([x, y + 0.13, z]), 0x1e1e1e, 6);
       S.round('paint', 0.16, 0, 0.1, xform([x, y + 0.06, z]), 0x30443a, 12); // enamel shade
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), this.mats.lamp);
       bulb.position.set(x, y, z);
-      const light = new THREE.PointLight(0xffb060, 3, 9, 1.4);
+      const light = new THREE.PointLight(LAMPLIGHT.color, LAMPLIGHT.strength, LAMPLIGHT.reach, LAMPLIGHT.decay);
       light.position.set(x, y - 0.12, z);
       this.group.add(bulb, light);
-      this.lamps.push({ bulb, light, base: 3, home: light.position.clone() });
+      this.lamps.push({ bulb, light, home: light.position.clone() });
     }
   }
 
@@ -722,15 +715,14 @@ export class CabinLevel extends Level {
       this.addCollider(b.hitbox);
       this.items.push(b);
     };
-    // A stack of boards inside, along the left wall...
-    for (let i = 0; i < 5; i++) lay(-2.66, FLOOR + 0.021 + i * 0.042, -1.4, Math.PI / 2 + 0.1 * (i % 2));
+    // A stack of boards inside...
+    for (let i = 0; i < 5; i++) lay(STACK.x, FLOOR + 0.021 + i * 0.042, STACK.z, Math.PI / 2 + 0.1 * (i % 2));
     // ...and more out in the clearing for whoever goes to get them at dusk.
     const rnd = seeded(3);
     for (let i = 0, placed = 0; placed < 9 && i < 60; i++) {
-      const a = placed / 9 * Math.PI * 2 + rnd() * 0.5, d = 5.2 + rnd() * 3.8;
-      const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      if (x > YARD[0] && x < YARD[1] && z > YARD[2] && z < YARD[3]) continue;
-      lay(x, 0.021, z, rnd() * 3);
+      const p = this._strewn(placed / 9 * Math.PI * 2 + rnd() * 0.5, rnd());
+      if (!p) continue;
+      lay(p.x, 0.021, p.z, rnd() * 3);
       placed++;
     }
     // Still more in the crates out in the woods.
@@ -756,6 +748,12 @@ export class CabinLevel extends Level {
     this.place.visible = false;
     this.group.add(this.place);
     this._fitBoards();
+  }
+
+  /** A spot in the clearing for a board: which way from the cabin, and how far out (0 to 1). None if that's in the yard. */
+  _strewn(angle, far) {
+    const d = CLEARING - 3 + far * 3.8, x = Math.cos(angle) * d, z = Math.sin(angle) * d;
+    return inYard(x, z) ? null : { x, z };
   }
 
   /** Every board's hitbox to where the board is now. */
@@ -786,7 +784,7 @@ export class CabinLevel extends Level {
     let brightest = 0;
     for (const l of this.lamps) {
       const f = on ? (1 - flicker * Math.random()) * dim : 0;
-      l.light.intensity = l.base * f;
+      l.light.intensity = LAMPLIGHT.strength * f;
       l.bulb.material = f > 0.3 ? this.mats.lamp : this.mats.lampOff;
       brightest = Math.max(brightest, f);
     }
@@ -798,9 +796,9 @@ export class CabinLevel extends Level {
     const { light } = lent, spark = this.doors.reduce((s, e) => s ?? e.shock.shine(eye), null);
     const flash = spark ? null : this.flashlight.shine(eye), away = eye.distanceTo(this.generator.lampPos) < 32;
     light.position.copy(spark?.at ?? flash?.at ?? (away ? this.generator.lampPos : lent.home));
-    light.color.setHex(0xffb060);
-    light.distance = flash ? 36 : 9;
-    light.decay = flash ? 1.1 : 1.4;
+    light.color.setHex(LAMPLIGHT.color);
+    light.distance = flash ? 36 : spark || away ? 9 : LAMPLIGHT.reach;
+    light.decay = flash ? 1.1 : spark || away ? 1.4 : LAMPLIGHT.decay;
     if (spark) {
       light.color.copy(SPARK);
       light.intensity = 7 * spark.k;
@@ -1071,10 +1069,9 @@ export class CabinLevel extends Level {
       if (it.kind !== 'board' || !it.broken || it.crate || it.slot || it.heldBy) continue;
       it.repair();
       for (let i = 0; i < 30; i++) {
-        const a = rnd() * Math.PI * 2, d = 5.2 + rnd() * 3.8;
-        const x = Math.cos(a) * d, z = Math.sin(a) * d;
-        if (x > YARD[0] && x < YARD[1] && z > YARD[2] && z < YARD[3]) continue;
-        it.object.position.set(x, 0.021, z);
+        const p = this._strewn(rnd() * Math.PI * 2, rnd());
+        if (!p) continue;
+        it.object.position.set(p.x, 0.021, p.z);
         break;
       }
       it.object.rotation.set(0, rnd() * 3, 0);

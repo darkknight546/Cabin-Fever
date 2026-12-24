@@ -38,7 +38,7 @@ const LANDS = 0.22;      // seconds into its strike that the blow lands
 const CLIMB = 3.4;       // seconds to come through a window
 const GATHERS = 1.4;     // seconds it takes to straighten up and look round once it's in
 const AFTER = 2.6;       // ...and to look up again from somebody it has caught
-const ROAM = 16;         // one that hasn't been in goes after anyone this near the middle of the cabin
+const ROAM = 18;         // one that hasn't been in goes after anyone this near the middle of the cabin
 const ACROSS = 2.3;      // metres from the spot outside a window to the one inside it
 const ASTRIDE = 0.34;    // this far over a sill, it's more in than out
 const TOO_LATE = 0.6;    // ...and this far, a light in its eyes won't stop it any more
@@ -315,7 +315,7 @@ export class Hollow extends Walker {
     for (let i = 0; i < 9; i++) {
       const here = flat(cur, goal);
       if (!e && cur === goal) break;
-      const next = this.trees.filter((t) => t !== cur && flat(t, goal) < here - 2.5 && flat(t, cur) < 11 && (t === goal || Math.hypot(t.x, t.z) > 6));
+      const next = this.trees.filter((t) => t !== cur && flat(t, goal) < here - 2.5 && flat(t, cur) < 11 && (t === goal || Math.hypot(t.x, t.z) > 8));
       if (!next.length) break;
       next.sort((a, b) => flat(a, goal) - flat(b, goal));
       cur = !e && next[0] === goal ? goal : pickTrunk(next.slice(0, 4));
@@ -333,7 +333,7 @@ export class Hollow extends Walker {
   /** A trunk you could see from where you are, to look round. */
   _sightTree(ctx) {
     const at = this.sightAt, eye = nearest(ctx.heads, at).pos;
-    const near = this.trees.filter((t) => { const d = flat(t, at); return d > 9 && d < Math.min(17, ctx.sight) && Math.hypot(t.x, t.z) > 6; });
+    const near = this.trees.filter((t) => { const d = flat(t, at); return d > 9 && d < Math.min(17, ctx.sight) && Math.hypot(t.x, t.z) > 8; });
     for (let i = 0; i < 14 && near.length; i++) {
       const t = pickTrunk(near);
       near.splice(near.indexOf(t), 1);

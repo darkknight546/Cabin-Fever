@@ -2,24 +2,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { layoutForest, distanceToPath, cutOut } from '../src/levels/forest-layout.js';
-import { GENERATOR, TRAIL, STAKES, WIRE_START } from '../src/levels/generator.js';
+import { GENERATOR, TRAIL, STAKES, WIRE_START, WOODS } from '../src/levels/generator.js';
 
-// The cabin's woods, as src/levels/cabin.js asks for them.
-const OPTIONS = {
-  radius: 120, seed: 7,
-  exclude: (x, z, pad = 0.6) => x > -6 - pad && x < 6 + pad && z > -6 - pad && z < 8 + pad,
-  reserve: [[GENERATOR.x, GENERATOR.z, GENERATOR.clearing]],
-  paths: [{ points: TRAIL, width: 2.6 }],
-};
 const HARD = ['pine_tall', 'pine_medium', 'pine_scraggly', 'dead_tree_a', 'dead_tree_b', 'dead_birch', 'stump', 'log_fallen', 'rock_small', 'rock_medium', 'boulder'];
 const TREES = HARD.slice(0, 6);
-const woods = layoutForest(OPTIONS);
+const woods = layoutForest(WOODS);
 const all = (names) => names.flatMap((n) => woods.kinds[n] || []);
 const angle = (it) => (Math.atan2(it.z, it.x) + Math.PI * 2) % (Math.PI * 2);
 
 test('everyone in a room gets the same woods', () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(layoutForest(OPTIONS))), JSON.parse(JSON.stringify(woods)));
-  assert.notDeepEqual(layoutForest({ ...OPTIONS, seed: 8 }).kinds.pine_tall, woods.kinds.pine_tall);
+  assert.deepEqual(JSON.parse(JSON.stringify(layoutForest(WOODS))), JSON.parse(JSON.stringify(woods)));
+  assert.notDeepEqual(layoutForest({ ...WOODS, seed: 8 }).kinds.pine_tall, woods.kinds.pine_tall);
 });
 
 test('the woods are big, and full of trees', () => {
@@ -52,11 +45,11 @@ test('the wire leads from the cabin to the generator, and the way beside it is c
 });
 
 test('nothing grows through the cabin', () => {
-  for (const it of all(HARD)) assert.ok(!OPTIONS.exclude(it.x, it.z, 0), `${it.x}, ${it.z}`);
+  for (const it of all(HARD)) assert.ok(!WOODS.exclude(it.x, it.z, 0), `${it.x}, ${it.z}`);
 });
 
 test('taking things away afterwards leaves all the rest where it was', () => {
-  const pond = (it) => Math.hypot(it.x + 40, it.z - 40) < 15, by = layoutForest({ ...OPTIONS, without: pond, more: { stump: [{ x: -40, y: -2, z: 40, yaw: 0, sx: 1, sy: 1 }] } });
+  const pond = (it) => Math.hypot(it.x + 40, it.z - 40) < 15, by = layoutForest({ ...WOODS, without: pond, more: { stump: [{ x: -40, y: -2, z: 40, yaw: 0, sx: 1, sy: 1 }] } });
   for (const [kind, list] of Object.entries(woods.kinds)) {
     const left = list.filter((it) => !pond(it)), got = by.kinds[kind];
     assert.deepEqual(got.slice(0, left.length), left, kind);
