@@ -33,7 +33,7 @@ const CALL_REACH = 3;        // ...and as far as that can be from the one who ca
 export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near',
   'shock_switch', 'shock_buzz', 'shock_spark', 'shock_dead', 'torch_shake',
   'freezer_open', 'freezer_creak', 'freezer_shut', 'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut',
-  'rope_pull', 'rope_run', 'tray_down', 'tray_fall']);
+  'rope_pull', 'rope_run', 'tray_down', 'tray_fall', 'spider_scurry', 'spider_tap', 'spider_hiss', 'spider_doll']);
 // Sounds your own headset plays straight away for what your own hands did; the host sends them
 // to everyone else.
 export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed', 'nail_out', 'nail_pry',
@@ -296,6 +296,8 @@ export class GameSync {
     // Hitting a monster: you feel it at once; the host's is the one that flinches.
     const hitMonster = level.hitMonster.bind(level);
     level.hitMonster = (i) => { if (this.isClient) this.request({ hm: i }); else hitMonster(i); };
+    const swat = level.swat.bind(level);
+    level.swat = (p) => { swat(p); if (this.isClient) this.request({ sw: packV(p) }); };
     const nail = level._nail.bind(level);
     level._nail = (e, i, n) => {
       nail(e, i, n);
@@ -780,6 +782,7 @@ export class GameSync {
     try {
       if (cabin && d.b) level.director.restorePower();
       if (cabin && Number.isInteger(d.hm)) level.hitMonster(d.hm);
+      if (cabin && Array.isArray(d.sw)) level.swat(unpackV(d.sw));
       if (cabin && Array.isArray(d.sm)) this._hostSummon(d.sm, from);
       if (flash) level.director.flashed(lamp.slot.entrance);
       if (d.sk) this.ctx.skipPhase?.();

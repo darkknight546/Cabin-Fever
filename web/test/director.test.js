@@ -22,7 +22,7 @@ function entrances() {
 }
 
 /** A director with nothing to draw: `heads` are the players, `said` everything anyone is told. */
-function director({ night = 1, phase = 'midnight', players = ['me'], open = entrances() } = {}) {
+function director({ night = 1, phase = 'midnight', players = ['me'], open = entrances(), spiders = {} } = {}) {
   const d = Object.create(Director.prototype), said = [], heard = [];
   const heads = players.map((id) => ({ id, pos: V(0, 0.7, 0), dir: V(0, 0, -1), me: id === 'me' }));
   const monster = (extra) => ({ say: (n) => heard.push(n), busy: false, state: 'away', entrance: null, root: { visible: false }, position: V(50, 0, 50), isAt: () => false, leave() { this.left = true; }, hide() {}, update() {}, animate() {}, facePos: (out) => out.copy(V(50, 1.8, 50)), ...extra });
@@ -30,7 +30,8 @@ function director({ night = 1, phase = 'midnight', players = ['me'], open = entr
     clock: new RoundClock(1, night), brain: new CreatureBrain(seeded(5)), time: 100, powerOn: true, flicker: 0, endTimer: -1, dayTimer: -1, sunriseT: 0, out: new Set(),
     attackers: [monster(), monster()], stilt: monster({ arrive() {}, driveOff(p, s) { this.off = p; this.offFor = s; }, enrage() { this.enraged = (this.enraged || 0) + 1; } }), crawler: monster({ raid(e) { this.at = e; }, hunt(h) { this.after = h; } }),
     teammate: { group: { visible: false } }, knowledge: { doors: open.filter((e) => e.kind === 'door') },
-    level: { entrances: open, isInside: (p) => Math.abs(p.x) < 2.8 && Math.abs(p.z) < 2.3, outside: (p) => Math.hypot(Math.max(0, Math.abs(p.x) - 3), Math.max(0, Math.abs(p.z) - 2.5)), breakers: { pos: V(2.5, 1.5, -2.2) }, generator: { pos: V(17, 0, -56) }, setLamps() {}, group: new THREE.Group() },
+    level: { entrances: open, isInside: (p) => Math.abs(p.x) < 2.8 && Math.abs(p.z) < 2.3, outside: (p) => Math.hypot(Math.max(0, Math.abs(p.x) - 3), Math.max(0, Math.abs(p.z) - 2.5)), breakers: { pos: V(2.5, 1.5, -2.2) }, generator: { pos: V(17, 0, -56) }, setLamps() {}, group: new THREE.Group(),
+      spiders: { holds: false, out: false, hint: null, leave() { this.left = true; }, phaseBegan(id) { this.began = id; }, ...spiders } },
     ctx: {
       world: new CollisionWorld(), player: { id: 'me', banner: (a, b) => said.push([null, a, b]), fadeTo() {} }, scene: { fog: { far: 30 } }, goLobby() { d.wentHome = true; },
       sfx: { play: (n) => heard.push(n), loop() {}, only() {} },

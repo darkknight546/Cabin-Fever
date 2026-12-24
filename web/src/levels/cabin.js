@@ -1079,10 +1079,22 @@ export class CabinLevel extends Level {
     }
   }
 
-  /** Someone hit a monster with the hammer. i: which of the director's creatures. */
+  /** Someone hit a monster with the hammer. i: which of the director's creatures, or after those: of the big spiders. */
   hitMonster(i) {
-    this.director.creatures[i]?.hit();
+    const { creatures } = this.director;
+    if (i < creatures.length) creatures[i]?.hit(); else this.spiders.hit(i - creatures.length);
   }
+
+  /** Which monster something going from a to b hits (as hitMonster counts them), or -1. */
+  monsterBetween(a, b) {
+    const { creatures } = this.director, i = creatures.findIndex((c) => c.hitTest(a, b));
+    if (i >= 0) return i;
+    const big = this.spiders.touchedBy(a, b);
+    return big < 0 ? -1 : creatures.length + big;
+  }
+
+  /** Someone swung a hammer through the small spiders here. */
+  swat(p) { this.spiders.swat(p); }
 
   // ---------- the big flashlight, and the crates ----------
 
@@ -1211,13 +1223,17 @@ export class CabinLevel extends Level {
     const { player } = this.ctx;
     // A swing that connects with a monster staggers it, or drives it off.
     if (hammer.cooldown <= 0 && hammer.headVelocity.length() > SWING) {
-      const hit = this.director.creatures.findIndex((c) => c.hitTest(hammer.lastHeadPos, hammer.headPos));
+      const hit = this.monsterBetween(hammer.lastHeadPos, hammer.headPos);
       if (hit >= 0) {
         this.hitMonster(hit);
         hammer.cooldown = 0.5;
         player.buzz(hand, 1, 160);
         return;
       }
+    }
+    if (this.spiders.awake && hammer.headVelocity.length() > SWING && !(this.director.time < hammer.swatted + 0.2)) {
+      hammer.swatted = this.director.time;
+      this.swat(hammer.headPos);
     }
     // One that connects with somebody else does nothing to them, but their eyes say that it hurt.
     if (hammer.cooldown <= 0 && hammer.headVelocity.length() > BLOW) {
@@ -1284,6 +1300,11 @@ export class CabinLevel extends Level {
     if (held?.kind === 'hammer') {
       const hit = this.director.creatures.findIndex((c) => c.root.visible && c.facePos().distanceTo(head) < 2.4);
       if (hit >= 0) { this.hitMonster(hit); return; }
+      if (this.spiders.awake) {
+        const big = this.spiders.nearest(head, 1.6);
+        if (big >= 0) this.hitMonster(this.director.creatures.length + big); else this.swat(_v.copy(head).addScaledVector(player.headDir, 0.6));
+        return;
+      }
       const who = this.ctx.net?.remotes.touchedBy(head, _v.copy(head).addScaledVector(player.headDir, 1.5), 0.1);
       if (who) { this.ctx.net.bonk(who); return; }
       let best = null, bestD = 2.2;
@@ -1459,6 +1480,7 @@ export class CabinLevel extends Level {
     this._handiwork(dt);
 
     this.director.update(dt);
+    this.spiders.update(dt);
     this._yourself(dt);
   }
 
@@ -1486,6 +1508,7 @@ export class CabinLevel extends Level {
 
   draw(eye, dir, fogFar) {
     this.pulley.carries();
+    this.spiders.draw();
     fogFar = this.lake.draw(eye, fogFar);
     super.draw(eye, dir, fogFar);
     this.crates.draw(eye, fogFar);
@@ -1500,6 +1523,7 @@ export class CabinLevel extends Level {
     PS1.openSky();
     this.ctx.player.setWatching(false);
     this.director.dispose();
+    this.spiders.dispose();
     super.dispose(scene);
   }
 }

@@ -224,7 +224,7 @@ class FakeCabin extends FakeLevel {
     this.seed = seed;
     this.asked = [];
     const does = (name) => (...a) => { this.asked.push([name, ...a]); };
-    for (const name of ['strike', 'claw', 'hitMonster', '_nail', 'fireFlash', 'showFlash', 'openCrate', 'toggleLock', 'workBolt', '_setDoorOpen', '_clampLamp', ...EVERY_FRAME]) this[name] = does(name);
+    for (const name of ['strike', 'claw', 'hitMonster', 'swat', '_nail', 'fireFlash', 'showFlash', 'openCrate', 'toggleLock', 'workBolt', '_setDoorOpen', '_clampLamp', ...EVERY_FRAME]) this[name] = does(name);
     this._pry = (e, i, n) => { does('_pry')(e, i, n); return true; };
     this.fireSwitch = (e) => { does('fireSwitch')(e); e.shock.goOff(this.caught); return this.caught; };
     this.caught = false; // has the crawler got hold of the lock?
@@ -244,7 +244,7 @@ class FakeCabin extends FakeLevel {
     this.fish = { looks: [] };
     this.workings = [0, 1].map(() => ({ open: 0, mine: null, settle(open) { this.open = open; } })); // (the stove's door, the freezer's lid)
     this.pulley = { told: [-1, -1], hears(told) { this.told = told; } };
-    this.spiders = { told: [0], hears(told) { this.told = told; } };
+    this.spiders = { told: [0], hears(told) { this.told = told; }, update() {} };
     this.flashlight = { slot: null, charge: 1, mine: false, clampTo(e) { this.slot = { entrance: e }; }, unclamp() { this.slot = null; }, goOff: does('goOff') };
     this.power = true;
     this.director = {
@@ -465,6 +465,7 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
     guest.sync.request({ g: 0 });                       // take a plank
     guest.sync.request({ b: 1 });                       // the lever on the generator
     guest.sync.request({ hm: 2 });                      // a blow at a monster
+    guest.sync.request({ sw: [500, 40, -1250] });       // ...and one through the small spiders
     guest.sync.request({ ct: 5 });                      // lift the lid of a crate
     guest.sync.request({ fl: 1 });                      // the big flashlight
     guest.sync.request({ lk: [1, 0] });                 // draw back a bolt
@@ -483,7 +484,8 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
   all();
   await step(1);
   assert.equal(board.heldBy, 'remote');
-  assert.deepEqual(h.news.map(([n]) => n).sort(), ['_pry', '_setDoorOpen', 'fireSwitch', 'flashed', 'goes off', 'hitMonster', 'openCrate', 'restorePower', 'showFlash', 'summon', 'toggleLock']);
+  assert.deepEqual(h.news.map(([n]) => n).sort(), ['_pry', '_setDoorOpen', 'fireSwitch', 'flashed', 'goes off', 'hitMonster', 'openCrate', 'restorePower', 'showFlash', 'summon', 'swat', 'toggleLock']);
+  assert.deepEqual(h.news.find(([n]) => n === 'swat')[1], { x: 0.5, y: 0.04, z: -1.25 });
   assert.deepEqual(h.news.find(([n]) => n === 'summon'), ['summon', 'torch', myId, 1.571]);
   assert.deepEqual(h.news.find(([n]) => n === '_pry'), ['_pry', h.entrances[1], 0, 1]);
   assert.equal(h.news.find(([n]) => n === 'flashed')[1], h.entrances[0]);

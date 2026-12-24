@@ -84,3 +84,9 @@ and loudness-normalised; the generator's engine, the flies and the freezer's hum
 | `attic/hatch_groan.ogg`, `attic/hatch_slam.ogg` | [ancient-hatch.wav](https://freesound.org/people/ilmari_freesound/sounds/672069/) | ilmari_freesound | CC0 |
 | `pulley/rope_1.ogg`, `pulley/rope_2.ogg`, `pulley/rope_3.ogg`, `pulley/rope_4.ogg`, `pulley/rope_5.ogg`, `pulley/rope_run.ogg` | [Large rope pulley operated.wav](https://freesound.org/people/mikewest/sounds/394222/) | mikewest | CC0 |
 | `pulley/tray_fall.ogg` | [Hard steel chain plate drop](https://freesound.org/people/ani_music/sounds/167917/) | ani_music | CC0 |
+| `spiders/swarm_loop.ogg` | [BS _Swarm of roaches.wav](https://freesound.org/people/szczur_banshee/sounds/380769/) | szczur_banshee | CC0 |
+| `spiders/shrill_loop.ogg` | [Bug Insect Swarm](https://freesound.org/people/shatterstars/sounds/732883/) | shatterstars | CC0 |
+| `spiders/scurry_1.ogg`, `spiders/scurry_2.ogg`, `spiders/scurry_3.ogg`, `spiders/scurry_4.ogg`, `spiders/scurry_5.ogg` | [Scuttling in the Bushes](https://freesound.org/people/FairhavenCollection/sounds/874461/) | FairhavenCollection | CC0 |
+| `spiders/hiss_1.ogg`, `spiders/hiss_2.ogg`, `spiders/hiss_3.ogg`, `spiders/hiss_4.ogg`, `spiders/hiss_5.ogg`, `spiders/hiss_6.ogg` | [Insects - Madagascar Hissing Cockroach, Several Hisses](https://freesound.org/people/TheKingOfGeeks360/sounds/811205/) | TheKingOfGeeks360 | CC0 |
+| `spiders/tap_1.ogg`, `spiders/tap_2.ogg`, `spiders/tap_3.ogg`, `spiders/tap_4.ogg`, `spiders/tap_5.ogg`, `spiders/tap_6.ogg` | [rapping-accel.wav](https://freesound.org/people/sadlyshoe/sounds/544264/) | sadlyshoe | CC0 |
+| `spiders/doll.ogg` | [Toy Doll Laugh](https://freesound.org/people/Jerimee/sounds/730521/) | Jerimee | CC0 |

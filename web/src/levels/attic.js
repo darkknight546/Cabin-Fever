@@ -166,7 +166,7 @@ class Hatch extends Flap {
     } else this._work(dt, others);
     // With nobody near, after a while it goes back to how it was.
     const heads = level.ctx.net?.allHeads() ?? [{ pos: level.ctx.player.headPos }];
-    this.left = this.open > 0 && !heads.some(({ pos }) => Math.hypot(pos.x, pos.z - MIDDLE) < NEAR) ? this.left + dt : 0;
+    this.left = this.open > 0 && !level.spiders.holds && !heads.some(({ pos }) => Math.hypot(pos.x, pos.z - MIDDLE) < NEAR) ? this.left + dt : 0; // (while they're down here it stays open)
     if (this.left > LEFT) { this.shuts = true; this.left = 0; }
     if (this.open !== this.was) this._drop();
     this.was = this.open;
