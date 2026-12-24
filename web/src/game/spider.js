@@ -3,8 +3,8 @@
 //
 // Awake, it's after whoever is in the house, over floor, walls and ceiling, by the shortest way there is. Near
 // enough, it rears up for a moment, legs in the air, and then it's on you. A blow with the hammer throws it back,
-// but it doesn't stay back for long. With nobody in the house it sits by a window, or on the wall beside a door, and
-// its head turns after whoever is out there.
+// but it doesn't stay back for long. With nobody in the house it sits by a window, that doll's face at the edge of it,
+// and looks out after whoever is there.
 import * as THREE from 'three';
 import { SampleBuffer } from '../net/interp.js';
 import { packV, MM } from '../net/codec.js';
@@ -132,13 +132,16 @@ export class Spider {
     // Nobody to be had: it goes about, and sits by a window.
     if (this.sits > 0) {
       this.sits -= dt;
-      climber.go(climber.ahead, 0, dt);
+      climber.go(_v.subVectors(this.window, climber.pos), 0, dt); // (looking round the frame)
       if (this.sits <= 0) { this.goes = rand(5, 12); climber.afresh(); }
       return;
     }
     if ((this.goes -= dt) > 0) { climber.roam(0.75 * SPEED * dt, dt, random); return; }
     const left = climber.follow(now.seats, 0.75 * SPEED * dt, dt, this._round());
-    if (left < 0.25) this.sits = this._crowded() ? 0 : rand(10, 28);
+    if (left < 0.25) {
+      this.sits = this._crowded() ? 0 : rand(10, 28);
+      this.window = this.all.windows.reduce((a, b) => (a.distanceTo(climber.pos) < b.distanceTo(climber.pos) ? a : b));
+    }
     if (left < 0.25 && this.sits === 0 || left === Infinity) { this.goes = rand(5, 12); climber.afresh(); }
   }
 

@@ -30,6 +30,8 @@ const STIRS = 3.2, COMES = 16, GOES = 13; // seconds those take: stirring, until
 const STARTLED = 6;   // seconds somebody can stay about up there after dark
 const EMPTY = 4;      // ...and seconds after that one is gone (or dead) that they settle down again
 
+const REMINDS = 9, LAST = 30; // seconds into the day, and before midnight, that everybody is told that they want feeding
+
 const SMALL = 180;    // how many small ones there are
 const MANY = 11;      // so many of them right by you, and in this many seconds they're all over you: that's the end of you
 const OVERRUN = 3.4;
@@ -63,7 +65,8 @@ export class Spiders {
     this.out = false;       // it's the whole house they're after, not only somebody up there
     this.startled = 0;      // seconds somebody has been about up there
     this.quiet = 0;         // seconds there has been nobody left up there
-    this.reminds = 9;       // seconds into a day that they're told what those want
+    this.reminds = REMINDS; // seconds into a day until everybody hears what those want
+    this.last = LAST;       // ...and before midnight, for the last time
     this.rustles = V(); this.shrills = V(); // where that's heard from
     this.bodies = new Map(); // whoever they can get at, by id: {id, head, hands, floor, cover: 0 to 1, how much the small ones are all over them}
     this.bigs = null;
@@ -95,16 +98,21 @@ export class Spiders {
   /** A new day: they're asleep, and hungry again. */
   morning() {
     this.fed = false;
-    this.reminds = 9;
+    this.reminds = REMINDS;
+    this.last = LAST;
     this._to('asleep');
   }
 
-  /** Another part of the night has begun. */
+  /** Another part of the night has begun. Returns what everybody ought to be told, if that's about them: [title, text, colour]. */
   phaseBegan(phase) {
-    if (!this.wants || this.fed) return;
-    if (phase === 'dusk') this._say('NOBODY HAS FED THEM', 'A fish from the lake, on the stone, and up to the attic. Before midnight.', WARM);
-    else if (phase === 'nightfall') this._say('', 'They still have had nothing. If they get no fish, be out of the cabin at midnight.', WARM);
-    else if (phase === 'midnight') this.wake(true);
+    if (!this.wants || this.fed) return null;
+    switch (phase) {
+      case 'dusk': return ['Dusk', 'Nobody has fed them yet. Lay a fish on the stone and pull it up to the attic, before midnight.', WARM];
+      case 'nightfall': return ['Nightfall', 'They have still had nothing. Without a fish they come down at midnight, and you had better be out of the cabin.', WARM];
+      case 'midnight': this.wake(true); return ['THEY ARE COMING DOWN', 'Nobody fed them. Get out of the cabin! It is theirs until sunrise.', RED];
+      case 'deepnight': return ['Deep night', 'The cabin is still theirs. Stay together out here, and hold out until the sun comes up.', WARM];
+      default: return null;
+    }
   }
 
   /** Something woke them. out: they want the whole house. */
@@ -112,7 +120,7 @@ export class Spiders {
     if (this.awake && (this.out || !out)) return;
     const up = this.stage === 'come'; // (some of them are after somebody up there already)
     this.out = out;
-    if (out) this._say('THEY ARE COMING DOWN', 'Nobody fed them. Get out of the cabin! It is theirs until sunrise.', RED);
+    if (out) this.level.director.driven();
     this._to(up ? 'come' : 'stir');
   }
 
@@ -138,6 +146,10 @@ export class Spiders {
 
   _turn(dt, living) {
     const { clock, level } = this, { attic } = level, up = living.filter((h) => attic.holds(h.pos));
+    if (this.last > 0 && this.hungry && clock.is('nightfall') && clock.timeLeft < LAST) {
+      this.last = 0;
+      this._say('THEY ARE HUNGRY', 'Half a minute until midnight. Get out of the cabin!', RED);
+    }
     if (this.reminds > 0 && (this.reminds -= dt) <= 0 && this.hungry && clock.is('day')) {
       if (clock.night === HUNGRY_FROM) this._say('SOMETHING LIVES IN THE ATTIC', 'It wants a fish from the lake, every day from now on. Lay it on the stone and pull it up there before midnight.', WARM);
       else this._say('', 'They want feeding again: a fish on the stone, and up to the attic, before midnight.', WARM);
@@ -220,11 +232,13 @@ export class Spiders {
     // (What moves isn't theirs to walk on: doors, what's nailed to them, the trapdoor, the tray.)
     const theirs = new Set([null, 'breakers', 'freezer', 'stove', 'pulley']);
     this.shell = new Shell(level.world, (c) => theirs.has(c.owner) && c !== level.pulley.stands, level.entrances);
+    this.windows = level.entrances.filter((e) => e.kind === 'window').map((e) => e.center);
     this.nets = { big: new Net(this.shell, { high: HIGH, low: 0.17, most: 0.4, long: true }), small: new Net(this.shell, { high: LOW, low: 0.004, most: 0.21 }) };
     this.ways = null;
     this.again = 0;
     this.whole = false; // is everything that's solid in the house there yet?
     this.dolls = new Dolls(level.group, NESTS.length);
+    this.dolls.loaded.then(() => { if (!level.gone) level.attic.strew(this.dolls.parts); });
     this.bigs = NESTS.map(([x, y, z, ax, ay, az, size], i) => {
       const at = { pos: new THREE.Vector3(x, y, z), up: V(), ahead: new THREE.Vector3(ax, ay, az).normalize() };
       for (let k = 0; k < 4; k++) this.shell.settle(at.pos, HIGH, at.up, 0.12);
@@ -268,7 +282,7 @@ export class Spiders {
     if (!this.ways) {
       const trail = (net, points, reach) => { const t = new Trail(net); t.lead(points, reach); return t; };
       const rim = [-1, 1].flatMap((s) => [new THREE.Vector3(s * 0.75, ATTIC.floor, 0.95), new THREE.Vector3(s * 0.75, ATTIC.floor, -1.15)]);
-      const seats = level.entrances.filter((e) => e.kind === 'window').flatMap((e) => [-1, 1].map((s) => _v.copy(e.center).addScaledVector(e.along, s * (e.width / 2 + 0.42)).addScaledVector(e.normal, -0.35).clone()));
+      const seats = level.entrances.filter((e) => e.kind === 'window').flatMap((e) => [-1, 1].map((s) => _v.copy(e.center).addScaledVector(e.along, s * (e.width / 2 + 0.22)).addScaledVector(e.normal, -0.35).clone()));
       this.ways = { home: trail(nets.big, rim), seats: trail(nets.big, seats), hunt: new Trail(nets.big), up: trail(nets.small, rim), down: trail(nets.small, [new THREE.Vector3(1.3, H - 0.05, 0), new THREE.Vector3(-1.3, H - 0.05, 0)]), chase: new Trail(nets.small) };
     }
     const { seats, up, down, home } = this.ways;
@@ -334,7 +348,7 @@ export class Spiders {
 
   /** This game has just taken over the night from the one that ran it. */
   resume() {
-    this.reminds = this.clock.is('day') ? 9 - this.clock.timeInPhase : 0;
+    this.reminds = this.clock.is('day') ? REMINDS - this.clock.timeInPhase : 0;
     for (const b of this.bigs ?? []) b.resume();
   }
 

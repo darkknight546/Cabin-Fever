@@ -500,9 +500,15 @@ export class Director {
 
   phaseBegan() {
     this.ctx.sfx.play('phase_change');
-    this.ctx.player.banner(this.clock.phase.name, this.clock.phase.hint);
+    const { id, name, hint } = this.clock.phase;
+    this.ctx.player.banner(...(this.level.spiders.phaseBegan(id) ?? [name, hint]));
     this._ambience();
-    this.level.spiders.phaseBegan(this.clock.phase.id);
+  }
+
+  /** Those out of the attic have taken the cabin: everybody has to get out first, and find their feet out there. */
+  driven() {
+    this.nextVisit = Math.max(this.nextVisit, rand(18, 28));
+    this.crawlerTimer = Math.max(this.crawlerTimer, rand(35, 50));
   }
 
   _monsters(dt) {

@@ -31,7 +31,7 @@ function director({ night = 1, phase = 'midnight', players = ['me'], open = entr
     attackers: [monster(), monster()], stilt: monster({ arrive() {}, driveOff(p, s) { this.off = p; this.offFor = s; }, enrage() { this.enraged = (this.enraged || 0) + 1; } }), crawler: monster({ raid(e) { this.at = e; }, hunt(h) { this.after = h; } }),
     teammate: { group: { visible: false } }, knowledge: { doors: open.filter((e) => e.kind === 'door') },
     level: { entrances: open, isInside: (p) => Math.abs(p.x) < 2.8 && Math.abs(p.z) < 2.3, outside: (p) => Math.hypot(Math.max(0, Math.abs(p.x) - 3), Math.max(0, Math.abs(p.z) - 2.5)), breakers: { pos: V(2.5, 1.5, -2.2) }, generator: { pos: V(17, 0, -56) }, setLamps() {}, group: new THREE.Group(),
-      spiders: { holds: false, out: false, hint: null, leave() { this.left = true; }, phaseBegan(id) { this.began = id; }, ...spiders } },
+      spiders: { holds: false, out: false, hint: null, leave() { this.left = true; }, phaseBegan: () => null, ...spiders } },
     ctx: {
       world: new CollisionWorld(), player: { id: 'me', banner: (a, b) => said.push([null, a, b]), fadeTo() {} }, scene: { fog: { far: 30 } }, goLobby() { d.wentHome = true; },
       sfx: { play: (n) => heard.push(n), loop() {}, only() {} },

@@ -82,6 +82,8 @@ export function cabinMaterials() {
     firewood: m(tex('camp/Firewood', 1, 1, 'Bark')),
     rug: m(tex('cabin/Rug', 1, 1, '#6a4a3a'), { alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     fabric: m(tex('cabin/Curtain', 1, 1, '#8a8470'), { side: THREE.DoubleSide }),
+    web: m(tex('cabin/Web'), { side: THREE.DoubleSide, transparent: true, depthWrite: false }),
+    wrap: m(tex('cabin/Web')),
     paint: PS1.material({ vertexColors: true }),
     glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
   };

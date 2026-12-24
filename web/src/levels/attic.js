@@ -3,9 +3,13 @@
 // boards of the ceiling, cut where those end anyway, and the rope of the pulley goes up between them (pulley.js).
 //
 // From below you push it up, with your hands or your head: more than upright, it falls open. It's never left open for long.
+//
+// And it's lived in (game/spiders.js): cobwebs, things wrapped up and hung away, and what's left of a crate of old
+// dolls. The heads are gone.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as PS1 from '../ps1.js';
-import { Batch, box, projectUV, xform, solids } from './build.js';
+import { Batch, box, projectUV, seeded, xform, solids } from './build.js';
 import { ATTIC, HATCH, CEILING, H, PITCH, plate, underY } from './cabin-build.js';
 import { Flap } from './flap.js';
 
@@ -21,8 +25,39 @@ const NEAR = 3;         // metres from it that you're near
 const CREEPS = 0.9;     // radians a second that it shuts at then
 const FLUNG = 24;       // ...and that it goes up at, thrown open from above
 
+// Cobwebs. The picture (Web.png) has four cells: a web in a corner, an old torn one, a sheet of tangled web, and
+// what something looks like that's all wrapped up in it.
+const CELLS = { web: [0, 0], torn: [0.5, 0], sheet: [0, 0.5], wrap: [0.5, 0.5] };
+const DOWN = (s) => [0, -Math.sin(PITCH), s * Math.cos(PITCH)]; // along the roof, down from the ridge to the front (1) or the back (-1)
+const times = (v, k) => v.map((x) => x * k);
+/** From a corner, along both sides of it: [cell, corner, one side, the other, how far it sags]. */
+const WEBS = [
+  // across the peak of the roof
+  ['web', [-1.3, 5.12, 0], times(DOWN(1), 1.25), times(DOWN(-1), 1.05), 0.12], ['torn', [1.26, 5.12, 0], times(DOWN(-1), 1.0), times(DOWN(1), 0.85), 0.1],
+  // from the roof to the low walls
+  ['web', [-1.12, 3.97, -2.17], times(DOWN(-1), -1.05), [0.1, -0.85, 0], 0.1], ['torn', [0.5, 3.97, 2.17], times(DOWN(1), -0.95), [-0.12, -0.8, 0], 0.08],
+  ['torn', [1.2, 3.97, -2.17], times(DOWN(-1), -0.75), [0.1, -0.7, 0], 0.08], ['web', [-0.55, 3.97, 2.17], times(DOWN(1), -0.7), [0.08, -0.6, 0], 0.06], ['web', [1.72, 3.97, 2.17], times(DOWN(1), -0.8), [0, -0.9, 0], 0.08],
+  // in the corners, like shelves
+  ['torn', [-1.98, 3.62, -2.18], [0.95, 0.22, 0], [0, 0.3, 0.9], 0.12], ['web', [1.98, 3.5, 2.18], [-0.85, 0.2, 0], [0, 0.32, -0.8], 0.1], ['web', [1.98, 3.95, -2.18], [-0.7, -0.05, 0], [0, 0.35, 0.65], 0.09], ['torn', [-1.98, 3.9, 2.18], [0.7, -0.08, 0], [0, 0.3, -0.6], 0.08],
+  // and down on the floor
+  ['web', [-1.98, 3.07, 0.75], [0.42, 0.01, 0.1], [0, 0.5, 0.1], 0.03], ['torn', [1.98, 3.07, -0.7], [-0.4, 0.01, 0], [0, 0.45, -0.1], 0.03], ['web', [0.6, 3.07, -2.18], [0.1, 0.01, 0.4], [0.1, 0.45, 0], 0.03],
+];
+/** Hanging in sheets: from here to there, so deep. */
+const SHEETS = [
+  [[-0.88, 4.3, -1.38], [-0.88, 4.98, -0.22], 0.62], [[1.64, 4.22, 1.5], [1.64, 5.0, 0.16], 0.55], [[-1.95, 5.04, 0.06], [-0.72, 5.04, 0.04], 0.45], [[-1.64, 4.32, 1.36], [-1.64, 4.9, 0.35], 0.5], [[0.86, 4.25, -1.42], [0.86, 4.7, -0.65], 0.4],
+];
+/** Threads. */
+const THREADS = [
+  [[-0.9, 4.95, 0.2], [-1.96, 3.3, 1.1]], [[1.25, 5.0, -0.1], [1.94, 3.2, -1.0]], [[-1.3, 4.6, -0.9], [-1.5, 3.07, -1.5]], [[1.62, 4.5, 1.0], [0.9, 3.98, 2.1]], [[-0.4, 4.6, 1.0], [-1.1, 3.07, 1.9]],
+  [[1.3, 4.3, -1.4], [0.5, 3.08, -2.1]], [[-1.95, 4.7, -0.3], [-0.9, 4.3, -1.3]], [[0.95, 4.9, 0.3], [1.95, 4.3, 0.9]], [[-1.9, 4.4, 0.7], [-0.9, 4.75, 0.5]],
+];
+/** What they have wrapped up: where it hangs from, how far down, how thick and how long it is. */
+const WRAPPED = [[[-1.0, 4.72, 0.74], 0.3, 0.115, 0.42], [[1.32, 4.75, -0.66], 0.42, 0.09, 0.34], [[-1.3, 4.5, -1.12], 0.2, 0.135, 0.5]];
+/** The crate the dolls came in, right in a corner: its middle on the floor, and how big. */
+const CRATE = { at: [-1.69, ATTIC.floor, -1.94], size: [0.62, 0.3, 0.52] };
+
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
-const { min, max, cos, acos, atan2, abs, PI } = Math;
+const { min, max, sin, cos, acos, atan2, abs, PI } = Math;
 
 /** Is this in the attic (or `spare` metres round it), seen from above? */
 const under = (x, z, spare = 0) => abs(x) < ATTIC.x + spare && abs(z) < ATTIC.z + spare;
@@ -38,6 +73,7 @@ export class Attic {
     level.group.add(this.group);
     const b = new Batch();
     this._room(b);
+    this._webs(b);
     this.hatch = new Hatch(this);
     b.build(this.group, level.mats);
   }
@@ -76,6 +112,79 @@ export class Attic {
       S.box('log', [0.07, 0.12, long], xform(at, [s * PITCH, 0, 0]), 0.45, 1, wood);
     }
     S.box('log', [2 * x, 0.16, 0.09], xform([0, top - 0.1, 0]), 0.42, 1, wood);
+    // The crate: a floor and four sides, filled up with straw and dolls (strew). Solid as one block.
+    const { at: [cx, cy, cz], size: [w, h, d] } = CRATE, side = 0.018;
+    for (const s of [-1, 1]) {
+      b.add('plank', box(w, h, side, 0.5), xform([cx, cy + h / 2, cz + s * (d - side) / 2]), 0.5);
+      b.add('plank', box(side, h, d - 2 * side, 0.5), xform([cx + s * (w - side) / 2, cy + h / 2, cz]), 0.46);
+    }
+    b.add('plank', box(w - 2 * side, 0.02, d - 2 * side, 0.5), xform([cx, cy + 0.12, cz]), 0.2);
+    level.solidBox([w, h + 0.06, d], xform([cx, cy + (h + 0.06) / 2, cz]));
+  }
+
+  _webs(b) {
+    const cell = (name, u, v) => [CELLS[name][0] + 0.004 + 0.492 * u, CELLS[name][1] + 0.004 + 0.492 * v];
+    // A patch of so many by so many: at(u, v, out) is where it is, and uv(u, v) in the picture.
+    const patch = (key, nu, nv, at, uv, shade) => {
+      const pos = [], uvs = [], put = (i, j) => { at(i / nu, j / nv, _v); pos.push(_v.x, _v.y, _v.z); uvs.push(...uv(i / nu, j / nv)); };
+      for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]) put(i + di, j + dj);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      g.computeVertexNormals();
+      b.add(key, g, null, shade);
+    };
+    const V = (a) => new THREE.Vector3(...a);
+    for (const [name, corner, one, other, sag] of WEBS) {
+      const o = V(corner), p = V(one), q = V(other);
+      patch('web', 4, 4, (u, v, out) => { out.copy(o).addScaledVector(p, u).addScaledVector(q, v); out.y -= sag * sin(PI * min(1, u + v)) * (u + v < 1 ? 1 : 0.4); }, (u, v) => cell(name, u, v), 0.85);
+    }
+    SHEETS.forEach(([from, to, deep], i) => {
+      const a = V(from), c = V(to), side = _w.subVectors(c, a).cross(V([0, 1, 0])).normalize().clone();
+      patch('web', 6, 3, (u, v, out) => {
+        out.lerpVectors(a, c, u).addScaledVector(side, 0.05 * sin(5 * u + i) * (1 - v));
+        out.y -= 0.12 * sin(PI * u) + deep * (1 - v) * (0.7 + 0.3 * sin(9 * u + 2 * i));
+      }, (u, v) => cell('sheet', i % 2 ? 1 - u : u, v), 0.8);
+    });
+    const thread = (from, to, wide = 0.0035) => {
+      const a = V(from), c = V(to), way = c.clone().sub(a).normalize(), one = way.clone().cross(V([0.3, 1, 0.2])).normalize(), other = way.clone().cross(one);
+      for (const side of [one, other]) patch('web', 3, 1, (u, v, out) => { out.lerpVectors(a, c, u).addScaledVector(side, (v - 0.5) * wide); out.y -= 0.06 * sin(PI * u) * abs(way.x + way.z); }, () => cell('wrap', 0.5, 0.35), 0.7);
+    };
+    for (const [from, to] of THREADS) thread(from, to);
+    // Bundles, each on a thread of its own.
+    WRAPPED.forEach(([[x, y, z], down, r, h], i) => {
+      const mid = y - down - h / 2;
+      thread([x, y, z], [x, mid + 0.4 * h, z], 0.006);
+      patch('wrap', 9, 7, (u, v, out) => {
+        const a = u * 2 * PI, k = sin(PI * v) ** 0.62 * (1 + 0.12 * sin(3 * a + 5 * v + i) + 0.07 * sin(5 * a - 7 * v)) * (0.86 + 0.28 * v);
+        out.set(x + r * k * cos(a), mid + (v - 0.5) * h, z + r * k * sin(a));
+      }, (u, v) => cell('wrap', (u * 2) % 1 || (u ? 1 : 0), v), 0.75);
+      this.level.solidPost([x, mid - h / 2 + r * 0.9, z], [x, mid + h / 2 - r * 0.9, z], r * 0.95);
+    });
+  }
+
+  /** What's left of the dolls: {Torso, Arm, Leg}, the pieces to do it with. In the crate, round it, and here and there. */
+  strew(parts) {
+    const rnd = seeded(77), list = [], { at: [cx, cy, cz], size: [w, h, d] } = CRATE;
+    const put = (name, x, y, z, rot) => list.push(parts[name].geometry.clone().applyMatrix4(xform([x, y, z], rot)));
+    const any = () => rnd() * 2 * PI, pick = (...names) => names[Math.floor(rnd() * names.length)];
+    // Heaped up in the crate.
+    for (let i = 0; i < 17; i++) put(i < 6 ? 'Torso' : pick('Arm', 'Leg'), cx + (rnd() - 0.5) * (w - 0.2), cy + h - 0.07 + 0.09 * rnd() * (i > 4 ? 1 : 0.5), cz + (rnd() - 0.5) * (d - 0.2), [any(), any(), any()]);
+    // Lying on the floor round it, and further off fewer and fewer.
+    const flat = { Torso: 0.04, Arm: 0.016, Leg: 0.021 };
+    for (let i = 0; i < 13; i++) {
+      const name = pick('Torso', 'Arm', 'Arm', 'Leg', 'Leg'), a = rnd() * 1.4 + 0.1, far = 0.5 + 0.85 * rnd() ** 1.6;
+      put(name, cx + cos(a) * far + 0.05, ATTIC.floor + flat[name], cz + sin(a) * far, [-PI / 2, 0, any()]);
+    }
+    put('Torso', 1.93, ATTIC.floor + 0.002, 1.02, [-0.05, -PI / 2 + 0.3, 0]); // (sitting there, against the wall)
+    put('Arm', 1.12, ATTIC.floor + flat.Arm, 0.34, [-PI / 2, 0, 2.1]);          // right where you come up
+    put('Leg', -0.2, ATTIC.floor + flat.Leg, 1.35, [-PI / 2, 0, 0.7]);
+    // One of those they've wrapped up isn't quite.
+    const [[x, y, z], down, r, long] = WRAPPED[0];
+    put('Arm', x + r * 0.8, y - down - long * 0.62, z - 0.02, [0.5, 0.4, 0.55]);
+    const mesh = new THREE.Mesh(mergeGeometries(list), parts.Torso.material);
+    mesh.name = 'dolls';
+    this.group.add(mesh);
   }
 }
 
