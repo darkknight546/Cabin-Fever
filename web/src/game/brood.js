@@ -90,7 +90,7 @@ export class Brood {
       const k = chance() ** 1.6;
       return {
         nest, size: SIZES[0] + (SIZES[1] - SIZES[0]) * k, climber: new Climber(net, [12, 16]), is: IN.sleep, curl: 1, walked: chance(), speed: 1.25 + 0.6 * chance() - 0.2 * k,
-        delay: chance(), aside: chance() * 2 - 1, runs: 0, rests: 0, scared: 0, v: V(), from: V(), who: null, limb: 0, along: 0, round: 0, gets: 0, short: Infinity, lost: 0, still: false, i,
+        delay: chance(), aside: chance() * 2 - 1, runs: 0, rests: 0, scared: 0, v: V(), from: V(), who: null, limb: 0, along: 0, climbs: 1, round: 0, gets: 0, short: Infinity, lost: 0, still: false, i,
       };
     });
     this.sleep();
@@ -140,7 +140,7 @@ export class Brood {
     const b = m.scared > 0 ? null : now.bodies.find((o) => this._near(o, pos) < 0.55 && pos.y > o.floor - 0.3 && pos.y < o.head.y + 0.3 && max(o.had, o.on) < this._room(o));
     if (b) { // up onto somebody
       b.on++;
-      Object.assign(m, { is: IN.on, who: b, limb: m.i % 5, along: 0, round: random() * TAU, gets: 0 });
+      Object.assign(m, { is: IN.on, who: b, limb: m.i % 5, along: 0, climbs: 1, round: random() * TAU, gets: 0 });
       m.from.copy(pos);
     } else if (now.stage === 'home') this._home(m, dt, now);
     else this._about(m, dt, now);
@@ -215,8 +215,8 @@ export class Brood {
     if (arm) { foot.copy(who.hands[m.limb - 3]); top.y -= 0.25; } else foot.set(who.head.x, max(who.floor, who.head.y - 1.5), who.head.z);
     const line = _w.subVectors(top, foot), long = max(0.2, line.length());
     line.divideScalar(long);
-    m.along += far * 0.8 / long;
-    if (m.along > 1) { m.along = arm ? 0.05 : 0.55; m.round += 1; }
+    m.along += m.climbs * far * 0.8 / long;
+    if (m.along > 1) m.climbs = -1; else if (m.along < (arm ? 0.05 : 0.55)) m.climbs = 1; // (up and down, once it's up there)
     m.round += (m.aside > 0 ? 1 : -1) * far * 2.2;
     // Where that is: round the line from the one end to the other.
     const wide = arm ? 0.05 : ROUND * (0.75 + 0.4 * sin(PI * min(1, m.along * 1.1)));
