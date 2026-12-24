@@ -1,12 +1,16 @@
 // The fish out of the lake: the same things on every headset, one of them out of the water at a time.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { FishStock, KINDS, STOCK } from '../src/game/fish.js';
+import { FishStock, KINDS, LOOKS, STOCK } from '../src/game/fish.js';
+import { FishBody, MODELS } from '../src/game/fish-models.js';
 import { CollisionWorld } from '../src/collision.js';
 
+const heard = [];
 const lake = () => {
-  const level = { group: new THREE.Group(), world: new CollisionWorld(), groundAt: () => 0, ctx: { player: { hands: [{ held: null }, { held: null }], desktopHeld: null } } };
+  heard.length = 0;
+  const level = { group: new THREE.Group(), world: new CollisionWorld(), groundAt: () => 0, ctx: { player: { hands: [{ held: null }, { held: null }], desktopHeld: null, headPos: new THREE.Vector3(0, 1.7, 0), headDir: new THREE.Vector3(0, 0, -1) }, sfx: { play(name) { heard.push(name); } } } };
   return { level, stock: new FishStock(level) };
 };
 
@@ -82,4 +86,84 @@ test('the others are told which kinds are out, and nothing else is believed', ()
   assert.deepEqual(guest.all.slice(0, 3).map((f) => f.species), [-1, 5, -1]);
   guest.looks = ['x', 9999, 2.5, null];
   assert.ok(guest.all.every((f) => !f.caught));
+});
+
+test('the models are what the code says they are', () => {
+  const file = (path) => new URL(`../assets/${path}`, import.meta.url);
+  for (const { id, size, flat } of KINDS) {
+    const m = MODELS[id], gltf = JSON.parse(readFileSync(file(`props/fish_${id}.json`))), { attributes, indices } = gltf.meshes[0].primitives[0], at = gltf.accessors[attributes.POSITION];
+    assert.ok(existsSync(file(`props/fish_${id}.glb`)), id);
+    assert.ok(attributes.COLOR_0 !== undefined && gltf.accessors[attributes._BEND].count === at.count);
+    assert.ok(gltf.accessors[indices].count / 3 < 1650, 'few enough triangles');
+    size.forEach((l, i) => assert.ok(Math.abs(at.max[i] - at.min[i] - l) < 0.045, `${id}: ${at.max[i] - at.min[i]} for ${l}`));
+    for (const p of [m.mouth, m.hinge || [0, 0, 0]]) p.forEach((x, i) => assert.ok(x > at.min[i] && x < at.max[i], id));
+    m.body[0].forEach((x, i) => assert.ok(x - m.body[1][i] > at.min[i] - 0.006 && x + m.body[1][i] < at.max[i] + 0.006, `${id}: its middle is part of it`));
+    assert.equal(!!m.up?.[1], !!flat);
+    // Its eyes are where their little discs are.
+    const view = (a) => { const v = gltf.bufferViews[gltf.accessors[a].bufferView], b = Buffer.from(gltf.buffers[0].uri.split(',')[1], 'base64'); return b.subarray(v.byteOffset, v.byteOffset + v.byteLength); };
+    const bend = view(attributes._BEND), pos = view(attributes.POSITION), seen = [0, 0, 0, 0];
+    for (let i = 0; i < at.count; i++) {
+      const mark = bend[i * 4 + 3] / 255;
+      if (mark < 0.6) continue;
+      const k = Math.round((1 - mark) * 10), [e] = m.eyes[k];
+      seen[k]++;
+      assert.ok(Math.hypot(...e.map((x, j) => x - pos.readFloatLE(i * 12 + j * 4))) < 0.022, `${id}: eye ${k}`);
+    }
+    assert.deepEqual(seen.map((n) => n > 0), [0, 1, 2, 3].map((k) => k < m.eyes.length), id);
+    const png = readFileSync(file(`textures/lake/fish/${id[0].toUpperCase()}${id.slice(1)}.png`));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], m.picture);
+  }
+});
+
+test('out of the water it gasps and thrashes, less and less, but its eyes stay on you', () => {
+  const { level, stock } = lake(), { player } = level.ctx, fish = stock.land(0, 15), { body } = fish;
+  fish.object.position.set(0, 0.07, -1.5);
+  const run = (seconds, each) => { for (let i = 0; i < seconds * 60; i++) { stock.update(1 / 60); each?.(); } };
+  const thrash = (seconds) => { let far = 0, n = heard.length; run(seconds, () => { far += Math.abs(body.u.uMove.value.z); }); return [far / seconds, heard.slice(n).filter((x) => x === 'fish_flop').length / seconds]; };
+  const [fresh, slaps] = thrash(12);
+  assert.ok(slaps > 0.3, `you hear it slap about: ${slaps}`);
+  run(200);
+  const [spent, few] = thrash(12);
+  assert.ok(spent < fresh / 2 && few < slaps / 2, `${spent} of ${fresh}, ${few} of ${slaps}`);
+  assert.ok(fish.life > 0.03, 'but never quite');
+  // Its nose is towards -Z, and you're on this side of it and then on that.
+  const look = (x, y) => { player.headPos.set(x, y, -3.5); let sum = 0, up = 0; run(3); run(4, () => { sum += body.gaze[0].x + body.gaze[1].x; up += body.gaze[0].y + body.gaze[1].y; }); return [sum / 480, up / 480]; };
+  const [left] = look(-2, 0.4), [right] = look(2, 0.4), [, high] = look(0, 2.5), [, low] = look(0, 0.05);
+  assert.ok(left > right + 0.4, `its eyes go with you: ${left} ${right}`);
+  assert.ok(high > low + 0.2, `and up and down: ${high} ${low}`);
+  assert.ok(heard.includes('fish_soul'), 'and there is somebody in there');
+  // Up at your ear it whispers.
+  fish.heldBy = 'remote';
+  player.headPos.copy(fish.object.position).x += 0.3;
+  heard.length = 0;
+  run(40);
+  assert.ok(heard.includes('lake_whisper') && heard.includes('fish_wet') && !heard.includes('fish_flop'));
+});
+
+test('a face is never put down on its face, and one on a hook hangs by its mouth and looks at you', () => {
+  const { level, stock } = lake(), on = new THREE.Vector3(1, 0.5, 2), v = new THREE.Vector3();
+  KINDS.forEach(({ id }, kind) => {
+    const fish = stock.land(kind, 7), m = MODELS[id];
+    fish.layAt(on, 0.8);
+    if (m.up) assert.ok(v.set(...m.up).applyQuaternion(fish.object.quaternion).y > 0.999, id);
+    assert.ok(Math.abs(v.set(0, 0, -1).applyQuaternion(fish.object.quaternion).y) < 1e-6 && Math.abs(v.x + Math.sin(0.8)) < 1e-6, 'its nose the way it was told');
+    const hook = new THREE.Vector3(-3, 1.4, 1), line = new THREE.Vector3(0.05, 1, 0).normalize();
+    level.ctx.player.headPos.set(-3, 1.7, 3);
+    fish.heldBy = 'line';
+    for (let i = 0; i < 240; i++) { fish.update(1 / 60); fish.hang(hook, line, 0, 1 / 60); if (i === 200) fish.flop(1); assert.ok(fish.object.position.distanceTo(hook) < 0.5); }
+    assert.ok(fish.object.localToWorld(fish.body.mouthAt(v)).distanceTo(hook) < 0.02, `${id}: ${v.distanceTo(hook)}`);
+    // What there is to see of it is on your side: its face, its belly or its flank.
+    const way = v.set(...(m.up || (id === 'choir' ? [-1, 0, 0] : [0, 0, -1]))).applyQuaternion(fish.object.quaternion);
+    assert.ok(way.z > 0.55, `${id} ${way.toArray()}`);
+    stock.eat(fish);
+  });
+});
+
+test('each look of a kind is one of its own size', () => {
+  const { stock } = lake(), sizes = new Set();
+  for (let look = 0; look < LOOKS; look++) { const f = stock.land(1, look); sizes.add(f.scale); assert.ok(f.scale > 0.85 && f.scale <= 1); stock.eat(f); }
+  assert.equal(sizes.size, LOOKS);
+  const b = new FishBody('wick', 1, 0.5);
+  b.dispose();
+  assert.ok(b.gone);
 });

@@ -108,7 +108,7 @@ export class Freezer extends Flap {
 
   /** How much room a fish takes up in there, lying down along it: half its length, half its width, and how high it is. */
   _size(fish) {
-    const { size: [w, h, l], flat } = KINDS[fish.species], k = fish.restHeight * 2 / (flat ? h : w);
+    const { size: [w, h, l], flat } = KINDS[fish.species], k = fish.scale;
     return { l: l * k / 2, w: (flat ? w : h) * k / 2, t: fish.restHeight * 2 };
   }
 
