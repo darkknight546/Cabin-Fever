@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { Director } from '../src/game/director.js';
-import { RoundClock, NIGHTS } from '../src/game/round.js';
+import { RoundClock } from '../src/game/round.js';
 import { CreatureBrain } from '../src/game/brain.js';
 import { Entrance } from '../src/game/barricade.js';
 import { CollisionWorld, BoxCollider } from '../src/collision.js';
@@ -148,7 +148,7 @@ test('at sunrise everyone is back', () => {
   d._win();
   assert.equal(d.living().length, 2);
   assert.ok(d.attackers.every((a) => a.left) && d.crawler.left && d.stilt.left, 'and all of them go');
-  assert.ok(d.dayTimer > 0 && d.clock.night < NIGHTS);
+  assert.ok(d.dayTimer > 0 && !d.clock.lastNight);
 });
 
 test('whoever was left has gone from the room: a while, and then it is lost', () => {

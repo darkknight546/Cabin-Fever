@@ -12,8 +12,7 @@ import { NetSession } from './session.js';
 import { P2PTransport } from './transport-p2p.js';
 import { Voice, VOICE_VOLUMES } from './voice.js';
 import { RemotePlayers } from './remote-players.js';
-import { GameSync, cleanLength } from './sync.js';
-import { cleanNight } from '../game/round.js';
+import { GameSync } from './sync.js';
 import { addRoomBoard } from './room-board.js';
 import { randomRoomCode, cleanRoomCode } from './codec.js';
 
@@ -59,7 +58,7 @@ export class Multiplayer {
     this.sync = new GameSync(ctx, this.session, {
       voice: this.voice,
       remotes: this.remotes,
-      load: (kind, o) => (kind === 'cabin' ? start(cleanLength(o?.ls), cleanNight(o?.n), o?.s) : lobby()),
+      load: (kind, { ls, n, s }) => (kind === 'cabin' ? start(ls, n, s) : lobby()),
     });
     ctx.startMatch = (ls, n) => this.sync.requestLevel('cabin', { ls, n });
     ctx.goLobby = () => this.sync.requestLevel('lobby');

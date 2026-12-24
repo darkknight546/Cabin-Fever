@@ -68,7 +68,10 @@ function levelOpts(level) {
 }
 
 /** Level options from the network, cleaned. */
-const cleanOpts = (o) => ({ ls: cleanLength(o?.ls), n: cleanNight(o?.n), s: cleanSeed(o?.s) });
+const cleanOpts = (o) => {
+  const ls = cleanLength(o?.ls);
+  return { ls, n: cleanNight(o?.n, ls), s: cleanSeed(o?.s) };
+};
 
 /** A night's length from the network: 1 = full night, 0.5 = short. */
 export const cleanLength = (ls) => (typeof ls === 'number' && ls >= 0.1 && ls <= 3 ? ls : 1);

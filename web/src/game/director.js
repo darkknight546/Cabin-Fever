@@ -1,6 +1,6 @@
-// Runs the nights: the clock, the sky, the power, and what the monsters do when. A run is five days
-// and nights in the same cabin: what you nail up stays up, the woods put new boards out each
-// morning, and each night is harder. From night 3 the crawler comes too.
+// Runs the nights: the clock, the sky, the power, and what the monsters do when. A run is seven days
+// and nights in the same cabin (five in the short game): what you nail up stays up, the woods put new
+// boards out each morning, and each night is harder. From night 3 the crawler comes too.
 //
 // The rules that matter:
 //  - A monster getting into the cabin isn't the end. But once one is in, it's after you until it gets
@@ -18,7 +18,7 @@
 //    outside, and so the others leave the cabin alone and go for them out there, but not all at once.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
-import { RoundClock, Outages, PHASES, NIGHTS, tuning, crawlerActive, isNight } from './round.js';
+import { RoundClock, Outages, PHASES, tuning, crawlerActive, isNight, reached } from './round.js';
 import { CreatureBrain } from './brain.js';
 import { segmentBlocked } from '../collision.js';
 import { flat, rand, pick } from './creature.js';
@@ -61,7 +61,6 @@ const PUT = 1.5;              // metres in a single frame: nobody runs that, the
 const VISIT_ENDS = 120;       // seconds one visit may take before the monster gives up and goes
 const BEAM = 12;              // metres off that the big flashlight is still too much for a Hollow
 const GOING = new Set(['leave', 'dazzled', 'flee']); // a Hollow on its way home
-const PICKS = { 3: 4, 4: 3, 5: 2 }; // times the crawler goes at a lock before it gives, 4 s each, by night
 const EMPTY = 10;             // seconds with nobody left alive in the room before the night is lost
 
 // The false teammate's pose, in its own space (it faces +Z, toward the cabin): head tilted a
@@ -142,9 +141,10 @@ export class Director {
   get creatures() { return [...this.attackers, this.stilt, this.crawler]; }
 
   _dayBanner() {
-    const n = this.clock.night;
+    const { night: n, lastNight } = this.clock;
     const sub = n === 3 ? 'Something new comes tonight, for the doors. Learn where the bolts and switches are.'
-      : n === NIGHTS ? 'The last day. Make every board count.'
+      : lastNight ? 'The last day. Make every board count.'
+      : n === 6 ? 'From tonight on they come two at a time as soon as it is midnight.'
       : this.clock.phase.hint;
     this.ctx.player.banner(`DAY ${n}`, sub);
   }
@@ -236,7 +236,7 @@ export class Director {
 
   statusLines() {
     const c = this.clock;
-    if (c.state === 'won') return [`Night ${c.night}`, c.lastNight ? `You survived all ${NIGHTS}` : 'Sunrise', c.lastNight ? '' : `Day ${c.night + 1} is coming`];
+    if (c.state === 'won') return [`Night ${c.night}`, c.lastNight ? `You survived all ${c.nights}` : 'Sunrise', c.lastNight ? '' : `Day ${c.night + 1} is coming`];
     if (c.state === 'lost') return [`Night ${c.night}`, c.lostReason, ''];
     const s = Math.ceil(c.timeLeft), mm = Math.floor(s / 60), ss = String(s % 60).padStart(2, '0');
     const hint = this.out.has(this.ctx.player.id) ? 'You are dead until sunrise. Watch over the others.'
@@ -327,18 +327,18 @@ export class Director {
 
   /** What this one knows this frame. Only the crawler knows its way through a door. */
   _knows(cr) {
-    const k = this.knowledge, night = this.clock.night;
+    const k = this.knowledge, { night } = this.clock, t = tuning(night);
     k.ways = cr === this.crawler ? this.level.ways : this.level.shutWays;
     k.caught = (head) => this._caught(head, cr);
     k.heads = this.living();
     k.sight = Math.min(36, this.ctx.scene.fog.far * 0.92); // how far off anyone could make something out
     k.powerOn = this.powerOn && !this.level.spiders.holds; // (with everybody out there, the lamps are no help)
     k.pace = 1.5 + 0.1 * night;                           // how fast a Hollow comes for you indoors
-    k.speed = { 3: 3.5, 4: 3.9, 5: 4.3 }[night] ?? 3.5;   // ...and the crawler, out of doors
+    k.speed = t.speed;                                    // ...and the crawler, out of doors
     k.run = 3.4 + 0.2 * night;                            // ...and the Stilt, once it stops hiding
     k.rage = this.raging ? 4.4 + 0.15 * night : 0;        // ...or after somebody who ran
-    k.strikeEvery = 2.0 * tuning(night).strike;           // its claws: a little slower than the Hollows, time to answer with the hammer
-    k.picks = PICKS[night] ?? PICKS[3];                   // ...and how often it goes at a lock
+    k.strikeEvery = 2.0 * t.strike;                       // its claws: a little slower than the Hollows, time to answer with the hammer
+    k.picks = t.picks;                                    // ...and how often it goes at a lock
     k.prey = this.strayed === null ? null : k.heads.find((h) => idOf(h) === this.strayed) || null;
     return k;
   }
@@ -427,7 +427,7 @@ export class Director {
     const c = this.clock;
     if (c.lastNight) {
       noteRunWon();
-      this.ctx.player.banner('SUNRISE', `You made it through all ${NIGHTS} nights.`);
+      this.ctx.player.banner('SUNRISE', `You made it through all ${c.nights} nights.`);
       this.endTimer = 16;
     } else {
       this.ctx.player.banner('SUNRISE', `Night ${c.night} survived.`);
@@ -521,22 +521,22 @@ export class Director {
   // ---------- who comes when ----------
 
   _schedule(dt) {
-    const c = this.clock, phase = c.phase.id;
+    const c = this.clock, phase = c.phase.id, t = tuning(c.night), { holds } = this.level.spiders;
     if (!isNight(phase)) return;
     for (const a of this.attackers) {
       // No visit drags on for ever (staring one down, say): it goes home.
       a.busyFor = a.busy && !a.gotIn ? (a.busyFor || 0) + dt : 0;
       if (a.busyFor > VISIT_ENDS && ['sneak', 'approach', 'sighting'].includes(a.state)) a.leave();
     }
-    // One at a time, until deep night, when two can come at once. (One on its way home doesn't count.)
+    // One at a time, until late in the night, when two can come at once. (One on its way home doesn't count.)
     const at = this.attackers.filter((a) => a.busy && !GOING.has(a.state));
     const cr = this.attackers.find((a) => !a.busy);
-    if (!cr || at.length >= (phase === 'deepnight' && !this.level.spiders.holds ? 2 : 1)) return;
+    if (!cr || at.length >= (reached(phase, t.pairs) && !holds ? 2 : 1)) return;
     this.nextVisit -= dt;
     if (this.nextVisit > 0) return;
 
-    const t = tuning(c.night), scale = Math.sqrt(c.lengthScale); // a short night is a busier one
-    if (this.level.spiders.holds) { // it's them it comes for, wherever they are, and it takes its time
+    const scale = Math.sqrt(c.lengthScale); // a short night is a busier one
+    if (holds) { // it's them it comes for, wherever they are, and it takes its time
       const who = pick(this.living()).pos, near = this.level.entrances.filter((e) => e.kind === 'window' && !this._taken(e)).sort((a, b) => flat(a.outside, who) - flat(b.outside, who))[0];
       if (Math.random() < 0.4) cr.sighting(who, rand(4, 8)); else cr.visit(near, 'fakeout', { speed: 1.6 });
       this.nextVisit = rand(9, 18) * t.visit * scale;

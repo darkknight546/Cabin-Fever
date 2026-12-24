@@ -114,7 +114,7 @@ export class CabinMirror {
     // Clock and power.
     const [index, tip, st, reason, night] = s.c;
     const phaseChanged = index !== c.index;
-    c.night = cleanNight(night ?? c.night);
+    c.night = cleanNight(night ?? c.night, c.lengthScale);
     c.index = Math.max(0, Math.min(index | 0, PHASES.length - 1));
     c.timeInPhase = tip / 1000;
     c.state = CLOCK_STATES[st] || 'running';

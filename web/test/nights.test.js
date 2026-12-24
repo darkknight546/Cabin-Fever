@@ -1,49 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoundClock, Outages, PHASES, NIGHTS, NIGHT_TUNING, cleanNight, tuning, crawlerActive, isNight } from '../src/game/round.js';
+import { RoundClock, Outages, PHASES, NIGHT_TUNING, nightsIn, cleanNight, tuning, crawlerActive, isNight, reached } from '../src/game/round.js';
 import { loadProgress, noteNightStarted, noteRunWon } from '../src/game/progress.js';
 import { planRoute, crossesBox, inBox } from '../src/game/nav.js';
 import { CreatureBrain } from '../src/game/brain.js';
 
 const runNight = (clock) => { while (clock.state === 'running') clock.update(1); };
 
-test('a run is five nights in a row, each starting again with a day', () => {
-  const clock = new RoundClock(0.5);
-  assert.equal(clock.night, 1);
-  for (let n = 1; n <= NIGHTS; n++) {
-    assert.equal(clock.night, n);
-    assert.equal(clock.phase.id, 'day');
-    runNight(clock);
-    assert.equal(clock.state, 'won');
-    if (n < NIGHTS) {
-      assert.equal(clock.lastNight, false);
-      assert.equal(clock.nextNight(), true);
-      assert.equal(clock.state, 'running');
-      assert.equal(clock.timeInPhase, 0);
+test('a run is seven long nights in a row, or five short ones, each starting again with a day', () => {
+  for (const [length, nights] of [[1, 7], [0.5, 5]]) {
+    const clock = new RoundClock(length);
+    assert.equal(clock.nights, nights);
+    assert.equal(clock.night, 1);
+    for (let n = 1; n <= nights; n++) {
+      assert.equal(clock.night, n);
+      assert.equal(clock.phase.id, 'day');
+      runNight(clock);
+      assert.equal(clock.state, 'won');
+      if (n < nights) {
+        assert.equal(clock.lastNight, false);
+        assert.equal(clock.nextNight(), true);
+        assert.equal(clock.state, 'running');
+        assert.equal(clock.timeInPhase, 0);
+      }
     }
+    assert.equal(clock.lastNight, true);
+    assert.equal(clock.nextNight(), false, 'and no more');
+    assert.equal(clock.night, nights);
   }
-  assert.equal(clock.lastNight, true);
-  assert.equal(clock.nextNight(), false, 'no sixth night');
-  assert.equal(clock.night, NIGHTS);
 });
 
 test('a run can start on a later night', () => {
   assert.equal(new RoundClock(1, 3).night, 3);
+  assert.equal(new RoundClock(1, 7).night, 7);
   assert.equal(new RoundClock(1, 99).night, 1, 'nonsense falls back to night 1');
+  assert.equal(new RoundClock(0.5, 7).night, 1, 'and so does a night that the short game does not have');
 });
 
 test('night numbers from the network or storage are cleaned', () => {
   assert.equal(cleanNight(2), 2);
-  for (const bad of [0, 6, -1, 2.5, '3', null, undefined, NaN, {}]) assert.equal(cleanNight(bad), 1, String(bad));
+  assert.equal(cleanNight(7), 7);
+  assert.equal(cleanNight(5, 0.5), 5);
+  assert.equal(cleanNight(6, 0.5), 1, 'the short game has five');
+  for (const bad of [0, 8, -1, 2.5, '3', null, undefined, NaN, {}]) assert.equal(cleanNight(bad), 1, String(bad));
 });
 
 test('each night is harder than the one before', () => {
-  assert.equal(NIGHT_TUNING.length, NIGHTS);
-  for (let n = 2; n <= NIGHTS; n++) {
+  assert.equal(NIGHT_TUNING.length, nightsIn(1));
+  for (let n = 2; n <= NIGHT_TUNING.length; n++) {
     const a = tuning(n - 1), b = tuning(n);
-    assert.ok(b.visit <= a.visit, `visits come sooner on night ${n}`);
-    assert.ok(b.attack >= a.attack, `more real attacks on night ${n}`);
-    assert.ok(b.strike <= a.strike, `faster strikes on night ${n}`);
+    assert.ok(b.visit < a.visit, `visits come sooner on night ${n}`);
+    assert.ok(b.attack > a.attack, `more real attacks on night ${n}`);
+    assert.ok(b.strike < a.strike, `faster strikes on night ${n}`);
+    assert.ok(b.speed >= a.speed && b.picks <= a.picks, `the crawler is no slower on night ${n}`);
+    assert.ok(reached(a.pairs, b.pairs) && reached(a.outage, b.outage), `no more peace on night ${n}`);
   }
 });
 
@@ -55,7 +65,7 @@ test('the day is long: longer than any part of the night, and you have it to you
 });
 
 test('the lights only fail once it is dark, stutter first, and stay on a while once they are back', () => {
-  for (let night = 1; night <= NIGHTS; night++) {
+  for (let night = 1; night <= nightsIn(1); night++) {
     const power = new Outages(night, 1, () => 0.5);
     for (let i = 0; i < 400; i++) assert.equal(power.update(1, i < 300 ? 'day' : 'dusk'), false, 'never by day');
     assert.equal(power.stuttering, false);
@@ -71,7 +81,7 @@ test('the lights only fail once it is dark, stutter first, and stay on a while o
 });
 
 test('the crawler only comes from night 3, and never by day, at dusk or sunrise', () => {
-  for (const n of [1, 2, 3, 4, 5]) assert.equal(crawlerActive(n, 'day'), false);
+  for (const n of [1, 2, 3, 4, 5, 6, 7]) assert.equal(crawlerActive(n, 'day'), false);
   for (const phase of ['dusk', 'nightfall', 'midnight', 'deepnight', 'sunrise']) {
     assert.equal(crawlerActive(1, phase), false);
     assert.equal(crawlerActive(2, phase), false);
@@ -81,7 +91,7 @@ test('the crawler only comes from night 3, and never by day, at dusk or sunrise'
   assert.equal(crawlerActive(3, 'midnight'), true);
   assert.equal(crawlerActive(3, 'deepnight'), true);
   assert.equal(crawlerActive(3, 'sunrise'), false);
-  for (const n of [4, 5]) {
+  for (const n of [4, 5, 6, 7]) {
     assert.equal(crawlerActive(n, 'dusk'), false);
     assert.equal(crawlerActive(n, 'nightfall'), true);
     assert.equal(crawlerActive(n, 'sunrise'), false);
@@ -117,9 +127,19 @@ test('progress starts empty and remembers the night you reached', () => {
 
 test('winning the run leaves nothing to carry on from', () => {
   const s = new MemoryStorage();
-  noteNightStarted(NIGHTS, 1, s);
+  noteNightStarted(5, 0.5, s);
   noteRunWon(s);
-  assert.deepEqual(loadProgress(s), { night: 1, lengthScale: 1, best: NIGHTS, won: 1 });
+  assert.deepEqual(loadProgress(s), { night: 1, lengthScale: 0.5, best: 5, won: 1 });
+  noteNightStarted(7, 1, s);
+  assert.equal(loadProgress(s).night, 7);
+  noteRunWon(s);
+  assert.deepEqual(loadProgress(s), { night: 1, lengthScale: 1, best: 7, won: 2 });
+});
+
+test('a night that the short game does not have is nothing to carry on from', () => {
+  const s = new MemoryStorage();
+  s.setItem('cabinFever.progress.v1', JSON.stringify({ night: 6, lengthScale: 0.5, best: 6, won: 0 }));
+  assert.equal(loadProgress(s).night, 1);
 });
 
 test('broken or missing storage never breaks the game', () => {
