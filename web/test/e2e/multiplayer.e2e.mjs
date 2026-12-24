@@ -4,11 +4,12 @@
 //   npm run e2e        (needs Playwright with Chromium: npm i -g playwright && npx playwright install chromium)
 //
 // It checks: players find each other by room code, see each other, follow the host from the
-// camp into the cabin, a guest's board and nails count for everyone, everyone has a hammer of
-// their own, a guest's supply crate is open for everyone and their flash drives a Hollow off,
-// creatures move the same for everyone, voices arrive and come out loud (with a volume setting),
-// the creature can replay a player's voice, a late joiner gets the night as it is, when the host
-// leaves the next player carries the night on, a guest can lock the crawler out and get the
+// camp into the cabin, a guest's board and nails count for everyone, everyone has a hammer and a
+// flashlight of their own, a guest's supply crate is open for everyone and their flash drives a Hollow
+// off, creatures move the same for everyone, voices arrive and come out loud (with a volume setting),
+// the creature can replay a player's voice, a late joiner gets the night as it is, a hammer on another
+// player shows in their eyes for a third, when the host leaves the next player carries the night on, a
+// guest can lock the crawler out, shove the door shut on it, send the current through it and get the
 // generator going, and being caught puts only that player out: the night is lost for everyone once
 // everyone is dead, until someone tries it again.
 import http from 'node:http';
@@ -108,6 +109,13 @@ async function player(name, query = '', savedRoom = '') {
   await page.waitForFunction(() => window.__ctx?.multiplayer?.session.state === 'online', null, { timeout: 20000 });
   await page.evaluate((n) => {
     const ctx = window.__ctx;
+    // There may be no graphics card here, and three games to draw: two pictures a second will do, so the
+    // games themselves keep up with the clock.
+    const { renderer } = ctx, render = renderer.render;
+    let last = 0, draws = true;
+    const frame = (t) => { draws = t - last >= 500; if (draws) last = t; requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
+    renderer.render = (...a) => { if (draws) render.apply(renderer, a); };
     ctx.multiplayer.setName(n);
     window.__way = (id) => ctx.level.entrances.find((e) => e.id === id);                      // a door or window
     window.__go = (pos) => { ctx.player.loco.teleport(pos.clone()); ctx.player.rig.position.copy(pos); }; // there, with whatever you're holding
@@ -203,6 +211,11 @@ try {
   // By day: the supply crates out in the woods.
   const crates = () => JSON.stringify(window.__ctx.level.crates.list.map((c) => c.group.position.toArray().map((v) => Math.round(v * 100))));
   check(await get(ash, crates) === await get(birch, crates), 'The supply crates stand in the same places for both');
+  const theDead = () => {
+    const { dead, remains } = window.__ctx.level, cm = (o) => [o.x, o.y, o.z].map((v) => Math.round(v * 100));
+    return JSON.stringify([dead.hung.map((h) => [h.kind, ...cm(h.pivot)]), ...[remains.skulls, remains.bears].map((list) => list.map((o) => [o.kind, ...cm(o)]))]);
+  };
+  check(await get(ash, theDead) === await get(birch, theDead) && await get(ash, () => window.__ctx.level.dead.hung.length > 100 && window.__ctx.level.remains.bears.length === 3), 'And so does everything that is dead in the woods');
   await get(birch, () => window.__go(window.__ctx.level.crates.list[1].edge[0].clone().setY(0)));
   await waitFor(birch, () => window.__ctx.level.crates.list[1].edge[0].distanceTo(window.__ctx.player.headPos) < 2, null, 'Birch goes out to one');
   await get(birch, () => window.__ctx.level.openCrate(1));
@@ -240,12 +253,21 @@ try {
   await get(birch, () => { window.__ctx.player.desktopHeld.heldBy = null; window.__ctx.player.desktopHeld = null; });
   await birch.waitForTimeout(300);
   await get(birch, () => window.__ctx.level.equip('hammer'));
-  const own = (id) => { const h = window.__ctx.level.hammers.find((x) => x.belongs === id); return !!h && h.object.visible && !h.heldBy && h.object.position.toArray(); };
+  const own = (id) => { const h = window.__ctx.level.own.hammer.find((x) => x.belongs === id); return !!h && h.object.visible && !h.heldBy && h.object.position.toArray(); };
   await waitFor(ash, own, birchId, 'Birch calls for a hammer: there it hangs, for Ash to see as well');
-  await waitFor(birch, (id) => { const { level, player } = window.__ctx, h = level.hammers.find((x) => x.belongs === id); return h?.object.visible && !h.heldBy && !player.desktopHeld && h.object.position.distanceTo(player.headPos) < 0.9; }, birchId, "In front of Birch, within reach, not in Birch's hand");
-  check(!await get(ash, (id) => window.__ctx.player.mayTake(window.__ctx.level.hammers.find((x) => x.belongs === id)), birchId), "It's Birch's: Ash can't take it");
+  await waitFor(birch, (id) => { const { level, player } = window.__ctx, h = level.own.hammer.find((x) => x.belongs === id); return h?.object.visible && !h.heldBy && !player.desktopHeld && h.object.position.distanceTo(player.headPos) < 0.9; }, birchId, "In front of Birch, within reach, not in Birch's hand");
+  check(!await get(ash, (id) => window.__ctx.player.mayTake(window.__ctx.level.own.hammer.find((x) => x.belongs === id)), birchId), "It's Birch's: Ash can't take it");
   await get(ash, () => window.__ctx.level.equip('hammer'));
-  await waitFor(birch, () => new Set(window.__ctx.level.hammers.map((h) => h.belongs).filter(Boolean)).size === 2, null, 'Ash gets another one');
+  await waitFor(birch, () => new Set(window.__ctx.level.own.hammer.map((h) => h.belongs).filter(Boolean)).size === 2, null, 'Ash gets another one');
+  // And a flashlight that runs on being shaken.
+  await get(birch, () => window.__ctx.level.equip('torch'));
+  await waitFor(birch, (id) => window.__ctx.level.own.torch.some((t) => t.belongs === id && t.object.visible), birchId, 'Birch calls for a flashlight');
+  await get(birch, (id) => window.__hold(window.__ctx.level.own.torch.find((t) => t.belongs === id)), birchId);
+  await waitFor(ash, (id) => window.__ctx.level.own.torch.some((t) => t.belongs === id && t.heldBy === 'remote'), birchId, 'Ash sees Birch take it');
+  check(await get(ash, (id) => window.__ctx.net.torchOf(id) === 0, birchId), 'It gives no light');
+  for (let i = 0; i < 6; i++) { await get(birch, () => window.__ctx.level.equip('torch')); await birch.waitForTimeout(120); }
+  await waitFor(ash, (id) => window.__ctx.net.torchOf(id) > 0.3, birchId, 'Until Birch shakes it, and it shines for Ash too');
+  await get(birch, () => { const p = window.__ctx.player; p.desktopHeld.heldBy = null; p.desktopHeld = null; });
 
   // ---------- doors ----------
   // Birch throws the bolt on the front door; it's bolted on Ash's game too.
@@ -268,11 +290,19 @@ try {
   // Ash pushes it shut; Birch sees it shut.
   await get(ash, () => { const L = window.__ctx.level; L._setDoorOpen(L.entrances.find(x => x.id === 'front-door'), 0, true); });
   await waitFor(birch, () => window.__ctx.level.entrances.find(x => x.id === 'front-door').model.openness < 0.02, null, 'Ash shuts it, and Birch sees it shut');
-  // Birch leans on it (Space by a door): Ash's game knows someone is holding it.
-  await get(birch, () => { const p = window.__ctx.player; p.teleport(window.__ctx.level.entrances.find(x => x.id === 'front-door').inside.clone()); p.keys.add('Space'); });
-  await waitFor(ash, () => window.__ctx.net.doorHeld('front-door'), null, "Birch holds the front door and Ash's game counts it as held");
+  // Birch puts a shoulder to it, standing open (Space by a door), and pushes it shut.
+  await standAt(birch, 'front-door');
+  await get(birch, () => window.__ctx.level._setDoorOpen(window.__way('front-door'), 0.5, true));
+  await waitFor(ash, () => Math.abs(window.__way('front-door').model.openness - 0.5) < 0.02, null, 'Birch opens it half way');
+  await get(birch, () => window.__ctx.player.keys.add('Space'));
+  await waitFor(ash, () => window.__way('front-door').model.openness < 0.02, null, 'And leans on it till it is shut for Ash as well');
   await get(birch, () => window.__ctx.player.keys.delete('Space'));
-  await waitFor(ash, () => !window.__ctx.net.doorHeld('front-door'), null, 'And lets go of it');
+
+  // The stove has a door too.
+  await get(birch, () => { const { at } = window.__ctx.level.stove; window.__go(at.clone().setX(at.x + 0.95).setY(0)); });
+  await waitFor(birch, () => { const { stove } = window.__ctx.level; return stove.parts && stove.latch().distanceTo(window.__ctx.player.headPos) < 1.4; }, null, 'Birch goes to the stove');
+  await get(birch, () => window.__ctx.level.desktopUse(window.__ctx.player));
+  await waitFor(ash, () => window.__ctx.level.stove.open > 1.4, null, 'Birch opens it, and it stands open for Ash');
 
   // A Hollow comes for the left window.
   await get(ash, () => {
@@ -331,6 +361,18 @@ try {
   await waitFor(cedar, () => window.__ctx.level.entrances.find(x => x.id === 'front-window').model.slots.some(s => s.state === 'nailed'), null, "Cedar sees the board Birch nailed");
   await waitFor(cedar, () => window.__ctx.level.director.clock.phase.id === 'midnight', null, 'Cedar is at midnight like everyone else');
   check(await get(cedar, crates) === await get(birch, crates) && await get(cedar, () => window.__ctx.level.crates.list[1].isOpen), 'With the crates in the same places, and the open one open');
+  await waitFor(cedar, () => window.__ctx.level.stove.open > 1.4, null, 'The door of the stove is open, too');
+
+  // ---------- a hammer on somebody else ----------
+  await standAt(birch, 'front-window');
+  await get(cedar, () => { const e = window.__way('front-window'); window.__go(e.inside.clone().addScaledVector(e.normal, -1)); });
+  await waitFor(ash, ([a, b]) => { const at = (id) => window.__ctx.net.remotes.get(id)?.headPos; return at(a) && at(b) && at(a).distanceTo(at(b)) < 1.6; }, [birchId, await get(cedar, () => window.__ctx.multiplayer.session.id)], 'Cedar comes up to Birch');
+  await Promise.all([
+    waitFor(ash, (id) => window.__ctx.net.remotes.get(id).avatar.eyes.sore > 0, birchId, "Cedar hits Birch with a hammer: Ash sees it in Birch's eyes"),
+    waitFor(birch, () => window.__heard.includes('bonk'), null, 'Birch hears it'),
+    get(cedar, (id) => window.__ctx.net.bonk(id), birchId),
+  ]);
+  check(await get(cedar, (id) => window.__ctx.net.remotes.get(id).present && !window.__ctx.level.director.out.has(id), birchId), 'And it does Birch no harm');
 
   // ---------- the host leaves ----------
   await ash.context().close();
@@ -338,7 +380,7 @@ try {
   await waitFor(birch, () => window.__ctx.multiplayer.session.isHost && !window.__ctx.level.mirror, null, 'Birch takes over as host and keeps the night going', 20000);
   const quiet = () => { const d = window.__ctx.level.director; d.nextVisit = d.crawlerTimer = d.outages.timer = d.nextTeammate = d.nextFalseAlarm = 1e6; };
   await get(birch, quiet);
-  await waitFor(birch, (id) => !window.__ctx.level.hammers.some((h) => h.belongs === id), ashId, "Ash's own hammer has gone with them");
+  await waitFor(birch, (id) => !window.__ctx.level.own.hammer.some((h) => h.belongs === id), ashId, "Ash's own hammer has gone with them");
   await waitFor(cedar, (id) => window.__ctx.multiplayer.session.hostId === id, birchId, 'Cedar now follows Birch');
   const clockOf = (page) => get(page, () => { const c = window.__ctx.level.director?.clock; return c ? [c.timeInPhase, c.state, c.lostReason, c.phase.id] : null; });
   const c0 = await clockOf(cedar);
@@ -384,10 +426,15 @@ try {
   await waitFor(birch, () => window.__ctx.level.director.crawler.state === 'pick' && window.__way('front-door').door.picked < 0.3, null, 'And has to start over', 20000);
   await get(birch, () => window.__ctx.level.toggleLock(window.__way('front-door'), false)); // somebody draws the bolt
   await waitFor(cedar, () => { const o = window.__way('front-door').model.openness; return window.__ctx.level.director.crawler._wanted === 'EaseDoor' && o > 0.08 && o < 0.31; }, null, 'Not bolted, it eases the door open a little way', 40000);
-  await get(cedar, () => window.__ctx.level._setDoorOpen(window.__way('front-door'), 0, true));
-  await waitFor(birch, () => window.__way('front-door').model.openness < 0.02 && ['shut', 'pick', 'ease'].includes(window.__ctx.level.director.crawler.state), null, 'Cedar shoves it shut in its face');
-  await get(cedar, () => { const e = window.__way('front-door'); if (!e.model.locked) window.__ctx.level.toggleLock(e, true); });
-  await waitFor(birch, () => window.__way('front-door').model.locked, null, 'And bolts it');
+  await get(cedar, () => window.__ctx.player.keys.add('Space'));
+  await waitFor(birch, () => window.__way('front-door').model.openness < 0.02 && ['shut', 'frenzy'].includes(window.__ctx.level.director.crawler.state), null, 'Cedar puts a shoulder to it and shoves it shut in its face');
+  await get(cedar, () => window.__ctx.player.keys.delete('Space'));
+  await waitFor(cedar, () => { const c = window.__ctx.level.director.crawler; return c.state === 'frenzy' && c._wanted === 'Frenzy'; }, null, 'It goes frantic at the lock');
+  check(await get(cedar, () => window.__way('front-door').shock.ready), 'The switch beside the door is charged');
+  await get(cedar, () => window.__way('front-door').shock.flick());
+  await Promise.all([[birch, 'Cedar flicks it: the current goes through the crawler'], [cedar, 'For Cedar as well']].map(([page, what]) => waitFor(page, () => window.__ctx.level.director.crawler._wanted === 'Shocked', null, what)));
+  await waitFor(cedar, () => { const c = window.__ctx.level.director.crawler, e = window.__way('front-door'); return !c.root.visible || (c.state === 'retreat' && c.root.position.distanceTo(e.outside) > 4); }, null, 'And it runs off into the dark', 20000);
+  check(await get(birch, () => window.__way('front-door').model.openness < 0.02 && !window.__way('front-door').model.breached), 'The door held');
   await get(birch, () => { const d = window.__ctx.level.director; d.crawler.hide(); d.crawlerTimer = 1e6; d.clock.night = 1; });
 
   // ---------- the power, and being caught ----------
@@ -397,7 +444,7 @@ try {
   await get(cedar, () => { const L = window.__ctx.level, p = window.__ctx.player; p.teleport(L.generator.leverPos.clone().setY(0)); });
   await waitFor(birch, (id) => { const h = window.__ctx.net.allHeads().find(x => x.id === id); return h && Math.hypot(h.pos.x, h.pos.z) > 45; }, cedarId, 'Cedar follows the wire out to the generator');
   await get(cedar, () => window.__ctx.level.desktopUse(window.__ctx.player));
-  await waitFor(birch, () => window.__ctx.level.director.powerOn, null, "Cedar throws the lever, and the lights come on in Birch's game");
+  await waitFor(birch, () => window.__ctx.level.director.powerOn, null, "Cedar pulls the lever down, and the lights come on in Birch's game");
   await waitFor(cedar, () => window.__ctx.level.director.powerOn, null, "And in Cedar's");
   // A Hollow is in the cabin with them, and it hunts, lights or no lights. Cedar is the nearer one.
   await standAt(cedar, 'left-window');
@@ -407,8 +454,9 @@ try {
   const letIn = () => {
     const L = window.__ctx.level, d = L.director, h = d.attackers[0], e = window.__way('front-window');
     h._setOut();
+    h.gotIn = true;
     h._comeFrom(e.inside, e.center.clone().addScaledVector(e.normal, -4));
-    h._indoors(d._knows(), e);
+    h._indoors(d._knows(h), e);
   };
   await get(birch, letIn);
   await waitFor(cedar, () => { const h = window.__ctx.level.director.attackers[0]; return h.root.visible && ['inside', 'hunt'].includes(h.state); }, null, 'A Hollow is in the cabin, and Cedar sees it coming');

@@ -20,7 +20,7 @@ import { Settle } from './feet.js';
 import { Walker, flat, rand, pick, pickTrunk, nearest } from './creature.js';
 
 export const HOLLOW = {
-  name: 'hollow', snapScale: 0.15,
+  name: 'hollow', snapScale: 0.4,
   gaits: { Walk: 1.3, Run: 2.8 }, stride: (v) => 1.5 * (Math.max(v, 0.3) / 1.3) ** 0.35,
   steer: { turnTime: 0.3, maxTurn: 3.2, accelTime: 0.5, brakeTime: 0.3, decel: 2.5 },
   // (Dazzled and FallOut carry it some way themselves, so they cut in, and so does what follows them.)

@@ -28,7 +28,7 @@ function director({ night = 1, phase = 'midnight', players = ['me'], open = entr
   const monster = (extra) => ({ say: (n) => heard.push(n), busy: false, state: 'away', entrance: null, root: { visible: false }, position: V(50, 0, 50), isAt: () => false, leave() { this.left = true; }, hide() {}, update() {}, animate() {}, facePos: (out) => out.copy(V(50, 1.8, 50)), ...extra });
   Object.assign(d, {
     clock: new RoundClock(1, night), brain: new CreatureBrain(seeded(5)), time: 100, powerOn: true, flicker: 0, endTimer: -1, dayTimer: -1, sunriseT: 0, out: new Set(),
-    attackers: [monster(), monster()], stilt: monster({ driveOff(p) { this.off = p; } }), crawler: monster({ raid(e) { this.at = e; }, hunt(h) { this.after = h; } }),
+    attackers: [monster(), monster()], stilt: monster({ arrive() {}, driveOff(p, s) { this.off = p; this.offFor = s; }, enrage() { this.enraged = (this.enraged || 0) + 1; } }), crawler: monster({ raid(e) { this.at = e; }, hunt(h) { this.after = h; } }),
     teammate: { group: { visible: false } }, knowledge: { doors: open.filter((e) => e.kind === 'door') },
     level: { entrances: open, isInside: (p) => Math.abs(p.x) < 2.8 && Math.abs(p.z) < 2.3, breakers: { pos: V(2.5, 1.5, -2.2) }, generator: { pos: V(17, 0, -56) }, setLamps() {}, group: new THREE.Group() },
     ctx: {
@@ -200,4 +200,82 @@ test('it is the generator that breaks down, and starting it brings the lamps bac
   assert.equal(d.powerOn, true);
   assert.equal(d.stilt.off, d.level.generator.pos, 'the din of it drives the Stilt off');
   assert.ok(heard.includes('power_off') && heard.includes('power_on'));
+});
+
+/** Somebody moves off `way` from where they are, at so many metres a second for so many seconds. */
+function goes(d, head, way, speed, seconds, each = () => false) {
+  for (let t = 0; t < seconds; t += 1 / 72) {
+    head.pos.addScaledVector(way, speed / 72);
+    d._stiltTurn(1 / 72);
+    if (each(t)) return t;
+  }
+  return seconds;
+}
+
+test('running in the woods while the generator is down sets the Stilt off, and nothing else does', () => {
+  const trip = ({ out = true, speed = 4.5, from = V(4, 0.7, -14), way = V(0.2, 0, -1).normalize(), seconds = 6, phase = 'midnight' } = {}) => {
+    const all = director({ phase, players: ['me', 'birch'] });
+    if (out) all.d._breakDown();
+    all.said.length = 0;
+    all.heads[1].pos.copy(from);
+    all.after = goes(all.d, all.heads[1], way, speed, seconds, () => all.d.raging);
+    return all;
+  };
+  const { d, heads, said, after } = trip();
+  assert.ok(after > 0.8 && after < 2, `running for ${after.toFixed(1)} s is enough`);
+  assert.equal(d.stilt.enraged, 1);
+  assert.equal(d.strayed, 'birch');
+  assert.deepEqual(said, [['birch', 'IT HEARD YOU RUN', 'The Stilt is coming for you. Get out of the woods!'], ['me', '', 'Birch ran in the woods, and the Stilt heard it. It is after them.']]);
+  assert.ok(d._knows(d.stilt).rage > 4.4 && d._knows(d.stilt).prey === heads[1]);
+  assert.ok(!trip({ speed: 1.5 }).d.raging, 'walking on your hands');
+  assert.ok(!trip({ speed: 3 }).d.raging, 'and jogging are all right');
+  assert.ok(!trip({ out: false }).d.raging, 'and so is running, any other time');
+  assert.equal(trip({ out: false }).d._knows(d.stilt).rage, 0);
+  assert.ok(!trip({ from: V(-3, 0.7, 6), way: V(1, 0, 0), seconds: 1.8 }).d.raging, 'or round the cabin');
+  assert.ok(!trip({ phase: 'day' }).d.raging, 'or by day');
+  // Shaking the flashlight, looking about, being put back in the cabin by the unstuck button: none of that is running.
+  const still = director();
+  still.d._breakDown();
+  still.heads[0].pos.set(10, 0.7, -30);
+  for (let t = 0; t < 4; t += 1 / 72) { still.heads[0].pos.x = 10 + 0.12 * Math.sin(t * 30); still.d._stiltTurn(1 / 72); }
+  assert.ok(!still.d.raging, 'on the spot');
+  still.heads[0].pos.set(14, 0.7, -40);
+  still.d._stiltTurn(1 / 72);
+  assert.ok(!still.d.raging, 'and not on foot');
+  // One leap.
+  goes(still.d, still.heads[0], V(0, 0, -1), 5, 0.7);
+  goes(still.d, still.heads[0], V(0, 0, -1), 0, 1);
+  assert.ok(!still.d.raging, 'over a log');
+});
+
+test('it is after them until they are out of the woods, lights or no lights', () => {
+  const { d, heads } = director({ players: ['me', 'birch'] }), [me, birch] = heads;
+  d._breakDown();
+  birch.pos.set(14, 0.7, -48);
+  goes(d, birch, V(0, 0, 1), 4.5, 3, () => d.raging);
+  assert.ok(d.raging);
+  me.pos.set(0, 0.7, -60); // somebody else further out makes no difference
+  goes(d, birch, V(0, 0, 1), 1, 3);
+  assert.ok(d.raging && d.strayed === 'birch', 'walking is no use any more');
+  d.stilt.position = V(16, 0, -52);
+  d.restorePower();
+  assert.ok(d.stilt.offFor <= 3, 'the generator holds it up for a moment');
+  goes(d, birch, V(0, 0, 1), 0, 1);
+  assert.ok(d.raging, 'and that is all');
+  birch.pos.set(0, 0.7, 8.5);
+  d._stiltTurn(1 / 72);
+  assert.ok(!d.raging && d._knows(d.stilt).rage === 0, 'home');
+  assert.equal(d.strayed, 'me', 'now it follows the other one, the old way');
+  goes(d, me, V(0, 0, 1), 4.5, 3);
+  assert.ok(!d.raging, 'who may run home: the power is on');
+  // It ends with whoever it was after, too, and with the night.
+  d.powerOn = true; d._breakDown();
+  goes(d, me, V(1, 0, 0), 4.5, 3, () => d.raging);
+  assert.ok(d.raging);
+  d._caught(me, d.stilt);
+  d._stiltTurn(1 / 72);
+  assert.ok(!d.raging);
+  d.raging = true;
+  d._win();
+  assert.equal(d.raging, false);
 });

@@ -44,7 +44,8 @@ class HandState {
     this.strain = 0;  // seconds till you feel the door you're pushing at again (cabin.js)
   }
   get collider() { return this.loco?.isTouching ? this.loco.collider : null; }
-  get touchedThisFrame() { return !!this.loco?.touchedThisFrame; }
+  /** What it has just come up against, if anything, whether that holds it or not. */
+  get met() { return this.loco?.met ?? null; }
   /** Touched something after being off every surface for a moment (not a hand sliding along). */
   get freshTouch() { return !!this.loco?.freshTouch; }
 }
@@ -280,7 +281,7 @@ export class Player {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(r);
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) move.sub(r);
     if (move.lengthSq()) {
-      move.normalize().multiplyScalar(3 * dt);
+      move.normalize().multiplyScalar((this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 4.6 : 3) * dt); // (run, or walk)
       const head = this.rig.position.clone().add(this.camera.position);
       this.rig.position.add(this.loco._sweepSlide(head, move, 0.25).moved);
     }

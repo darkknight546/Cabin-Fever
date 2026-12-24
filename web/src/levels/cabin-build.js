@@ -17,6 +17,8 @@ export const HALF_X = 3, HALF_Z = 2.5;
 export const PITCH = THREE.MathUtils.degToRad(30);
 const EXT = 0.24;              // logs run past the corners by this much
 const OUT_Z = HALF_Z + R, OUT_X = HALF_X + R;   // outer faces
+/** The chimney on the left gable: its middle, and how high its mouth is. */
+export const CHIMNEY = { x: -OUT_X - 0.3, z: 1.35, top: 4.7 };
 const IN_Z = HALF_Z - R, IN_X = HALF_X - R;     // inner faces
 const EAVE = 0.45, RAKE = 0.35;                 // roof overhangs
 const ROOF_T = 0.16;
@@ -32,7 +34,7 @@ export function cabinMaterials() {
   const m = (map, extra = {}) => PS1.material({ map, vertexColors: true, ...extra });
   return {
     ground: m(tex('ForestFloor', 1, 1, null, { anisotropy: 4 })),
-    dirt: m(tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), { lift: 0.0025, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+    dirt: m(tex('camp/Dirt', 1, 1, 'ForestFloor', { anisotropy: 4 }), { lift: 0.0045, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
     log: m(tex('cabin/LogWall', 1, 1, 'Bark')),
     logEnd: m(tex('cabin/LogEnd', 1, 1, 'Planks')),
     chink: m(tex('cabin/Chinking', 1, 1, '#8a8478')),
@@ -317,7 +319,7 @@ export function buildYard(b, level) {
   }
 
   // Stone chimney on the left gable, fed by the stove inside.
-  const cz = 1.35, cx = -OUT_X - 0.3;
+  const { x: cx, z: cz } = CHIMNEY;
   const stack = (w, h, d, y, x = cx) => {
     const g = box(w, h, d, 1);
     g.translate(x, y, cz);
@@ -327,7 +329,7 @@ export function buildYard(b, level) {
   stack(0.62, 2.1, 0.95, 1.05);
   stack(0.52, 0.25, 0.8, 2.2, cx + 0.02); // shoulder
   stack(0.46, 2.4, 0.62, 3.4, cx + 0.04);
-  b.add('stone', projectUV(box(0.56, 0.08, 0.72, 1).translate(cx + 0.04, 4.64, cz), 1), null, 0.65);
+  b.add('stone', projectUV(box(0.56, 0.08, 0.72, 1).translate(cx + 0.04, CHIMNEY.top - 0.06, cz), 1), null, 0.65);
   b.add('paint', box(0.26, 0.02, 0.36, 1), xform([cx + 0.04, 4.69, cz]), 0x0a0a0a);
   level.solidBox([0.56, 0.1, 0.72], xform([cx + 0.04, 4.65, cz]));
 
@@ -403,22 +405,15 @@ export function buildInterior(b, level) {
   chair(TABLE.x - 0.63, TABLE.z + 0.34, Math.PI / 2 + 0.3, false);
   chair(-0.12, -0.72, 1.1, true);
 
-  // Wood stove on a brick hearth against the chimney wall, its pipe through the wall.
-  const sx = -IN_X + 0.42, sz = 1.35;
+  // A brick hearth against the chimney wall, for the stove (stove.js).
+  const sz = 1.35;
   b.add('brick', projectUV(box(1.0, 0.05, 1.05, 1).translate(-IN_X + 0.5, F + 0.025, sz), 1), null, 0.75);
   b.add('brick', projectUV(box(0.06, 1.3, 1.05, 1).translate(-IN_X + 0.03, F + 0.65, sz), 1), null, 0.7);
   level.solidBox([1.0, 0.05, 1.05], xform([-IN_X + 0.5, F + 0.025, sz]));
   level.solidBox([0.06, 1.3, 1.05], xform([-IN_X + 0.03, F + 0.65, sz]));
-  S.box('paint', [0.5, 0.48, 0.56], xform([sx, F + 0.42, sz]), 0x1b1c1d, 1, { thin: false });
-  S.box('paint', [0.54, 0.04, 0.6], xform([sx, F + 0.68, sz]), 0x141516, 1);
-  for (const [dx, dz] of [[-0.2, -0.22], [0.2, -0.22], [-0.2, 0.22], [0.2, 0.22]]) S.box('paint', [0.04, 0.18, 0.04], xform([sx + dx, F + 0.09, sz + dz]), 0x141516, 1);
-  S.box('paint', [0.02, 0.26, 0.34], xform([sx + 0.255, F + 0.42, sz]), 0x0e0e0e, 1); // door
-  b.add('glow', box(0.01, 0.025, 0.22, 1), xform([sx + 0.27, F + 0.33, sz]), 0xff6a20); // glowing draught slot
-  S.round('paint', 0.075, 0.075, 0.75, xform([sx, F + 1.07, sz]), 0x18191a, 10);
-  S.round('paint', 0.075, 0.075, 0.45, xform([sx - 0.2, F + 1.44, sz], [0, 0, Math.PI / 2]), 0x18191a, 10);
-  // Firewood box by the stove.
-  S.box('plank', [0.42, 0.3, 0.36], xform([-IN_X + 0.3, F + 0.15, 2.0]), 0.6, 0.6, { thin: false });
-  for (let i = 0; i < 5; i++) S.log(0.05, 0.4, xform([-IN_X + 0.3 + jitter(0.1), F + 0.33 + (i % 2) * 0.05, 1.9 + i * 0.05], [0, jitter(0.3), Math.PI / 2]), 0.85, 0.85, { tile: 0.5, radial: 6 });
+  // Firewood box by the stove, right against the logs of the wall (a hand gets stuck in a gap).
+  S.box('plank', [0.42, 0.3, 0.36], xform([-IN_X + 0.21, F + 0.15, 2.06]), 0.6, 0.6, { thin: false });
+  for (let i = 0; i < 5; i++) S.log(0.05, 0.4, xform([-IN_X + 0.24 + jitter(0.06), F + 0.33 + (i % 2) * 0.05, 1.96 + i * 0.05], [0, jitter(0.3), Math.PI / 2]), 0.85, 0.85, { tile: 0.5, radial: 6 });
 
   // Bed in the front-right corner: frame, thin mattress, a grimy blanket half off it.
   const bx = IN_X - 0.45, bz = 1.55;

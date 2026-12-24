@@ -118,4 +118,8 @@ test('in and out by a door: open from outside, any unboarded one from inside, an
   assert.equal(ways.route(inn, out).find((p) => p.door).outward, true, 'from inside it can open it');
   door.boarded = true;
   assert.equal(ways.route(inn, out), null, 'but not if it is nailed shut');
+  // What doesn't use doors is told of none.
+  const other = new Ways({ ...ways, doors: [] });
+  Object.assign(door, { boarded: false, open: true });
+  assert.ok(ways.route(out, inn) && !other.route(out, inn) && !other.route(inn, out), 'not even by one that stands wide open');
 });

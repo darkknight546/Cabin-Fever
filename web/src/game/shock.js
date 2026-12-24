@@ -145,7 +145,7 @@ export class ShockSwitch {
       const d = h.position.distanceTo(this.pos);
       if (!xr || d > 0.3) continue;
       near = true;
-      if (on && this.wait <= 0 && ((h.touchedThisFrame && h.collider?.owner === this) || (h.triggerDown && this.inReach(h.position)))) this.flick(h);
+      if (on && this.wait <= 0 && (h.met?.owner === this || (h.triggerDown && this.inReach(h.position)))) this.flick(h);
     }
     this.near = near && on;
   }

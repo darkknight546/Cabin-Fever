@@ -8,9 +8,12 @@
 // - Every headset keeps a handful of short clips of what each player said (in memory only,
 //   never uploaded or saved). When the host says "the creature copies Sam from over there",
 //   each headset plays one of its clips of Sam from that spot.
-// - Voice levels (0..1) drive the avatars' eyes.
+// - Voice levels (0..1) drive the avatars' eyes, and so does the tone of your own voice (tone.js), which each
+//   headset works out for itself and tells the others.
 //
 // The microphone only works on the game's own website: Claude artifact pages block it.
+
+import { Tone } from './tone.js';
 
 const RECORDER_JS = `
 // Cuts a voice into utterances: starts when someone speaks, ends after a short silence.
@@ -193,11 +196,13 @@ export class Voice {
     this.peers = new Map(); // id -> {stream, el, nodes, level, clips, occluded}
     this.blocked = new Set(); // players you've muted: you don't hear them at all
     this.local = { level: 0, nodes: null, clips: [] };
+    this.tone = new Tone();
     this.volume = VOICE_VOLUMES[1]; // how loud other players are for you
     this._bus = null;
     this._audio = null;
     this._recorderReady = null;
     this._tmp = new Float32Array(1024);
+    this._long = new Float32Array(2048); // enough of your own voice to hear how high it is
   }
 
   /** Is a microphone possible on this page at all? */
@@ -283,7 +288,7 @@ export class Voice {
     if (!a || !this.mic || this.local.nodes) return;
     const src = a.ctx.createMediaStreamSource(this.mic);
     const analyser = a.ctx.createAnalyser();
-    analyser.fftSize = 512;
+    analyser.fftSize = this._long.length;
     src.connect(analyser); // measured, never played back to you
     this.local.nodes = { src, analyser };
     this._recorder((buf) => this._keepClip(this.local.clips, buf)).then((rec) => {
@@ -380,22 +385,24 @@ export class Voice {
 
   update(dt) {
     const k = Math.min(1, dt * 12);
-    const measure = (analyser) => {
-      const n = Math.min(this._tmp.length, analyser.fftSize);
-      const d = this._tmp.subarray(0, n);
+    const measure = (analyser, into = this._tmp) => {
+      const d = into.subarray(0, Math.min(into.length, analyser.fftSize));
       analyser.getFloatTimeDomainData(d);
       let s = 0;
-      for (let i = 0; i < n; i++) s += d[i] * d[i];
-      return clamp01((Math.sqrt(s / n) - 0.008) * 9);
+      for (let i = Math.max(0, d.length - 512); i < d.length; i++) s += d[i] * d[i]; // (the latest of it)
+      return clamp01((Math.sqrt(s / Math.min(512, d.length)) - 0.008) * 9);
     };
-    if (this.local.nodes && !this.muted) this.local.level += (measure(this.local.nodes.analyser) - this.local.level) * k;
-    else this.local.level += (0 - this.local.level) * k;
+    const mine = this.local.nodes && !this.muted ? this.local.nodes.analyser : null;
+    this.local.level += ((mine ? measure(mine, this._long) : 0) - this.local.level) * k;
+    this.tone.hear(mine ? this._long : null, this._audio?.ctx.sampleRate, dt);
     for (const p of this.peers.values()) {
       if (p.nodes) p.level += (measure(p.nodes.analyser) - p.level) * k;
     }
   }
 
   localLevel() { return this.local.level; }
+  /** All there is to see of your own voice in your eyes: {level, mood, strength, tone}. */
+  localVoice() { return { level: this.local.level, ...this.tone.now }; }
   level(id) { return this.peers.get(id)?.level || 0; }
 
   // ---------- mimicry ----------

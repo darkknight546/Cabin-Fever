@@ -185,7 +185,7 @@ export class Mirror {
     this.figure.visible = near && !p.hidden;
     if (!this.figure.visible) return;
     this.figure.setPose(p.bodyPose);
-    this.figure.setVoiceLevel(this.ctx.voice?.localLevel?.() ?? 0);
+    this.figure.setVoice(this.ctx.voice?.localVoice() ?? { level: 0 });
     this.figure.update(dt);
   }
 

@@ -38,7 +38,7 @@ export const isHard = (name) => (piece) => ROCKS.includes(name) || (name in TRUN
 
 // How far away each kind is still drawn, in metres (trees and big things: as far as the fog lets you
 // see). Small things shrink away over the last few metres instead of popping.
-const DRAWN_TO = { rock_small: 34, bush_a: 46, bush_b: 46, fern_a: 28, fern_b: 28, grass_tuft: 26, mushrooms: 15, litter: 36 };
+const DRAWN_TO = { rock_small: 34, bush_a: 46, bush_b: 46, fern_a: 28, fern_b: 28, grass_tuft: 26, mushrooms: 15, litter: 36, skull_deer: 42, skull_wolf: 38, skull_bear: 42, skull_rabbit: 20 };
 const SHRINK_OVER = 4;
 
 // What counts as "in front of you": this far round from straight ahead covers a headset's view
@@ -303,6 +303,19 @@ export class Forest {
     }
   }
 
+  /** Something else that stands about in the woods ([{x, y, z, yaw, ...}] as in the layout), shown the way its own things are. */
+  add(name, list, material, ready = () => {}) {
+    if (!list.length) return;
+    loadShape(name, (geo) => {
+      if (this.gone) return;
+      const crop = new Crop(name, list, this.group);
+      crop.setShape(geo.clone(), material);
+      this.crops.push(crop);
+      this._eye.x = Infinity; // draw it now
+      ready(geo);
+    });
+  }
+
   // ---------- what you bump into ----------
 
   _hitboxes() {
@@ -395,6 +408,8 @@ function litterMaterial() {
 // Props are shipped as embedded glTF JSON (text files the artifact host can serve and review),
 // with the original .glb beside them as a fallback.
 const geoCache = new Map();
+/** The shape of one of the woods' props by name, given to done(geometry) once it's there. It's everybody's: don't change it. */
+export function loadShape(name, done) { loadProp(new GLTFLoader(), name, done); }
 function loadProp(loader, name, done, i = 0) {
   if (geoCache.has(name)) { done(geoCache.get(name)); return; }
   const url = [`assets/props/${name}.json`, `assets/props/${name}.glb`][i];

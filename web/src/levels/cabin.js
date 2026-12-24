@@ -22,9 +22,13 @@ import { FloorMap, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
 import { Generator, buildWire, GENERATOR, TRAIL } from './generator.js';
 import { Crates } from './crates.js';
+import { Dead } from './dead.js';
+import { Remains } from './remains.js';
+import { Flies } from './flies.js';
+import { Stove } from './stove.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
-  H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE,
+  H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, CHIMNEY,
   cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps,
 } from './cabin-build.js';
 
@@ -57,11 +61,12 @@ const CLAW = { reach: 0.05, square: 0.35, pull: 0.11, takes: 0.45 };
 // The yard around the cabin that the woods keep clear of: x0, x1, z0, z1.
 const YARD = [-4.3, 5.3, -4.0, 4.9];
 const PLAYERS = 8;      // as many as fit in a room: each has a hammer and a small flashlight of their own
-const TORCH = 26;       // how bright one of those is, shaken right up
+const TORCH = 16;       // how bright one of those is, shaken right up
 const DARK = 1.7;       // seconds it stays black when you die, or come back
 const BREAKERS = new THREE.Vector3(2.5, 1.17, -IN_Z); // the middle of the breaker box's back, on the back wall
-// Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1. The table, the bed, the stove.
-const FURNITURE = [[2.1, 2.84, 0.68, 0.76, -1.92, -0.58], [1.95, 2.87, 0.43, 0.6, 0.66, 2.42], [-2.75, -2.15, 0, 0.76, 1.03, 1.67]];
+const FIRELIGHT = 0xff7a30;
+// Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1. The table, the bed, the stove, its bucket and its tools.
+const FURNITURE = [[2.1, 2.84, 0.68, 0.76, -1.92, -0.58], [1.95, 2.87, 0.43, 0.6, 0.66, 2.42], [-2.68, -2.16, 0, 0.7, 1.04, 1.66], [-2.11, -1.87, 0, 0.39, 1.63, 1.87], [-2.73, -2.54, 0, 0.73, 0.86, 1]];
 
 // Openings: which wall, position along it, kind. Doors hinge on one side (-1/+1 along the wall)
 // and swing inward.
@@ -126,8 +131,9 @@ export class CabinLevel extends Level {
     this._lamps(b);
     this._breakerBox();
     this._switches(b);
-    buildWire(b, this);
+    const stakes = buildWire(b, this);
     this.generator = new Generator(this, b);
+    this.stove = new Stove(this, new THREE.Vector3(-IN_X + 0.42, FLOOR + 0.05, 1.35), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
     b.build(this.group, mats);
     paperProps(this.group);
     this.porchLamp = porch.lantern;
@@ -147,6 +153,9 @@ export class CabinLevel extends Level {
 
     this._ways();
     this._items();
+    this.dead = new Dead(this, this.seed);
+    this.remains = new Remains(this, this.seed, this.dead.hung, stakes);
+    this.flies = new Flies(this, [...this.dead.carcasses(), ...this.remains.bears.map((b) => new THREE.Vector3(b.x, 0.55, b.z))]);
     this.director = new Director(this, ctx, lengthScale, night);
   }
 
@@ -450,9 +459,9 @@ export class CabinLevel extends Level {
     return true;
   }
 
-  /** Squeezing grip by the flashlight on its sill, a crate's lid or a door handle (nothing else to pick up there): take hold of it. */
+  /** Squeezing grip by the flashlight on its sill, the generator's lever, the stove's door, a crate's lid or a door handle (nothing else to pick up there): take hold of it. */
   grabFixture(h) {
-    if (this.flashlight.takeHold(h)) return true;
+    if (this.flashlight.takeHold(h) || this.generator.lever.take(h) || this.stove.take(h)) return true;
     const crate = this.crates.lidAt(h.position);
     if (crate >= 0) { this.openCrate(crate); return true; }
     for (const e of this.entrances) {
@@ -470,6 +479,7 @@ export class CabinLevel extends Level {
 
   releaseFixture(h) {
     const e = h.fixture?.door;
+    h.fixture?.part?.letGo(h);
     h.fixture = null;
     if (e && h.loco.through === e.door.collider) h.loco.through = null;
   }
@@ -533,8 +543,9 @@ export class CabinLevel extends Level {
   /** How hard everyone inside is pushing this door shut, together. */
   shoveOn(e) { return e.door.shove + (this.ctx.net?.doorShove(e.id) ?? 0); }
 
-  /** Where one of your hands is drawn, if it's on a door: there it stays, however far on you're reaching. */
+  /** Where one of your hands is drawn, if it's on a door, the lever or the stove: there it stays, however far on you're reaching. */
   showHand(h) {
+    if (h.fixture?.part) { h.fixture.part.showHand(h); return; }
     for (const e of this.entrances) {
       const d = e.door;
       if (!d || h.loco.through !== d.collider) continue;
@@ -782,8 +793,8 @@ export class CabinLevel extends Level {
     this.porchLamp.material = brightest > 0.3 ? this.mats.lamp : this.mats.lampOff;
     PS1.uniforms.uSpill.value.copy(SPILL).multiplyScalar(brightest * (this.director?.dark ?? 0)); // out of the windows, and from the porch lamp
     // Another light would cost the headset a good deal, so one of these is lent out: to the current in a lock
-    // and the flash of the big flashlight while they last, and to the generator's work lamp, which is never
-    // near those.
+    // and the flash of the big flashlight while they last, to the generator's work lamp, which is never near
+    // those, and to the fire in the stove while the lamps are out.
     const { light } = lent, spark = this.doors.reduce((s, e) => s ?? e.shock.shine(eye), null);
     const flash = spark ? null : this.flashlight.shine(eye), away = eye.distanceTo(this.generator.lampPos) < 32;
     light.position.copy(spark?.at ?? flash?.at ?? (away ? this.generator.lampPos : lent.home));
@@ -796,12 +807,18 @@ export class CabinLevel extends Level {
     } else if (flash) {
       light.color.lerp(FLASH, flash.white);
       light.intensity = (this.isInside(eye) ? 38 : 95) * flash.k; // (it's pointing the other way, if you're in here)
+    } else if (!on && !away) {
+      const { at, k } = this.stove.glow;
+      light.position.copy(at);
+      light.color.setHex(FIRELIGHT);
+      light.distance = 5.5;
+      light.intensity = 1.9 * k * this.flashlight.returned;
     } else light.intensity *= this.flashlight.returned;
   }
 
   /**
-   * Every frame, host or not: the generator out in the woods, whether its power gets here, and your
-   * hands on its lever (or on the breaker box, which can't help you).
+   * Every frame, host or not: the generator out in the woods and its lever, whether its power gets here,
+   * and your hands on the breaker box, which can't help you.
    */
   _electrics(dt) {
     const on = this.director.powerOn, gen = this.generator, sfx = this.ctx.sfx, player = this.ctx.player;
@@ -812,16 +829,15 @@ export class CabinLevel extends Level {
       }
       sfx.loop('generator', on ? 1 : 0, on ? 2 : 0.5, gen.pos);
     }
-    gen.update(dt, on);
+    gen.update(dt, on, this.ctx.net?.leverPull() ?? 0);
+    this.stove.update(dt, this.ctx.net?.stoveDoor() ?? null);
     this.flashlight.update(dt, on);
     for (const e of this.doors) e.shock.update(dt, on);
     if (this.breakers.pilot) this.breakers.pilot.material = on ? this.mats.pilotOn : this.mats.pilotOff;
     this.breakers.told = Math.max(0, this.breakers.told - dt);
 
     for (const h of player.hands) {
-      if (!h.touchedThisFrame || on || player.watching) continue;
-      if (h.collider?.owner === 'generator') { this.director.restorePower(); player.buzz(h, 1, 180); }
-      if (h.collider?.owner === 'breakers') this._breakersAreFine();
+      if (!on && !player.watching && h.met?.owner === 'breakers') this._breakersAreFine();
     }
   }
 
@@ -1103,6 +1119,7 @@ export class CabinLevel extends Level {
       player.buzz(hand, 0.5, 40);
     }
     const { board, nail, e } = job, was = board.drawn[nail], out = -_v.copy(hand.position).sub(job.from).dot(e.normal);
+    if (out < 0) { job.from.copy(hand.position); job.had = was; } // (in again, for another pull)
     const k = Math.max(was, Math.min(job.had + out / CLAW.pull, was + dt / CLAW.takes));
     if (k > was) {
       board.drawNail(nail, k);
@@ -1161,6 +1178,16 @@ export class CabinLevel extends Level {
         return;
       }
     }
+    // One that connects with somebody else does nothing to them, but their eyes say that it hurt.
+    if (hammer.cooldown <= 0 && hammer.headVelocity.length() > BLOW) {
+      const who = this.ctx.net?.remotes.touchedBy(hammer.lastHeadPos, hammer.headPos, 0.03);
+      if (who) {
+        this.ctx.net.bonk(who);
+        hammer.cooldown = 0.4;
+        player.buzz(hand, 0.7, 70);
+        return;
+      }
+    }
     const { blow } = hammer;
     if (!blow) return;
     if (blow.speed < BLOW) { player.buzz(hand, 0.15, 15); return; } // only resting it there
@@ -1216,6 +1243,8 @@ export class CabinLevel extends Level {
     if (held?.kind === 'hammer') {
       const hit = this.director.creatures.findIndex((c) => c.root.visible && c.facePos().distanceTo(head) < 2.4);
       if (hit >= 0) { this.hitMonster(hit); return; }
+      const who = this.ctx.net?.remotes.touchedBy(head, _v.copy(head).addScaledVector(player.headDir, 1.5), 0.1);
+      if (who) { this.ctx.net.bonk(who); return; }
       let best = null, bestD = 2.2;
       for (const e of this.entrances) e.boards.forEach((b, i) => {
         if (b && e.model.slots[i].state === 'loose') {
@@ -1231,7 +1260,7 @@ export class CabinLevel extends Level {
     if (crate >= 0) { this.openCrate(crate); return; }
     const torch = held?.kind === 'torch' ? held : null;
     if (held && !torch) return;
-    if (!this.power && head.distanceTo(this.generator.leverPos) < 2.2) { this.director.restorePower(); return; }
+    if (this.generator.lever.pull(head) || this.stove.use(head)) return;
     if (!this.power && head.distanceTo(BREAKERS) < 1.8) { this._breakersAreFine(); return; }
     // By a door with your hands free: open it, or shut it.
     const e = this._nearestDoor(head, 1.8);
@@ -1409,11 +1438,14 @@ export class CabinLevel extends Level {
     for (const e of this.doors) e.shock.hands(dt);
     this.crates.update(dt);
     this.fish.update(dt);
+    this.dead.update(dt);
+    this.flies.update(dt);
   }
 
   draw(eye, dir, fogFar) {
     super.draw(eye, dir, fogFar);
     this.crates.draw(eye, fogFar);
+    this.dead.draw(eye, dir, fogFar);
   }
 
   statusLines() { return this.director.statusLines(); }

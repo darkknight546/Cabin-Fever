@@ -282,6 +282,24 @@
   "original": "monster_roar.wav"
  },
  {
+  "file": "monster/stilt_howl_1.ogg",
+  "category": "monster",
+  "source": "horror-scream1 + cc0-deep-monster-roar",
+  "original": "scream_horror1_0.mp3 + monster_roar.wav"
+ },
+ {
+  "file": "monster/stilt_howl_2.ogg",
+  "category": "monster",
+  "source": "horror-scream1 + cc0-deep-monster-roar",
+  "original": "scream_horror1_0.mp3 + monster_roar.wav"
+ },
+ {
+  "file": "monster/stilt_howl_3.ogg",
+  "category": "monster",
+  "source": "horror-scream1 + cc0-deep-monster-roar",
+  "original": "scream_horror1_0.mp3 + monster_roar.wav"
+ },
+ {
   "file": "monster/hungry_ghoul.ogg",
   "category": "monster",
   "source": "hungry-ghoul",
@@ -1114,5 +1132,41 @@
   "category": "lamp",
   "source": "freesound-850431",
   "original": "Shaking Spray Paint Can (slow and steady)"
+ },
+ {
+  "file": "wood/rope_creak_1.ogg",
+  "category": "wood",
+  "source": "freesound-862996",
+  "original": "26.07.04- Creaky Playground Swing - Rope Friction 2"
+ },
+ {
+  "file": "wood/rope_creak_2.ogg",
+  "category": "wood",
+  "source": "freesound-862996",
+  "original": "26.07.04- Creaky Playground Swing - Rope Friction 2"
+ },
+ {
+  "file": "wood/rope_creak_3.ogg",
+  "category": "wood",
+  "source": "freesound-862996",
+  "original": "26.07.04- Creaky Playground Swing - Rope Friction 2"
+ },
+ {
+  "file": "wood/rope_creak_4.ogg",
+  "category": "wood",
+  "source": "freesound-862996",
+  "original": "26.07.04- Creaky Playground Swing - Rope Friction 2"
+ },
+ {
+  "file": "wood/rope_creak_5.ogg",
+  "category": "wood",
+  "source": "freesound-862995",
+  "original": "26.07.04- Creaky Playground Swing - Rope Friction 1"
+ },
+ {
+  "file": "ambience/flies_loop.ogg",
+  "category": "ambience",
+  "source": "freesound-324590",
+  "original": "Blowflies!"
  }
 ]

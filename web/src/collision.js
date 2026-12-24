@@ -18,6 +18,7 @@ const _b = new THREE.Vector3();
 const _tri = new THREE.Triangle();
 const _low = new THREE.Vector3();
 const ONE_SPHERE = [new THREE.Vector3()];
+const THIN = 0.06, SMALL = 0.12; // half as thick, half as big: what counts as slight (metres)
 
 /** What every shape has in common. */
 class Collider {
@@ -33,6 +34,9 @@ class Collider {
     this._range = null;
     this._tick = 0;
   }
+
+  /** So slight (a chair's leg, a railing's bar) that a hand meeting it from the side goes round it, instead of pushing off it. */
+  get slight() { return false; }
 
   /** Is a sphere here too far from the shape to touch it? */
   _far(point, radius) {
@@ -56,6 +60,11 @@ export class BoxCollider extends Collider {
   }
 
   get boundRadius() { return this.half.length(); }
+
+  get slight() {
+    const { x, y, z } = this.half, most = Math.max(x, y, z), least = Math.min(x, y, z);
+    return most <= SMALL || x + y + z - most - least <= THIN; // small all over, or thin two ways out of three
+  }
 
   /** Set position/rotation/size from a mesh with a unit BoxGeometry scaled to size. */
   syncFromMesh(mesh) {
@@ -148,6 +157,8 @@ export class PostCollider extends Collider {
   }
 
   get boundRadius() { return Math.hypot(this.halfLength, Math.max(this.ra, this.rb)); }
+
+  get slight() { const r = Math.max(this.ra, this.rb); return r <= THIN || (r <= SMALL && this.halfLength <= SMALL); }
 
   /** Move it (radii stay as they were if left out). */
   setEnds(a, b, ra = this.ra, rb = this.rb) {

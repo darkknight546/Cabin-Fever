@@ -29,12 +29,13 @@ export const uniforms = {
   uHead: { value: new THREE.Vector3() },   // centre of the head, world space (set by update())
   uTime: { value: 0 },                     // seconds (set by update()), drives the grain
   // Wobble grid at 1 m from the head, in metres (0 = off). 2026-12-20: cut from 0.012 to 0.002 at
-  // Conner's request ("tone it down a bunch but keep a little"): about 1 pixel of wobble in the headset.
-  uSnap: { value: 0.002 },
+  // Conner's request ("tone it down a bunch but keep a little"). 2026-12-23: up to 0.0035 ("just a little
+  // bit more wobbliness to everything"): a pixel and a bit of wobble in the headset.
+  uSnap: { value: 0.0035 },
   // Texture warp: how much of the PS1 affine error to apply (0 = none, 1 = full), and the most it
   // may move a texture, in texels. Was 0.6 with no cap, which made the ground swim.
-  uAffine: { value: 0.35 },
-  uWarpTexels: { value: 1.5 },
+  uAffine: { value: 0.45 },
+  uWarpTexels: { value: 2 },
   uSteps: { value: 31.0 },                 // colour levels per channel - 1 (31 = PS1 15-bit; 0 = off)
   uDither: { value: 1.0 },                 // 0..1 ordered-dither strength
   uGrain: { value: 0.0 },                  // 0..0.1 animated film grain (try 0.035 on desktop; subtle in VR)
@@ -52,7 +53,7 @@ export function openSky() {
   uniforms.uSpill.value.setRGB(0, 0, 0);
 }
 /** Metres out from the house that it starts to get dark, and that it's as dark as it gets. */
-export const EDGE = [5, 13];
+export const EDGE = [4, 10];
 const SPILLS = 9; // and how far the light from inside reaches
 
 export const settings = {
@@ -133,6 +134,7 @@ uniform vec3 uHead;
 uniform float uSnap;
 uniform float uSnapScale;
 uniform float uLift;
+uniform float uFront;
 varying vec3 vAffineUv;
 varying vec3 vPs1World;
 `;
@@ -146,12 +148,12 @@ vec4 ps1World = vec4( transformed, 1.0 );
 #endif
 ps1World = modelMatrix * ps1World;
 vPs1World = ps1World.xyz;
-if ( uLift > 0.0 ) ps1World.y += min( 0.025, uLift * length( ps1World.xyz - uHead ) );
+if ( uLift > 0.0 ) ps1World.y += min( 0.045, uLift * length( ps1World.xyz - uHead ) );
 float ps1Grid = uSnap * uSnapScale;
 if ( ps1Grid > 0.0 ) {
   vec3 rel = ps1World.xyz - uHead;
-  ps1Grid *= max( 1.0, length( rel ) );
-  ps1World.xyz = uHead + floor( rel / ps1Grid + 0.5 ) * ps1Grid;
+  ps1Grid *= max( 0.6, length( rel ) ); // (what's in your hands doesn't rattle in them)
+  ps1World.xyz = uHead + floor( rel / ps1Grid + 0.5 ) * ps1Grid - normalize( rel ) * ps1Grid * uFront;
 }
 vec4 mvPosition = viewMatrix * ps1World;
 gl_Position = projectionMatrix * mvPosition;
@@ -174,18 +176,24 @@ uniform vec2 uShade;
 uniform vec3 uSpill;
 varying vec3 vAffineUv;
 varying vec3 vPs1World;
-// Metres out from the house (-1 in it).
-float ps1Out() {
+vec3 ps1Faces = vec3( 0.0 ); // which way this bit of surface faces, in the world
+// Metres out from the house (0 in it).
+float ps1Out() { return length( max( abs( vPs1World.xz ) - uHouse.xy, 0.0 ) ); }
+// How much it's in the house. What's just inside a wall but faces out (the front of a door that's being pushed
+// in) still has the outdoors on it.
+float ps1In() {
   vec2 q = abs( vPs1World.xz ) - uHouse.xy;
-  return max( q.x, q.y ) < 0.0 && vPs1World.y < uHouse.z ? -1.0 : length( max( q, 0.0 ) );
+  float deep = -max( q.x, q.y );
+  if ( deep <= 0.0 || vPs1World.y >= uHouse.z ) return 0.0;
+  vec2 f = ps1Faces.xz * sign( vPs1World.xz );
+  return 1.0 - smoothstep( 0.1, 0.6, q.x > q.y ? f.x : f.y ) * smoothstep( 1.1, 0.2, deep );
 }
 float ps1Sky() {
-  float d = ps1Out();
-  return d < 0.0 ? uShade.x : mix( 1.0, uShade.y, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, d ) );
+  return mix( mix( 1.0, uShade.y, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, ps1Out() ) ), uShade.x, ps1In() );
 }
 vec3 ps1Spill() {
-  float d = ps1Out(), near = max( 0.0, 1.0 - d / ${SPILLS.toFixed(1)} );
-  return d < 0.0 ? vec3( 0.0 ) : uSpill * near * near * smoothstep( 3.4, 1.2, vPs1World.y );
+  float near = max( 0.0, 1.0 - ps1Out() / ${SPILLS.toFixed(1)} );
+  return uSpill * near * near * smoothstep( 3.4, 1.2, vPs1World.y ) * ( 1.0 - ps1In() );
 }
 float ps1Bayer( vec2 p ) {
   // 4x4 ordered dither, returns -0.5..0.5
@@ -213,6 +221,10 @@ const FRAG_MAP = /* glsl */`
 export const LIGHTS = THREE.ShaderChunk.lights_pars_begin
   .replace('light.color = directionalLight.color;', 'light.color = directionalLight.color * ps1Sky();')
   .replace(/(hemiDiffuseWeight \);\s*)return irradiance;/, '$1return irradiance * ps1Sky() + ps1Spill();');
+const FRAG_NORMAL = /* glsl */`
+#include <normal_fragment_maps>
+ps1Faces = ( vec4( normal, 0.0 ) * viewMatrix ).xyz;
+`;
 const FRAG_END = /* glsl */`
 #include <dithering_fragment>
 if ( uGrain > 0.0 ) {
@@ -232,20 +244,23 @@ if ( uSteps > 0.0 ) {
  *   warpScale: multiplies the global texture warp (default 1; 0 = none)
  *   lift: for a thin layer lying on something else (dirt on the ground): how far it's raised for
  *     each metre away it is, so the wobble never pushes it under, and up close it's still flat
- *     to the ground your hands are on (default 0; 0.0025 is enough)
+ *     to the ground your hands are on (default 0; 0.0045 is enough)
+ *   front: for one that hangs on something upright (a paper on a wall): how many steps of the wobble
+ *     nearer to you it's drawn, for the same reason (default 0; 1 is enough)
  */
 export function material(opts = {}) {
-  const { snapScale = 1, warpScale = 1, lift = 0, ...rest } = opts;
+  const { snapScale = 1, warpScale = 1, lift = 0, front = 0, ...rest } = opts;
   const mat = new THREE.MeshLambertMaterial(rest);
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale }, uLift: { value: lift } });
+    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale }, uLift: { value: lift }, uFront: { value: front } });
     shader.vertexShader = VERT_HEAD + shader.vertexShader.replace('#include <project_vertex>', VERT_PROJECT);
     shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
       .replace('#include <map_fragment>', FRAG_MAP)
+      .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
       .replace('#include <lights_pars_begin>', LIGHTS)
       .replace('#include <dithering_fragment>', FRAG_END);
   };
-  mat.customProgramCacheKey = () => 'ps1c-' + snapScale + '-' + warpScale + '-' + lift;
+  mat.customProgramCacheKey = () => ['ps1d', snapScale, warpScale, lift, front].join('-');
   return mat;
 }
 

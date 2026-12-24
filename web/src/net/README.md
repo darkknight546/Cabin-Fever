@@ -15,15 +15,21 @@ the microphone and connections to other players.
 - **Host.** Whoever has been in the room longest runs the real game. Everyone else mirrors it.
   If the host leaves or their headset freezes, the next player takes over mid-night
   (`session.js`, `sync.js`).
-- **Each player** sends their head, hands, held items, held doors and voice level 20 times a
-  second (`codec.js`). They ask the host to change the world: grab, release, nail, hit a
-  monster, start the generator, swing a door, work a bolt, call for their own hammer, set off the big
-  flashlight, open a crate, start a night, skip a phase. Your own hands act at once on your own
-  headset, and the host confirms (a bolted or boarded door on the host's game won't swing open).
+- **Each player** sends 20 times a second (`codec.js`): their head and hands, what they hold, the
+  doors they push shut and how hard, how loud they are and how they sound, what is left in their
+  flashlight, and how far they have the generator's lever or the stove's door. They ask the host to
+  change the world: grab, release, nail, draw a nail, hit a monster, start the generator, swing a
+  door, work a bolt, send the current through a lock, call for their own hammer or flashlight, set
+  off the big flashlight, open a crate, start a night, skip a phase. Your own hands act at once on
+  your own headset, and the host confirms (a bolted or boarded door on the host's game won't swing open).
 - **The host** sends a world snapshot 10 times a second: items, the clock, power, boards, nails,
-  doors, whose hammer is whose, open crates, who is dead, creatures and the fake teammate (`sync.js`,
-  `cabin-sync.js`). It also sends its sounds, banners, fades and haptic hits. Footsteps and murmurs
-  are worked out on each headset, from where that player is.
+  doors, the switches beside them, the stove's door, whose hammer and flashlight is whose, open
+  crates, who is dead, creatures and the fake teammate (`sync.js`, `cabin-sync.js`). It also sends its
+  sounds (one that comes from a creature follows that creature on every headset), banners, fades and
+  haptic hits. Footsteps and murmurs are worked out on each headset, from where that player is.
+- **Eyes.** `tone.js` listens to your own microphone, on your own headset, and makes a mood of how
+  loud, high and lively you are. Only the mood goes out, for your avatar's eyes. A hammer that hits
+  another player does nothing but give them hurt eyes, on every headset.
 - **Dead until morning.** Whoever a monster catches is in the host's `director.out` until sunrise. The
   monsters ignore them, the host refuses what they ask for, and nobody sees their figure, but their
   voice still carries. Each headset sees to its own player (`CabinLevel._yourself`): out of everyone's
@@ -44,21 +50,28 @@ the microphone and connections to other players.
   director hands the living ones (`director.living()`) to the creatures: anyone looking freezes a
   Hollow, each creature reacts to the nearest player, and the Stilt follows whoever strayed farthest.
 - `ctx.net.privately(fn)`: sounds, banners and fades inside `fn` are for this headset alone.
-- `ctx.net.doorHeld(id)`: another player's hand is holding that door.
+- `ctx.net.doorShove(id)`: how hard the other players push that door shut, together.
+  `ctx.net.leverPull()` and `ctx.net.stoveDoor()`: how far one of them has the generator's lever down, or
+  the stove's door open. `ctx.net.torchOf(id)`: what is left in their flashlight.
 - The cabin calls `level.onDoorMoved(entrance)` when your own hand or head swings a door, and
   `level.onLockToggled(entrance, on)` when you work a bolt; on a guest's headset these are sent
-  to the host (`dm`, `lk`). `level.fireFlash`, `openCrate` and `summonHammer` are wrapped the same way
-  (`fl`, `ct`, `sh`).
+  to the host (`dm`, `lk`). What else your hands do goes the same way: `level.fireFlash` (`fl`),
+  `fireSwitch` (`zp`), `openCrate` (`ct`), `summon` for your hammer or flashlight (`sm`), a nail in (`n`)
+  or out (`pr`), a monster hit (`hm`), a player hit (`hp`), the generator started (`b`), and the knock of
+  something that landed or was struck (`kn`).
 - On clients, `level.mirror` (a `CabinMirror`) replaces the cabin's own update.
 - A level can set `roomBoardSpot` (a `Vector3`) to place the room board. Otherwise it stands
   beside the spawn point, facing it.
 - Other players are drawn with `PlayerAvatar` from `src/avatar.js`, the same cloaked figure you see
   of yourself in the mirror. There is no other player model.
-- `ctx.voice.localLevel()` returns 0 to 1 for your own mic, for the avatar's eyes.
+- `ctx.voice.localVoice()` returns how loud your own mic is (0 to 1) and how you sound, for the eyes of
+  your figure in the mirror.
 
 ## Testing
 
-- `npm test` runs the unit tests in `test/net.test.js`, with an in-memory network.
+- `npm test` runs the unit tests. Those of the network (`test/net.test.js`) use one in memory. Those that
+  need the real cabin and a pair of hands (`test/cabin.test.js`) build it with `test/whole.js`, which takes
+  half a second and needs no browser.
 - `npm run e2e` runs three real Chromium players against a relay on this machine, with fake
   microphones. It needs Playwright.
 - `npm run vendor` rebuilds `vendor/trystero.js` after a Trystero upgrade. When the network code
