@@ -3,7 +3,7 @@
 // three.js, so it can be tested on its own.
 
 export const PHASES = [
-  { id: 'day', name: 'Day', duration: 300, hint: 'Find planks in the supply crates out in the woods. Learn the way to the generator.' },
+  { id: 'day', name: 'Day', duration: 420, hint: 'Find planks and fishing rods in the supply crates out in the woods. The path leads to the lake.' },
   { id: 'dusk', name: 'Dusk', duration: 90, hint: 'Last light. Board up the cabin.' },
   { id: 'nightfall', name: 'Nightfall', duration: 90, hint: 'Strange noises and sightings begin.' },
   { id: 'midnight', name: 'Midnight', duration: 150, hint: 'It is testing your defenses.' },
@@ -86,7 +86,7 @@ const STUTTER = 1.6; // seconds
 
 export class RoundClock {
   /**
-   * @param {number} lengthScale 1 = full day and night (13 min), 0.5 = short (6.5 min)
+   * @param {number} lengthScale 1 = full day and night (15 min), 0.5 = short (7.5 min)
    * @param {number} night       which night of the run (1..nightsIn(lengthScale))
    */
   constructor(lengthScale = 1, night = 1) {

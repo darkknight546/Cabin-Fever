@@ -1,0 +1,127 @@
+// What's out there in the mist on the lake: that each of them comes, keeps off the dock and off you, and goes again.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { game, V, DT } from './whole.js';
+import { STEEPLE } from '../src/levels/haunts.js';
+import { WATER, DOCK, onDock, toDock, fromBank, hasDock, bedAt } from '../src/levels/lake-layout.js';
+
+const { hypot, abs, max } = Math;
+const STEP = 1 / 30, ALL = ['watch', 'behind', 'crowd', 'march', 'row', 'heads', 'neck', 'stride', 'run', 'ring', 'hands'];
+
+/** The real lake, with your eyes somewhere, looking somewhere, and only what haunts it running. */
+async function lake(phase) {
+  const g = await game({ seed: 5 }), { player } = g, { haunts } = g.level.lake;
+  g.quiet(phase);
+  const at = V(0, 1.7, 0);
+  return {
+    ...g, haunts, at,
+    stand(s, w, y = 1.7) { const [x, z] = onDock(s, w); at.set(x, y, z); },
+    look(s, w) { const [x, z] = onDock(s, w); player.headDir.set(x - at.x, 0, z - at.z).normalize(); },
+    run(seconds, each = null) {
+      for (let t = 0; t < seconds; t += STEP) {
+        player.headPos.copy(at);
+        g.level.lake.draw(at, player.headDir, 28);
+        haunts.update(STEP);
+        if (each?.(t)) return t;
+      }
+      return seconds;
+    },
+  };
+}
+
+test('everything that can happen out there happens, by day and by night, and is over again', async () => {
+  for (const phase of ['day', 'midnight']) {
+    const g = await lake(phase), { haunts: h } = g, shown = {};
+    for (const [s, w, ls, lw] of [[11.8, 0.3, 30, 0], [12.4, -1, 20, -14], [7, 0, 20, 9]]) for (const name of ALL) {
+      g.stand(s, w); g.look(ls, lw);
+      h.clear(); h.next = h.sound = 1e9;
+      g.run(0.2);
+      h.start(name);
+      const took = g.run(60, () => {
+        shown[name] = max(shown[name] || 0, h.figures.length, h.limbs.length, h.hands.length);
+        for (const f of h.figures) {
+          assert.ok([f.x, f.y, f.z, f.turn, f.head, f.k].every(Number.isFinite), name);
+          if (name === 'behind') assert.ok(fromBank(f.x, f.z) < 0.5, 'on the bank');
+          else if (f.k > 0.05) {
+            assert.ok(fromBank(f.x, f.z) > -0.5 && !hasDock(f.x, f.z, 0.3), `${name}: on the water, and not on the dock`);
+            assert.ok(hypot(f.x - g.at.x, f.z - g.at.z) > 3, `${name}: not in your face`);
+          }
+        }
+        for (const p of h.hands) {
+          assert.ok(abs(toDock(p.x, p.z)[1]) < DOCK.end.half + 0.3 && hypot(p.x - g.at.x, p.z - g.at.z) < 3.4, 'on the edge of the boards');
+        }
+        return !h.act;
+      });
+      assert.ok(took < 45, `${name} goes on for ${took.toFixed(0)} s`);
+      g.run(0.1);
+      assert.ok(!h.figures.length && !h.limbs.length && !h.lumps.length && !h.hands.length && !h.boat && !h.crane && !h.peep && h.quiet === 0, `${name}: nothing's left`);
+    }
+    for (const name of ALL) assert.ok(shown[name] > 0, `${name} never showed, by ${phase}`);
+  }
+});
+
+test('one of them sinks when you look at it, and is nearer when you look away', async () => {
+  const g = await lake('day'), { haunts: h } = g;
+  let came = 0, sank = 0;
+  for (let i = 0; i < 12; i++) {
+    g.stand(11.8, 0.3); g.look(30, 0);
+    h.clear(); h.next = h.sound = 1e9;
+    g.run(0.2);
+    h.start('watch'); g.run(0.1);
+    const f = h.figures[0], far = () => hypot(f.x - g.at.x, f.z - g.at.z), was = far();
+    // Your back to it.
+    g.player.headDir.set(g.at.x - f.x, 0, g.at.z - f.z).normalize();
+    g.run(8);
+    if (far() < was - 0.4) came++;
+    assert.ok(far() > 4, 'but never right up to you');
+    // Now you look.
+    g.player.headDir.set(f.x - g.at.x, 0, f.z - g.at.z).normalize();
+    const y = f.y;
+    g.run(5);
+    if (f.y < y - 0.3 || !h.figures.length) sank++;
+  }
+  assert.ok(came >= 8 && sank === 12, `${came} came, ${sank} sank`);
+});
+
+test('the hands on the dock are where you are not looking; look, and they are gone', async () => {
+  const g = await lake('midnight'), { haunts: h } = g;
+  g.stand(7, 0); g.look(20, 0);
+  g.run(0.2);
+  h.next = h.sound = 1e9;
+  h.start('hands'); g.run(6.5);
+  assert.equal(h.hands.length, 2);
+  assert.ok(h.hands.every((p) => p.out === 1) && h.peep.out > 0.5, 'both of them, and somebody between');
+  assert.ok(g.heard.filter((name) => name === 'dock_creak').length === 2);
+  const to = V(h.hands[0].x - g.at.x, 0, h.hands[0].z - g.at.z).normalize();
+  assert.ok(to.dot(g.player.headDir) < 0.75, 'not in front of you');
+  g.player.headDir.copy(to);
+  assert.ok(g.run(3, () => !h.hands.length) < 2, 'gone');
+});
+
+test('something is always about to happen on the dock, nothing in the cabin, and it goes when you do', async () => {
+  const g = await lake('day'), { haunts: h } = g, loud = {};
+  g.ctx.sfx.loop = (name, v) => { loud[name] = v; };
+  let loaded = 0; g.ctx.sfx.load = () => { loaded++; };
+  g.at.set(0, 1.7, 0); g.look(0, 0);
+  g.run(40);
+  assert.ok(!h.act && !h.figures.length && !loaded && !loud.lake_water, 'you hear and see none of it in the cabin');
+  g.stand(11.8, 0); g.look(30, 0);
+  let began = 0, was = null;
+  g.run(120, () => { if (h.act && h.act !== was) { began++; was = h.act; } });
+  assert.ok(began >= 4, `${began} things in two minutes`);
+  assert.ok(loaded === 1 && loud.lake_water > 0.6 && loud.lake_frogs > 0.05);
+  assert.ok(g.heard.some((name) => /loon|lake_|dock_/.test(name)));
+  h.start('crowd'); g.run(2);
+  assert.ok(h.figures.length);
+  g.stand(DOCK.from - 40, 0);
+  g.run(0.2);
+  assert.ok(!h.act && !h.figures.length);
+});
+
+test('what is left of the church stands in deep water, off the dock, and you can hold on to it', async () => {
+  const g = await game({ seed: 5 });
+  assert.ok(fromBank(STEEPLE.x, STEEPLE.z) > 5 && bedAt(STEEPLE.x, STEEPLE.z) < WATER - 3 && !hasDock(STEEPLE.x, STEEPLE.z, 8));
+  assert.ok(g.level.solidBox && g.level.solidPost);
+  const hit = g.ctx.world.sphereCast(V(STEEPLE.x - 5, WATER + 0.3, STEEPLE.z), 0.05, V(1, 0, 0), 10);
+  assert.ok(hit, 'it is solid');
+});

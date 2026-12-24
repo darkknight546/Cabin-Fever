@@ -13,25 +13,29 @@ import { tex } from './common.js';
 import { Batch, box, log, xform, seeded, solids, noiseColors, projectUV, between } from './build.js';
 import { GroundCollider } from '../collision.js';
 import {
-  WATER, LAKE, CELL, HOLE, DOCK, DOCK_YAW, PATH_WIDE,
-  fromBank, bankAt, bedAt, onDock, hasDock, lakePath,
+  WATER, LAKE, CELL, HOLE, DOCK, DOCK_YAW, LADDER, PATH_WIDE,
+  fromBank, bankAt, bedAt, onDock, hasDock, overLake, lakePath,
 } from './lake-layout.js';
 import { PORCH } from './cabin-build.js';
 import { sunkenBoat, signpost } from './lake-things.js';
+import { Drowned } from './drowned.js';
+import { Haunts } from './haunts.js';
 
 const { min, max, hypot, sin, cos, PI } = Math;
 const smooth = THREE.MathUtils.smoothstep, lerp = THREE.MathUtils.lerp;
 
 const TILE = 10;            // the bed is drawn in pieces this many squares wide
 const MIST = { long: 8, short: 8, high: 8.5, thick: 0.8 }; // how far past the banks and how high it reaches (metres), and how thick it is in the middle (per metre)
-const MURK = { lost: 0.34, dark: 0.2 }; // how fast things get lost in the water, and how fast the light goes, per metre
+const MURK = { lost: 0.31, dark: 0.16 }; // how fast things get lost in the water, and how fast the light goes, per metre
 const NEAR = 30;            // from this near to the bank you can see into the water
+const DEEP_SIGHT = 15;      // and under it nothing is to be seen any further off than this
 // The colours of it by day and in the dead of night, as they're seen on the screen: the mist, and the water just under the surface.
 const COLOR = {
   mist: [new THREE.Color().setRGB(0.5, 0.545, 0.49), new THREE.Color().setRGB(0.062, 0.088, 0.078)],
-  murk: [new THREE.Color().setRGB(0.15, 0.27, 0.225), new THREE.Color().setRGB(0.022, 0.05, 0.047)],
+  murk: [new THREE.Color().setRGB(0.185, 0.35, 0.235), new THREE.Color().setRGB(0.045, 0.105, 0.085)],
 };
 const LANTERN = [DOCK.to - 0.42, -DOCK.end.half + 0.26, 1.62]; // where it hangs: along the dock, across it, how high
+const RINGS = 12;           // at one time, where things have gone in
 
 const _c = new THREE.Color();
 
@@ -65,6 +69,8 @@ export class Lake {
     this._way(b);
     this._dock();
     this._water();
+    this.drowned = new Drowned(level, this.group, level.seed ?? 1);
+    this.haunts = new Haunts(level, this);
     const { uMistAt, uMistTo } = PS1.uniforms, [ax, az] = LAKE.along, l = LAKE.long + MIST.long, s = LAKE.short + MIST.short;
     uMistAt.value.set(LAKE.x, WATER, LAKE.z);
     uMistTo.value.set(ax / l, 0, az / l, 0, 1 / MIST.high, 0, -az / s, 0, ax / s);
@@ -183,6 +189,15 @@ export class Lake {
       }
     }
 
+    // A ladder, for whoever is in it.
+    const pole = (from_, to_, r, shade) => {
+      const t = between(from_, to_);
+      b.addLog('firewood', 'logEnd', log(r, t.length, { tile: 0.4, radial: 6 }), D.clone().multiply(t.matrix), shade, 0.4);
+      level.solidPost(from_, to_, r, r, { matrix: D, thin: true });
+    };
+    for (const side of [-1, 1]) pole([LADDER.w + side * LADDER.half, LADDER.down, -(to + 0.1)], [LADDER.w + side * LADDER.half, top + 0.78, -(to + 0.045)], 0.03, 0.42);
+    for (let y = top - 0.16; y > LADDER.down; y -= LADDER.step) pole([LADDER.w - LADDER.half - 0.03, y, -(to + 0.05)], [LADDER.w + LADDER.half + 0.03, y + jit(0.012), -(to + 0.05)], 0.021, y < WATER ? 0.24 : 0.5);
+
     this._things(b, S, D, rnd);
     b.build(this.group, { ...level.mats, rope: PS1.material({ map: tex('lake/Rope', 1, 1, 'Bark'), vertexColors: true }) });
   }
@@ -276,6 +291,62 @@ export class Lake {
     mesh.matrixAutoUpdate = false;
     mesh.renderOrder = 1;
     this.group.add(mesh);
+    this._rings();
+  }
+
+  /** Rings on it, spreading from wherever something touches it. */
+  _rings() {
+    const geo = new THREE.InstancedBufferGeometry(), sq = new THREE.PlaneGeometry(2, 2).rotateX(-PI / 2);
+    geo.index = sq.index;
+    geo.setAttribute('position', sq.attributes.position);
+    this.ringAt = new THREE.InstancedBufferAttribute(new Float32Array(RINGS * 4).fill(-99), 4); // x, z, since when, how big
+    geo.setAttribute('aAt', this.ringAt);
+    geo.instanceCount = RINGS;
+    this.ringFog = { value: new THREE.Color() };
+    this.rings = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      name: 'rings', transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uHead: PS1.uniforms.uHead, uNow: this.ringNow = { value: 0 }, uFog: this.ringFog },
+      vertexShader: /* glsl */`
+        attribute vec4 aAt; uniform vec3 uHead; uniform float uNow; varying vec2 vP; varying float vAge; varying float vFar;
+        void main() {
+          vAge = ( uNow - aAt.z ) / ( 1.6 + aAt.w );
+          vec3 at = vec3( aAt.x, ${(WATER + 0.004).toFixed(4)}, aAt.y ) + position * 1.15 * aAt.w * step( vAge, 1.0 );
+          vP = position.xz; vFar = distance( at, uHead );
+          gl_Position = projectionMatrix * viewMatrix * vec4( at, 1.0 );
+        }`,
+      fragmentShader: /* glsl */`
+        uniform vec3 uFog; varying vec2 vP; varying float vAge; varying float vFar;
+        void main() {
+          float r = length( vP ), out_ = sqrt( vAge ) * 1.02, k = 0.0;
+          for ( int i = 0; i < 3; i++ ) k += smoothstep( 0.055, 0.0, abs( r - out_ + float( i ) * 0.2 ) ) * step( float( i ) * 0.2, out_ ) * ( 1.0 - 0.28 * float( i ) );
+          float a = floor( k * ( 1.0 - vAge ) * exp( - 0.2 * vFar ) * 5.0 + 0.5 ) / 5.0 * 0.62;
+          if ( a <= 0.0 || r > 1.0 ) discard;
+          gl_FragColor = vec4( uFog * 1.5 + 0.03, a );
+        }`,
+    }));
+    this.rings.name = 'rings';
+    this.rings.frustumCulled = this.rings.visible = false;
+    this.rings.renderOrder = 2;
+    this.group.add(this.rings);
+    this.nextRing = this.ringsTill = 0;
+  }
+
+  /** Something has touched the water here. size: 1 is about as wide as you can reach. */
+  ring(x, z, size = 1) {
+    this.ringAt.setXYZW(this.nextRing++ % RINGS, x, z, this.time, size);
+    this.ringAt.needsUpdate = true;
+    this.ringsTill = max(this.ringsTill, this.time + 1.6 + size);
+  }
+
+  /** Every frame, whoever's game it is: what has just gone into the water, of all these things. */
+  fallsIn(items) {
+    for (const it of items) {
+      const { position: p, visible } = it.object, in_ = visible && p.y < WATER && !it.heldBy && overLake(p.x, p.z) && fromBank(p.x, p.z) > 0;
+      if (in_ && it.inWater === false) {
+        this.level.ctx.sfx.play('plop', p, { near: 3, rate: it.kind === 'board' ? 0.7 : 1 });
+        this.ring(p.x, p.z, 1.2);
+      }
+      it.inWater = in_;
+    }
   }
 
   // ---------- every frame ----------
@@ -283,10 +354,14 @@ export class Lake {
   /** Every frame, host or not. */
   update(dt) {
     this.time += dt;
-    const flicker = 0.82 + 0.1 * sin(this.time * 9.1) * sin(this.time * 3.7) + 0.08 * Math.random();
+    const flicker = (0.82 + 0.1 * sin(this.time * 9.1) * sin(this.time * 3.7) + 0.08 * Math.random()) * (1 - 0.55 * this.haunts.hush); // (it burns low when there's something out there)
     this.burning = flicker;
     this.shine.value.w = flicker * lerp(0.35, 1, this.level.director.dark);
+    this.ringNow.value = this.time;
+    this.rings.visible = this.time < this.ringsTill;
     this.flame.material.color.setRGB(1 * flicker, 0.5 * flicker, 0.16 * flicker);
+    this.drowned.update(dt);
+    this.haunts.update(dt);
   }
 
   /** The one light that's lent about (CabinLevel.setLamps) is the lantern's while you're near that. Is it? */
@@ -294,19 +369,19 @@ export class Lake {
     if (eye.distanceTo(this.lamp) > 22) return false;
     light.position.copy(this.lamp);
     light.color.setHex(0xff9440);
-    light.distance = 9;
-    light.decay = 1.3;
-    light.intensity = 3.4 * this.burning;
+    light.distance = 11;
+    light.decay = 1.2;
+    light.intensity = 5 * this.burning;
     return true;
   }
 
-  /** Just before each frame is drawn: what of it you could see, and what you see it through. Returns how far off you can still make anything out. */
-  draw(eye, fogFar) {
+  /** Just before each frame is drawn: what of it you could see, and what you see it through. dir: where you look (null: all round). Returns how far off you can still make anything out. */
+  draw(eye, dir, fogFar) {
     const { uMist, uWater, uMurk } = PS1.uniforms, scene = this.level.ctx.scene, dark = this.level.director.dark;
     const out = hypot(eye.x - LAKE.x, eye.z - LAKE.z) - LAKE.long - MIST.long; // metres till the mist, or less
     const seen = out < fogFar;
     this.group.visible = seen;
-    uMist.value = seen ? MIST.thick * lerp(1, 1.15, dark) : 0;
+    uMist.value = seen ? MIST.thick * lerp(1, 1.15, dark) * (0.94 + 0.16 * sin(this.time * 0.05) * sin(this.time * 0.033 + 2)) : 0; // (it comes and goes)
     this.inMist = seen ? PS1.mistAt(eye) : 0;
     // Where you can look into the water, it's told how; anywhere else there could be a cellar at that depth.
     const d = seen ? fromBank(eye.x, eye.z) : -Infinity;
@@ -314,14 +389,18 @@ export class Lake {
     uWater.value.set(d > -NEAR ? WATER : PS1.NO_WATER, MURK.lost, MURK.dark);
     this.wet = d > 0 && eye.y < WATER;
     if (!seen) return fogFar;
-    fogFar = min(fogFar, lerp(fogFar, 24, smooth(this.inMist, 0.25, 0.6)));
-    for (const t of this.tiles) { const { center, radius } = t.geometry.boundingSphere; t.visible = hypot(center.x - eye.x, center.z - eye.z) - radius < fogFar; }
+    this.drowned.draw(eye, dir, this.wet);
+    fogFar = min(fogFar, this.wet ? DEEP_SIGHT : lerp(fogFar, 24, smooth(this.inMist, 0.25, 0.6)));
+    const bed = this.wet ? 26 : fogFar; // (its edge would show: it's darker down there than straight ahead)
+    for (const t of this.tiles) { const { center, radius } = t.geometry.boundingSphere; t.visible = hypot(center.x - eye.x, center.z - eye.z) - radius < bed; }
 
     const sky = scene.background;
     uMurk.value.copy(COLOR.murk[0]).lerp(COLOR.murk[1], dark);
     if (this.wet) sky.setRGB(uMurk.value.r, uMurk.value.g, uMurk.value.b, THREE.SRGBColorSpace).multiplyScalar(Math.exp(2.2 * MURK.dark * (eye.y - WATER)));
     else sky.lerp(_c.setRGB(lerp(COLOR.mist[0].r, COLOR.mist[1].r, dark), lerp(COLOR.mist[0].g, COLOR.mist[1].g, dark), lerp(COLOR.mist[0].b, COLOR.mist[1].b, dark), THREE.SRGBColorSpace), smooth(this.inMist, 0, 0.6));
     scene.fog.color.copy(sky);
+    this.ringFog.value.copy(sky).convertLinearToSRGB();
+    this.haunts.draw(eye);
     return fogFar;
   }
 }

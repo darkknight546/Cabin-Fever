@@ -18,8 +18,12 @@ test('fish are in the lake until somebody catches one, and there are only so man
   assert.equal(one, stock.all[0]);
   assert.ok(one.object.visible && one.caught && one.species === 2);
   assert.ok(one.distanceTo(new THREE.Vector3()) === 0, 'and can be taken hold of');
-  for (let i = 1; i < STOCK; i++) assert.ok(stock.land(i % KINDS.length));
-  assert.equal(stock.land(0), null, 'no more than that');
+  for (let i = 1; i < STOCK; i++) { assert.ok(stock.land(i % KINDS.length)); if (i !== 5) stock.all[i].heldBy = 'remote'; }
+  one.place = { keeps: true };
+  assert.equal(stock.land(3, 2), stock.all[5], 'no more than that: of those just lying about, the oldest is gone');
+  assert.equal(stock.all[5].species, 3);
+  stock.all[5].heldBy = 'remote';
+  assert.equal(stock.land(0), null, 'and if somebody has a use for every one of them, there is no other');
   stock.eat(one);
   assert.ok(!one.object.visible && !one.caught);
   assert.equal(stock.land(1), one, 'that one can be caught again');

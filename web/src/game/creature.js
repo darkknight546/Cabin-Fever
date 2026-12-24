@@ -435,7 +435,11 @@ export class Walker {
    * there; noWay says there's no way through just now (a door in between is shut).
    */
   _travel(dt, goal, speed, ctx, opts = {}) {
-    const p = this.root.position;
+    const p = this.root.position, land = ctx.ways.land(goal);
+    if (land !== goal) { // it won't go in after you: it waits on the bank
+      if (this._travel(dt, land, speed, ctx, { reach: 0.5 })) { this._stand(dt); this.steer.face(goal); }
+      return false;
+    }
     let next = this._way?.[0];
     const inDoorway = next?.door || next?.through;
     this._wayAge = (this._wayAge ?? 0) + dt;

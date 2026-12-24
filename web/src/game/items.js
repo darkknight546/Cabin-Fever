@@ -18,6 +18,7 @@ const NAIL_X = BOARD_SIZE.w * 0.4;  // how far out from the middle of a plank it
 const NAIL_REACH = 0.15;            // a blow lands on a nail this far to either side of it, along the plank
 const NAIL_OUT = 0.042, NAIL_IN = 0.005; // how far a nail's head stands off the wood, before and after
 const DRAWN = 0.05;                 // ...and when the claw has drawn it right out
+const ADRIFT = 180;                 // seconds that something floats about in the lake before it's caught in the weeds
 
 let boardMat, brokenMat, handleMat, metalMat, nailMat, nailGeo, hammerGeo;
 function mats() {
@@ -58,6 +59,8 @@ export class Grabbable {
     this.restHeight = 0.02; // from the middle of it down to what it's lying on
     this.falling = 0;       // seconds since you let go of it
     this.bumped = 0;        // how hard it just hit something, in metres a second (for the sound)
+    this.floats = false;    // in the lake: does it, or does it go to the bottom?
+    this.adrift = 0;        // seconds it has been floating about
   }
 
   /** How far a point is from touching it. */
@@ -84,16 +87,27 @@ export class Grabbable {
 
   /**
    * Falling, once you've let go of it: it bumps off walls and furniture, tips over as it drops and
-   * comes to rest flat on what it lands on.
+   * comes to rest flat on what it lands on. In the lake it sinks to the bottom, or it floats, and washes up on the bank.
    */
   updateLoose(dt, level) {
     this.bumped = 0;
     if (this.heldBy || this.slot) this.hover = 0;
     else if (this.hover > 0 && (this.hover -= dt) <= 0) this.resting = false; // nobody took it: it drops
-    if (this.heldBy || this.resting) { this.falling = 0; return; }
-    const o = this.object, p = o.position, v = this.velocity;
-    this.falling += dt;
-    v.y -= 9.81 * dt;
+    if (this.heldBy || this.resting) { this.falling = this.adrift = 0; return; }
+    const o = this.object, p = o.position, v = this.velocity, water = level.waterAt?.(p.x, p.z) ?? -Infinity, wet = p.y < water;
+    if (wet) {
+      this.falling = 0;
+      v.multiplyScalar(Math.exp(-(this.floats ? 2 : 3.5) * dt));
+      if (this.floats) {
+        this.adrift += dt;
+        v.y += ((water - p.y) * 40 - v.y * 6) * dt;
+        const [x, z] = level.driftAt(p.x, p.z);
+        v.x += x * dt; v.z += z * dt;
+      } else v.y -= 2.4 * dt;
+    } else {
+      this.falling += dt;
+      v.y -= 9.81 * dt;
+    }
     // Over on its side.
     this._flat(_q);
     const tipped = o.quaternion.angleTo(_q);
@@ -107,7 +121,7 @@ export class Grabbable {
     const ground = level.groundAt(p.x, p.z, p.y) + this.restHeight;
     if (p.y < ground) { p.y = ground; if (v.y < 0) v.y = 0; held = true; }
     if (held) v.multiplyScalar(Math.exp(-9 * dt)); // scraping along
-    if ((held && tipped < 0.06 && v.length() < 0.35) || this.falling > 4) {
+    if ((held && tipped < 0.06 && v.length() < 0.35) || this.falling > 4 || this.adrift > ADRIFT) {
       this.layFlat();
       if (this.falling > 4) p.y = ground;
       v.set(0, 0, 0);
@@ -148,6 +162,7 @@ export class Board extends Grabbable {
     parent.add(mesh);
     super(mesh, 'board', [[[0, 0, 0], [w / 2, h / 2, d / 2]]],
       [-0.52, -0.26, 0, 0.26, 0.52].flatMap((x) => [[x, 0.06, 0], [x, -0.06, 0]]));
+    this.floats = true;
     this.nails = [];
     this.home = 0;    // which of its nails are in: 1 the left one, 2 the right one
     this.drawn = [0, 0]; // and how far each has been pulled out again

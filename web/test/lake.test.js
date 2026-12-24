@@ -8,6 +8,7 @@ import { layoutForest, distanceToPath } from '../src/levels/forest-layout.js';
 import { WOODS } from '../src/levels/generator.js';
 import { PORCH, inYard } from '../src/levels/cabin-build.js';
 import * as L from '../src/levels/lake-layout.js';
+import { seeded } from '../src/levels/build.js';
 
 const { hypot, PI, abs } = Math;
 const banks = Array.from({ length: 360 }, (_, i) => L.bankAt(i / 180 * PI));
@@ -104,4 +105,37 @@ test('the mist hides what is a few metres off out on the lake, and nothing on la
   }
   PS1.openSky();
   assert.equal(PS1.throughMist(mid, at(0, 0)), 1);
+});
+
+test('whoever will not go in the water gets round it, by the shorter side, and out along the dock', () => {
+  const rnd = seeded(4), wet = (p, q) => { for (let i = 0; i <= 200; i++) { const x = p.x + (q.x - p.x) * i / 200, z = p.z + (q.z - p.z) * i / 200; if (L.fromBank(x, z) > 0.05 && !L.hasDock(x, z)) return true; } return false; };
+  let round = 0;
+  for (let i = 0; i < 400; i++) {
+    const spot = () => { for (;;) { const a = rnd() * 2 * Math.PI, d = Math.sqrt(rnd()) * 105, x = Math.cos(a) * d, z = Math.sin(a) * d; if (L.fromBank(x, z) < -1) return { x, z }; } };
+    const a = spot(), b = spot(), way = L.roundTheLake(a, b);
+    assert.equal(way.at(-1), b);
+    let p = a, long = 0;
+    for (const q of way) { assert.ok(!wet(p, q), `${JSON.stringify([a, b])}: dry all the way`); long += Math.hypot(q.x - p.x, q.z - p.z); p = q; }
+    const straight = Math.hypot(a.x - b.x, a.z - b.z);
+    if (way.length > 1) round++; else assert.ok(!wet(a, b));
+    assert.ok(long < straight * 1.75 + 14, `${long.toFixed(0)} m for ${straight.toFixed(0)}`);
+  }
+  assert.ok(round > 15, `${round} of them had to go round`);
+  const [x, z] = L.onDock(8), end = { x, z }, out = L.roundTheLake({ x: 2, z: 12 }, end);
+  assert.equal(out.at(-1), end);
+  assert.ok(Math.abs(L.toDock(out.at(-2).x, out.at(-2).z)[1]) < 0.01, 'on to it where it begins');
+  assert.equal(L.roundTheLake(end, { x: 2, z: 12 }).length, 2);
+});
+
+test('somebody in the water is waited for on the bank beside them', () => {
+  for (let a = 0; a < 6.2; a += 0.3) for (const q of [0.2, 0.6, 0.98]) {
+    const [x, z] = L.bankAt(a, q), p = { x, y: -0.5, z }, at = L.dryLand(p);
+    assert.ok(L.fromBank(at.x, at.z) < -0.3 && L.fromBank(at.x, at.z) > -2.5);
+    if (q > 0.9) assert.ok(Math.hypot(at.x - x, at.z - z) < 4);
+  }
+  const [x, z] = L.onDock(9), on = { x, y: 0.9, z }, under = { x, y: -1.2, z };
+  assert.equal(L.dryLand(on), on, 'on the dock it can get at you');
+  assert.notEqual(L.dryLand(under), under);
+  const home = { x: 1, y: 1, z: 2 };
+  assert.equal(L.dryLand(home), home);
 });

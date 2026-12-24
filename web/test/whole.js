@@ -102,6 +102,7 @@ export async function game({ night = 1, seed = 5, camp = false } = {}) {
       step(2);
     },
     squeeze(name, on = true) { Object.assign(controllers[name].buttons[1], { pressed: on, value: on ? 1 : 0 }); step(2); },
+    hold(name, on = true) { Object.assign(controllers[name].buttons[0], { pressed: on, value: on ? 1 : 0 }); step(1); },
     pull(name) { for (const on of [true, false]) { Object.assign(controllers[name].buttons[0], { pressed: on, value: on ? 1 : 0 }); step(2); } },
     press(name, button = 5) { for (const on of [true, false]) { controllers[name].buttons[button].pressed = on; step(1); } },
   };

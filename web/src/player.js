@@ -18,9 +18,11 @@ const _s = new THREE.Vector3(1, 1, 1);
 const _u = new THREE.Vector3(), _t = new THREE.Vector3(), _r = new THREE.Quaternion();
 const GLOOM = 0.4;         // how dark it stays round you once you're out for the night
 const STEP = 0.5;          // metres up that a keyboard player takes in one stride
+const SWIMS = { pace: 1.1, up: 0.75, down: 0.9, sinks: 0.28, over: 0.06 }; // how fast they swim, go up (Space), down (C) and sink, metres a second, and how high their eyes stay over the water
 
 // Where the hand's collision sphere sits in WebXR grip space: a little in front of the fist, at the palm.
 const VELOCITY_WINDOW = 0.08; // seconds of hand movement averaged into a throw
+const SWINGS = 0.1;           // what's on your fishing line doesn't hang still: a hand this much further off can still take hold of it (metres)
 
 class HandState {
   constructor(name, anchor) {
@@ -114,6 +116,8 @@ export class Player {
     this.fade.renderOrder = 1000;
     this.camera.add(this.fade);
     this.fadeTarget = 0; this.fadeSpeed = 1; this.gloom = 0;
+    this.murk = 0;            // ...and how dark it has got for you under water (game/swim.js)
+    this.water = null;        // the lake, while you're in it or over it: { y: how high it stands, pull: ... }
     // The glare of something very bright, over everything for a moment.
     this.glare = new THREE.Mesh(this.fade.geometry,
       new THREE.MeshBasicMaterial({ color: 0xf6f9ff, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, fog: false }));
@@ -248,6 +252,7 @@ export class Player {
 
   _desktopGrab() {
     const level = this.ctx.level;
+    if (level.fishing?.desktopTake(this)) return; // what hangs from your rod
     if (this.desktopHeld) {
       const it = this.desktopHeld;
       this.desktopHeld = null;
@@ -281,13 +286,19 @@ export class Player {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(r);
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) move.sub(r);
     if (move.lengthSq()) {
-      move.normalize().multiplyScalar((this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 4.6 : 3) * dt); // (run, or walk)
+      move.normalize().multiplyScalar((this._afloat ? SWIMS.pace : this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 4.6 : 3) * dt); // (run, or walk)
       const head = this.rig.position.clone().add(this.camera.position);
       this.rig.position.add(this.loco._sweepSlide(head, move, 0.25).moved);
     }
     // Your feet are on whatever is under them, and take a moment to get up or down to it.
-    const p = this.rig.position, ground = this.ctx.level?.groundAt?.(p.x, p.z, p.y + STEP) ?? 0;
-    p.y += Math.max(-6 * dt, Math.min(4 * dt, ground - p.y));
+    const p = this.rig.position, { water, ctx: { level } } = this, top = water ? water.y + SWIMS.over - 0.95 : -Infinity; // (their eyes are 0.95 up)
+    let ground = level?.groundAt?.(p.x, p.z, p.y + STEP) ?? 0;
+    if (water) ground = Math.max(ground, level?.climbAt?.(p.x, p.z) ?? ground);
+    this._afloat = ground < top - 0.05;
+    if (this._afloat) { // in over their head: Space up, C down, and otherwise they sink
+      const v = (this.keys.has('Space') ? SWIMS.up : this.keys.has('KeyC') ? -SWIMS.down : -SWIMS.sinks) - (water.pull || 0) * 0.42;
+      p.y = p.y > top ? Math.max(top, p.y - 3 * dt) : Math.max(ground, Math.min(top, p.y + v * dt));
+    } else p.y += Math.max(-6 * dt, Math.min(4 * dt, ground - p.y));
     this.loco.root.copy(p);
     this.ctx.level?.desktopHoldDoor?.(this, this.keys.has('Space'));
 
@@ -305,7 +316,7 @@ export class Player {
       if (this.desktopHeld.kind === 'torch') { // it shines where you look
         o.position.copy(this.headPos).addScaledVector(this.headDir, 0.45).addScaledVector(r, 0.2).add(_v.set(0, -0.2, 0));
         o.quaternion.copy(this.camera.quaternion);
-      }
+      } else if (this.desktopHeld.kind === 'rod') this.ctx.level.fishing.desktopHold(this.desktopHeld, r, dt);
     }
   }
 
@@ -373,6 +384,7 @@ export class Player {
       // Paused: the body stays put; hands just follow the controllers (to press menu buttons).
       this.loco.head.copy(this.loco.root).add(this.headLocal);
     } else {
+      this.hands.forEach((h, i) => this.loco.palms[i].set(1, 0, 0).applyQuaternion(h.quat)); // (a grip's X goes straight through your palm)
       this.loco.step(dt, this.headLocal, local.left, local.right);
     }
     this.rig.position.copy(this.loco.root);
@@ -421,8 +433,8 @@ export class Player {
     if (h.held || this.watching) return;
     let best = null, bd = GRAB_REACH, theirs = null; // you take hold of what your hand is touching
     for (const it of this.ctx.level.items) {
-      if (it.slot || it.shut || it.heldBy || !it.object.visible) continue; // hidden things (a burnt offering) can't be grabbed
-      const d = it.distanceTo(h.position);
+      if (it.slot || it.shut || (it.heldBy && it.heldBy !== 'line') || !it.object.visible) continue; // hidden things (a burnt offering) can't be grabbed ('line': it hangs from your own fishing rod)
+      const d = it.distanceTo(h.position) - (it.heldBy ? SWINGS : 0);
       if (d >= bd) continue;
       if (!this.mayTake(it)) { theirs = it; continue; }
       best = it; bd = d;
@@ -507,7 +519,7 @@ export class Player {
       this.bannerTime -= dt;
       this.bannerPanel.material.opacity = Math.min(1, this.bannerTime);
     }
-    const f = this.fade.material, to = Math.max(this.fadeTarget, this.gloom);
+    const f = this.fade.material, to = Math.max(this.fadeTarget, this.gloom, this.murk);
     f.opacity += Math.sign(to - f.opacity) * Math.min(Math.abs(to - f.opacity), this.fadeSpeed * dt);
     this.fade.visible = f.opacity > 0.001;
     this.glare.visible = this.glare.material.opacity > 0.004;

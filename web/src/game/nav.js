@@ -300,8 +300,15 @@ export class Ways {
    * @param floor   a FloorMap of the inside (or Storeys)
    * @param doors   [{door: what it is, inside: {x, z}, middle: {x, z}, outside: {x, z}, passable: (goingOut) => bool}]
    * @param inside  (p) => is this point inside the cabin?
+   * @param round   (from, to) => the points to visit out of doors, to go round whatever else there is (a lake)
+   * @param land    (p) => the nearest to there that it could stand
    */
-  constructor({ nav, floor, doors, inside }) { Object.assign(this, { nav, floor, doors, inside }); }
+  constructor({ nav, floor, doors, inside, round = (a, b) => [b], land = (p) => p }) { Object.assign(this, { nav, floor, doors, inside, round, land }); }
+
+  _outdoors(from, to) {
+    let at = from;
+    return planRoute(from, to, this.nav).flatMap((p) => { const way = this.round(at, p); at = p; return way; });
+  }
 
   /** Is this right by the cabin, or on its porch (where nothing goes in a straight line)? */
   close(p) { return inBox(this.nav.box, p); }
@@ -328,15 +335,15 @@ export class Ways {
   route(from, to) {
     const a = this.inside(from), b = this.inside(to);
     if (a && b) return this.floor.path(from, to);
-    if (!a && !b) return planRoute(from, to, this.nav);
+    if (!a && !b) return this._outdoors(from, to);
     let best = null, shortest = Infinity;
     for (const d of this.doors) {
       if (!d.passable(a)) continue;
       const [first, last] = a ? [d.inside, d.outside] : [d.outside, d.inside];
       const way = [
-        ...(a ? this.floor.path(from, first) : planRoute(from, first, this.nav)),
+        ...(a ? this.floor.path(from, first) : this._outdoors(from, first)),
         { x: d.middle.x, z: d.middle.z, door: d.door, outward: a }, { x: last.x, z: last.z, through: true },
-        ...(b ? this.floor.path(last, to) : planRoute(last, to, this.nav))];
+        ...(b ? this.floor.path(last, to) : this._outdoors(last, to))];
       let len = 0, p = from;
       for (const q of way) { len += dist(p, q); p = q; }
       if (len < shortest) { shortest = len; best = way; }
