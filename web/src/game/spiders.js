@@ -324,6 +324,7 @@ export class Spiders {
   /** Every frame, host or not. */
   update(dt) {
     const { level } = this, { mirror, director } = level;
+    if (this.clock.state === 'lost') return; // the defeat screen is up
     this.time = (this.time ?? 0) + dt;
     if (!this.bigs) this._settleIn();
     this.since += dt;
@@ -342,6 +343,7 @@ export class Spiders {
     for (const b of this.bigs) b.hold(dt, living);
     if (this.ready && stage !== 'stir') this.brood.update(dt, { stage, since, out, trail: ways.chase, home: ways.up, down: ways.down, bodies });
     if (!mirror) this._overrun(dt);
+    if (this.clock.state === 'lost') return; // (that was the last one)
     this._heard(dt);
     this._felt();
   }

@@ -1,0 +1,282 @@
+// What lives in the attic: asleep there's nothing to hear of it, fed it stays that way, and on a night that it
+// hasn't been, the cabin is no place for anyone from midnight until the sun is up.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { game, V, DT } from './whole.js';
+import { ATTIC, FLOOR, H, IN_X, IN_Z, STAIRS, underY } from '../src/levels/cabin-build.js';
+import { CELLAR } from '../src/levels/cellar.js';
+import { Trail } from '../src/game/shell.js';
+import { cabinSnapshot, CabinMirror } from '../src/net/cabin-sync.js';
+
+const { abs, max, min } = Math;
+const BY_THE_DOOR = V(1.2, FLOOR + 0.6, 3), OUTSIDE = V(1.2, 0.6, 7.6), UP_THERE = V(1.2, ATTIC.floor + 0.6, 0.3);
+const OURS = /^spider_/;
+
+/** The cabin on that night of the long game (or the short one), and the spiders knowing their way about it. */
+async function cabin({ night = 3, long = true, at = BY_THE_DOOR } = {}) {
+  const g = await game({ night, seed: 5 }), { level, director, step, heard, told, ctx } = g, { spiders } = level, loops = new Map();
+  Object.assign(ctx.sfx, {
+    loop(name, volume) { loops.set(name, volume); },
+    only(names) { for (const name of loops.keys()) if (!names.includes(name)) loops.set(name, 0); },
+  });
+  if (!long) director.clock.lengthScale = 0.5;
+  g.quiet();
+  g.stand(at);
+  step(2);
+  await spiders.dolls.loaded;
+  while (!spiders.ready) spiders.prepare(1e9);
+  heard.length = told.length = 0;
+  /** So many seconds, or until that. How many it took. */
+  const run = (seconds, until = null) => step(Math.round(seconds / DT), until && (() => until())) * DT;
+  /** It turns that part of the night, just now. */
+  const turns = (phase) => {
+    const { clock } = director;
+    while (clock.next.id !== phase) { clock.skipTo(clock.next.id); }
+    clock.timeInPhase = clock.duration - DT / 2;
+    step(1);
+    assert.equal(clock.phase.id, phase);
+    g.quiet();
+  };
+  const all = () => [...spiders.bigs.map((b) => b.doll.pos), ...spiders.brood.list.map((m) => m.climber.pos)];
+  return { ...g, spiders, loops, run, turns, all, sounds: () => heard.filter((name) => OURS.test(name)), loud: () => [...loops].some(([name, volume]) => OURS.test(name) && volume > 0) };
+}
+const poses = (points) => points.map((p) => p.toArray().join());
+/** Is that somewhere in the house, attic and cellar and all? */
+const inTheHouse = (p) => {
+  const down = p.x > STAIRS.x0 - 0.1 && p.x < CELLAR.x1 + 0.1 && p.z > CELLAR.z0 - 0.1 && p.z < CELLAR.z1 + 0.1;
+  return abs(p.x) < IN_X + 0.05 && abs(p.z) < IN_Z + 0.05 && p.y < max(H, underY(p.z)) + 0.05 && p.y > (down || p.z < STAIRS.z1 + 0.05 ? CELLAR.floor : FLOOR) - 0.05;
+};
+
+test('asleep they are dead still and make no sound at all, however long you look at them', async () => {
+  const { spiders, step, all, sounds, loud, player, level } = await cabin({ night: 6, at: UP_THERE });
+  assert.equal(spiders.stage, 'asleep');
+  assert.equal(spiders.bigs.length, 8);
+  assert.ok(spiders.brood.list.length > 170, `${spiders.brood.list.length} small ones`);
+  for (const p of all()) assert.ok(p.y > ATTIC.floor - 0.25 && p.y < underY(p.z) && abs(p.x) < ATTIC.x + 0.05 && abs(p.z) < ATTIC.z + 0.05, `one sleeps at ${p.toArray().map((v) => v.toFixed(2))}`);
+  assert.ok(level.attic.holds(player.headPos));
+  const was = poses(all());
+  step(72 * 20);
+  assert.deepEqual(poses(all()), was);
+  assert.deepEqual(sounds(), []);
+  assert.ok(!loud());
+  // They're solid: your hand stops at one.
+  assert.ok(spiders.solid.every((c) => c.enabled));
+});
+
+test('from anywhere in the house there is a way for them to anywhere else', async () => {
+  const { spiders, level } = await cabin(), { ways, nets, brood, bigs } = spiders;
+  const left = (trail, p) => trail.length(trail.net.spotBy(p, 0.6));
+  for (const m of brood.list) assert.ok(left(ways.down, m.nest.pos) < 9, `a small one at ${m.nest.pos.toArray().map((v) => v.toFixed(2))} gets down`);
+  for (const b of bigs) assert.ok(left(ways.seats, b.nest.pos) < 16, `big one ${b.i} gets to a window`);
+  // Heads in every corner, under the table, down in the cellar and on the stairs.
+  const spots = [V(-4.4, FLOOR, 3.4), V(4.4, FLOOR, 3.4), V(4.4, FLOOR, -3.4), V(0, FLOOR, -3.2), V(-3.4, FLOOR, 0.2), V(0, FLOOR, 1.5), V(-2.2, CELLAR.floor, -3), V(-4.3, -1.1, -2), V(1, ATTIC.floor, 1)];
+  for (const [name, net] of Object.entries(nets)) for (const at of spots) {
+    const trail = new Trail(net);
+    trail.lead([at.clone().setY(at.y + 0.3), at.clone().setY(at.y + 0.12)]);
+    while (trail.busy) trail.work(1e6);
+    for (const b of bigs) assert.ok(left(trail, b.nest.pos) < 22, `a ${name} one from ${b.nest.pos.toArray()} to ${at.toArray()}: ${left(trail, b.nest.pos)}`);
+  }
+  assert.ok(level.entrances.filter((e) => e.kind === 'window').every((e) => [-1, 1].some((s) => left(ways.home, e.center.clone().addScaledVector(e.along, s * (e.width / 2 + 0.22)).addScaledVector(e.normal, -0.35)) < 25)));
+});
+
+test('fed they sleep through the night, and nobody hears of them', async () => {
+  const { spiders, turns, run, told, sounds, loud, all, director } = await cabin();
+  assert.ok(spiders.hungry);
+  spiders.fed = true;
+  const was = poses(all());
+  for (const phase of ['dusk', 'nightfall', 'midnight', 'deepnight']) { turns(phase); run(3); }
+  assert.equal(spiders.stage, 'asleep');
+  assert.equal(director.clock.state, 'running');
+  assert.deepEqual(poses(all()), was);
+  assert.deepEqual(sounds(), []);
+  assert.ok(!loud());
+  assert.ok(!told.some((t) => /fed|attic|theirs/i.test(t)), told.join(' | '));
+});
+
+test('nor do they want anything in the short game, or before day 3', async () => {
+  for (const opts of [{ night: 5, long: false }, { night: 2 }]) {
+    const { spiders, turns, run, told, sounds } = await cabin(opts);
+    assert.ok(!spiders.wants && !spiders.hungry);
+    run(12);
+    for (const phase of ['dusk', 'nightfall', 'midnight']) { turns(phase); run(4); }
+    assert.equal(spiders.stage, 'asleep');
+    assert.deepEqual(sounds(), []);
+    assert.ok(!told.some((t) => /fed|attic|theirs/i.test(t)), told.join(' | '));
+  }
+});
+
+test('you are told in time: on the morning, at dusk, at nightfall, and once more half a minute before midnight', async () => {
+  const { spiders, director, turns, run, told, player } = await cabin({ at: OUTSIDE });
+  director.clock.timeInPhase = 0;
+  run(12);
+  assert.match(told.at(-1), /SOMETHING LIVES IN THE ATTIC.*fish/);
+  assert.match(director.statusLines()[2], /wants a fish/);
+  turns('dusk');
+  assert.match(told.at(-1), /Nobody has fed them/);
+  turns('nightfall');
+  assert.match(told.at(-1), /come down at midnight/);
+  director.clock.timeInPhase = director.clock.duration - 31;
+  told.length = 0;
+  run(3);
+  assert.deepEqual(told, ['THEY ARE HUNGRY Half a minute until midnight. Get out of the cabin!']);
+  turns('midnight');
+  assert.match(told.at(-1), /THEY ARE COMING DOWN/);
+  assert.match(director.statusLines()[2], /Keep out/);
+  assert.ok(spiders.holds && !player.watching);
+});
+
+test('not fed, they come down at midnight, and whoever stays inside is dead', async () => {
+  const { spiders, director, turns, run, sounds, loud, level, heard } = await cabin();
+  turns('midnight');
+  assert.ok(spiders.holds);
+  // There's time to get out, by the door.
+  const took = run(40, () => director.clock.state === 'lost');
+  assert.equal(director.clock.lostReason, 'The spiders got you in the cabin.');
+  assert.ok(took > 7 && took < 25, `after ${took.toFixed(1)} s`);
+  assert.ok(level.attic.hatch.open > 2.5, 'the trapdoor is wide open');
+  assert.ok(heard.includes('hatch_slam'));
+  for (const name of ['spider_hiss', 'spider_tap', 'spider_scurry']) assert.ok(sounds().includes(name), name);
+  // And then it's quiet, for the defeat screen.
+  heard.length = 0;
+  run(3);
+  assert.deepEqual(sounds(), []);
+  assert.ok(!loud());
+});
+
+test('even in the cellar, and in the corner behind the bed', async () => {
+  for (const at of [V(-2.2, CELLAR.floor + 0.6, -3), V(-4.4, FLOOR + 0.6, 2.4)]) {
+    const { director, turns, run } = await cabin({ at });
+    turns('midnight');
+    const took = run(45, () => director.clock.state === 'lost');
+    assert.equal(director.clock.lostReason, 'The spiders got you in the cabin.', `at ${at.toArray()}`);
+    assert.ok(took < 32, `after ${took.toFixed(1)} s`);
+  }
+});
+
+test('outside they let you be. The house is theirs until the sun is up, and then they go home and sleep', async () => {
+  const { spiders, director, turns, run, all, level, loops, sounds, heard, told, step } = await cabin({ at: OUTSIDE }), { brood, bigs } = spiders, asleep = poses(all());
+  turns('midnight');
+  run(45);
+  assert.equal(spiders.stage, 'hold');
+  assert.equal(director.clock.state, 'running');
+  assert.ok(director.living().length === 1, 'nobody out here is hurt');
+  const down = brood.list.filter((m) => m.climber.pos.y < H + 0.02).length;
+  assert.ok(down > 0.95 * brood.list.length, `${down} of the ${brood.list.length} small ones are all over the house`);
+  let astray = null;
+  step(72 * 4, () => { astray ??= all().find((p) => !inTheHouse(p))?.toArray(); });
+  assert.equal(astray ?? null, null, 'not one of them outside');
+  assert.ok(bigs.every((b) => b.doll.pos.y < H), 'the big ones are down');
+  // And in the end some of them sit at the windows, looking out.
+  assert.ok(run(40, () => bigs.filter((b) => b.sits > 0).length > 1) < 40, 'at the windows');
+  turns('deepnight');
+  run(5);
+  assert.equal(spiders.stage, 'hold');
+  assert.ok(level.attic.hatch.open > 2.5, 'nobody shuts it on them');
+  // The sun comes up.
+  turns('sunrise');
+  assert.equal(spiders.stage, 'home');
+  assert.ok(run(13.5, () => spiders.stage === 'asleep') < 13.5, 'home before the day begins');
+  assert.equal(director.clock.night, 3, 'still that morning');
+  assert.deepEqual(poses(all()), asleep, 'every one where it was');
+  step(2);
+  heard.length = 0;
+  assert.ok(run(30, () => director.clock.night === 4) < 30);
+  run(12);
+  assert.deepEqual(sounds(), []);
+  assert.ok(![...loops].some(([name, volume]) => OURS.test(name) && volume > 0));
+  assert.equal(level.attic.hatch.open, 0, 'and it is shut');
+  assert.ok(spiders.hungry && /feeding again/.test(told.at(-1)), 'and hungry again');
+});
+
+test('stay about up there after dark, any night, and you wake them; but only up there', async () => {
+  const { spiders, director, turns, run, stand, told, level } = await cabin({ night: 1, at: UP_THERE });
+  run(15);
+  assert.equal(spiders.stage, 'asleep', 'by day they sleep on');
+  turns('nightfall');
+  run(4);
+  assert.equal(spiders.stage, 'asleep');
+  assert.ok(run(6, () => spiders.awake) < 6);
+  assert.match(told.at(-1), /THEY ARE AWAKE/);
+  assert.ok(!spiders.holds, 'it is not the house they are after');
+  run(2);
+  // Down again in time, and they settle.
+  stand(BY_THE_DOOR);
+  assert.ok(run(30, () => spiders.stage === 'asleep') < 30);
+  assert.equal(director.clock.state, 'running');
+  assert.ok([...spiders.bigs.map((b) => b.doll.pos), ...spiders.brood.list.map((m) => m.climber.pos)].every((p) => p.y > H), 'not one of them came down');
+  // But not whoever stays.
+  stand(UP_THERE);
+  assert.ok(run(40, () => director.clock.state === 'lost') < 25);
+  assert.equal(director.clock.lostReason, 'The spiders got you in the attic.');
+  assert.ok(level.attic.holds(UP_THERE));
+});
+
+test('a blow with the hammer throws a big one back, and three of them keep it off for a while', async () => {
+  const { spiders, director, turns, run, level, sounds, step, player } = await cabin({ at: OUTSIDE });
+  turns('midnight');
+  run(30);
+  const [one] = spiders.bigs, i = director.creatures.length, head = () => one.doll.head;
+  one.climber.put(V(2, FLOOR + 0.2, 1.6), V(1, 0, 0));
+  Object.assign(one, { state: 'go', sits: 0, goes: 60 });
+  run(0.5);
+  assert.equal(level.monsterBetween(head().clone().add(V(0.2, 0.2, 0)), head()), i, 'a hammer finds it');
+  assert.equal(level.monsterBetween(head().clone().add(V(0, 1, 0)), head().clone().add(V(0, 0.6, 0))), -1);
+  const from = one.doll.pos.clone(), ahead = one.climber.ahead.clone();
+  level.hitMonster(i);
+  assert.equal(one.state, 'hurt');
+  run(0.3);
+  assert.ok(one.doll.pos.clone().sub(from).dot(ahead) < -0.1, 'back it goes');
+  assert.ok(sounds().includes('spider_hiss'));
+  for (let k = 0; k < 2; k++) { run(2); level.hitMonster(i); }
+  assert.ok(one.keepsOff > 8);
+  run(1.8);
+  assert.equal(one.state, 'go');
+  // And a swing through the small ones scatters them.
+  const spot = spiders.brood.list.find((m) => m.is === 1 && m.climber.pos.y < 2).climber.pos.clone();
+  level.swat(spot);
+  assert.ok(spiders.brood.list.some((m) => m.scared > 0));
+  const { id } = player;
+  spiders.bodies.set(id ?? 'me', { id: id ?? 'me', head: spot.clone(), hands: [V(), V()], cover: 0.5, on: 0, floor: 0, reach: true });
+  level.swat(spot);
+  assert.ok(spiders.bodies.get(id ?? 'me').cover < 0.45, 'fewer of them on whoever stands there');
+  step(1);
+});
+
+test('everybody sees the same: a guest has the big ones where the host has them, and hears who is overrun', async () => {
+  const host = await cabin({ at: OUTSIDE }), guest = await cabin({ at: OUTSIDE }), clock = { t: 1e5 };
+  const mirror = guest.level.mirror = new CabinMirror(guest.level, { ctx: guest.ctx, now: () => clock.t, renderTime: () => clock.t - 140 });
+  let bytes = 0;
+  const both = (seconds, until) => {
+    for (let i = 0; i < seconds * 72; i++) {
+      host.step(1);
+      clock.t += 1000 * DT;
+      if (i % 7 === 0) { const s = JSON.stringify(cabinSnapshot(host.level)); bytes = max(bytes, s.length); mirror.apply(JSON.parse(s), clock.t); }
+      guest.step(1);
+      if (until?.()) return i / 72;
+    }
+    return seconds;
+  };
+  both(0.5);
+  assert.equal(guest.spiders.stage, 'asleep');
+  host.turns('midnight');
+  both(28);
+  assert.equal(guest.spiders.stage, 'hold');
+  assert.ok(guest.level.attic.hatch.open > 2.5);
+  assert.ok(bytes < 12000, `a snapshot is ${bytes} bytes`);
+  const off = host.spiders.bigs.map((b, i) => b.doll.pos.distanceTo(guest.spiders.bigs[i].doll.pos));
+  assert.ok(max(...off) < 0.5, `where the host has them, or had them just now: ${off.map((d) => d.toFixed(2))}`);
+  assert.deepEqual(guest.spiders.bigs.map((b) => b.awake), host.spiders.bigs.map((b) => b.awake));
+  assert.ok(guest.spiders.brood.list.filter((m) => m.climber.pos.y < H).length > 150, 'its own small ones are all over its house too');
+  // The host has gone: the guest carries on from there.
+  guest.level.mirror = null;
+  guest.director.resume();
+  guest.quiet();
+  const was = guest.spiders.bigs.map((b) => b.doll.pos.clone());
+  guest.step(1);
+  guest.spiders.bigs.forEach((b, i) => assert.ok(b.doll.pos.distanceTo(was[i]) < 0.1));
+  guest.run(5);
+  assert.equal(guest.spiders.stage, 'hold');
+  assert.ok(guest.spiders.bigs.some((b, i) => b.doll.pos.distanceTo(was[i]) > 0.3), 'and they go on');
+  guest.turns('sunrise');
+  assert.ok(guest.run(13.5, () => guest.spiders.stage === 'asleep') < 13.5);
+});
