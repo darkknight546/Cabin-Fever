@@ -1234,5 +1234,47 @@
   "category": "attic",
   "source": "freesound-672069",
   "original": "ancient-hatch.wav"
+ },
+ {
+  "file": "pulley/rope_1.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/rope_2.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/rope_3.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/rope_4.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/rope_5.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/rope_run.ogg",
+  "category": "pulley",
+  "source": "freesound-394222",
+  "original": "Large rope pulley operated.wav"
+ },
+ {
+  "file": "pulley/tray_fall.ogg",
+  "category": "pulley",
+  "source": "freesound-167917",
+  "original": "Hard steel chain plate drop"
  }
 ]

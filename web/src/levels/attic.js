@@ -19,6 +19,7 @@ const BODY = 0.6;       // from your eyes down to where you end
 const LEFT = 9;         // seconds it stays open with nobody near
 const NEAR = 3;         // metres from it that you're near
 const CREEPS = 0.9;     // radians a second that it shuts at then
+const FLUNG = 24;       // ...and that it goes up at, thrown open from above
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const { min, max, cos, acos, atan2, abs, PI } = Math;
@@ -86,6 +87,7 @@ class Hatch extends Flap {
     this.attic = attic;
     this.left = 0;       // seconds that nobody has been near it
     this.shuts = false;  // it's shutting by itself
+    this.flung = false;  // something up there is throwing it open
     this.was = 0;        // how far open it was a frame ago
     this.hang(HATCH.leaves.map((boards, i) => {
       const { inverse } = this.leaves[i], pivot = new THREE.Group(), node = new THREE.Group(), b = new Batch(), iron = new Batch(), solid = [];
@@ -145,13 +147,22 @@ class Hatch extends Flap {
     return true;
   }
 
+  /** Something up there throws it open. (Everybody's game does that by itself.) */
+  fling() { this.flung = true; this.shuts = false; }
+
   /** others: how far open somebody else has it just now (null: nobody has). */
   update(dt, others = null) {
     const { level } = this;
-    if (this.shuts) {
+    this.wedge = level.pulley?.leans ?? 0; // (what's on the rope pushes it up, and keeps it up: pulley.js)
+    if (this.wedge > this.open) { this.falls = 0; this._swing(this.wedge, false); }
+    if (this.flung) {
+      this.time += dt;
+      this._swing(this.open + FLUNG * dt, false);
+      this.flung = this.open < LEAF.opens;
+    } else if (this.shuts) {
       this.time += dt;
       this._swing(this._onto(this.open - CREEPS * dt), false);
-      if (this.open === 0 || this.props || others !== null || this._mine().length) this.shuts = false;
+      if (this.open === 0 || this.props || this.wedge || others !== null || this._mine().length) this.shuts = false;
     } else this._work(dt, others);
     // With nobody near, after a while it goes back to how it was.
     const heads = level.ctx.net?.allHeads() ?? [{ pos: level.ctx.player.headPos }];
@@ -163,12 +174,12 @@ class Hatch extends Flap {
     this.attic.update();
   }
 
-  /** What lay on it goes down with it. */
+  /** What lay on it goes down with it. (Not a fish on its way up through it: that has its place on the tray.) */
   _drop() {
     if (this.level.mirror) return;
     for (const it of this.level.items) {
       const p = it.object.position;
-      if (it.resting && !it.heldBy && !it.slot && p.y > H && p.y < HINGE + 0.3 && overHatch(p.x, p.z)) it.resting = false;
+      if (it.resting && !it.heldBy && !it.slot && !it.place && p.y > H && p.y < HINGE + 0.3 && overHatch(p.x, p.z)) it.resting = false;
     }
   }
 

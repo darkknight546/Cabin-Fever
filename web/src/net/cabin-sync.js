@@ -59,6 +59,8 @@ export function cabinSnapshot(level) {
     ct: level.crates.mask,   // which crates are open
     fi: level.fish.looks,    // what has been caught
     wk: level.workings.map(w => r(w.open * 100)), // how far open the stove's door is, the freezer's lid...
+    pl: level.pulley.told,   // what's on the pulley's tray, and is it being taken
+    sp: level.spiders.told,  // have those in the attic been fed
     out: [...d.out],         // who is dead until morning
     cr: d.creatures.map(cr => [
       cr.root.visible ? 1 : 0, ...packV(cr.root.position), r(cr.root.rotation.y * 1000),
@@ -172,6 +174,8 @@ export class CabinMirror {
     if (Number.isInteger(s.ct)) level.crates.mask = s.ct | (this.lidsPredicted > now ? level.crates.mask : 0);
     if (Array.isArray(s.fi)) level.fish.looks = s.fi;
     if (Array.isArray(s.wk)) level.workings.forEach((w, i) => { if (Number.isFinite(s.wk[i])) w.settle(s.wk[i] / 100); });
+    if (Array.isArray(s.pl)) level.pulley.hears(s.pl);
+    if (Array.isArray(s.sp)) level.spiders.hears(s.sp);
 
     // Creatures and the thing pretending to be a teammate: buffered, drawn smoothly.
     if (Array.isArray(s.cr)) s.cr.forEach((row, i) => { if (Array.isArray(row)) this.creatureBufs[i]?.push(t, row); });

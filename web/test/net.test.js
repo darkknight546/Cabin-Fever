@@ -243,6 +243,8 @@ class FakeCabin extends FakeLevel {
     this.crates = { mask: 0, tidy: does('tidy') };
     this.fish = { looks: [] };
     this.workings = [0, 1].map(() => ({ open: 0, mine: null, settle(open) { this.open = open; } })); // (the stove's door, the freezer's lid)
+    this.pulley = { told: [-1, -1], hears(told) { this.told = told; } };
+    this.spiders = { told: [0], hears(told) { this.told = told; } };
     this.flashlight = { slot: null, charge: 1, mine: false, clampTo(e) { this.slot = { entrance: e }; }, unclamp() { this.slot = null; }, goOff: does('goOff') };
     this.power = true;
     this.director = {
@@ -716,6 +718,8 @@ test('the crates, the stove, the freezer, the flashlight and who is dead: every 
   h.fish.looks = [-1, 37];
   h.workings[0].open = 1.23;
   h.workings[1].open = 0.4;
+  h.pulley.told = [1, 250]; // (a fish on the tray, taken a quarter of a second ago)
+  h.spiders.told = [1];
   h.flashlight.slot = { entrance: h.entrances[0] };
   h.flashlight.charge = 0.25;
   h.entrances[1].door.picked = 0.5;
@@ -724,6 +728,7 @@ test('the crates, the stove, the freezer, the flashlight and who is dead: every 
   assert.equal(g.crates.mask, 0b100101);
   assert.deepEqual(g.fish.looks, [-1, 37]);
   assert.deepEqual(g.workings.map((w) => w.open), [1.23, 0.4]);
+  assert.deepEqual([g.pulley.told, g.spiders.told], [[1, 250], [1]]);
   assert.equal(g.flashlight.slot.entrance, g.entrances[0]);
   assert.equal(g.flashlight.charge, 0.25);
   assert.equal(g.entrances[1].door.picked, 0.5);

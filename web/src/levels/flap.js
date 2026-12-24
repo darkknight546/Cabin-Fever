@@ -41,6 +41,7 @@ export class Flap {
     this.moved = -9;     // when somebody here last moved it
     this.touched = -9;   // ...or anybody
     this.props = false;  // is it lying on you just now?
+    this.wedge = 0;      // something in it keeps it at least so far open (radians)
     this.hung = false;   // is it there yet?
     this.label = textPanel(0.34, 0.055, { px: 430, bg: 'rgba(8,7,6,0.78)', fg: '#efe4cc', font: 'bold 30px system-ui, sans-serif' });
     this.says = '';
@@ -116,11 +117,11 @@ export class Flap {
     return up > this.open + 0.2 || out > deep + r || abs(x) > long / 2 + r ? null : up + asin(min(1, (r + under + 0.004) / out));
   }
 
-  /** It would go to here: does it get there, with you in the way? */
+  /** It would go to here: does it get there, with you in the way, or something else? */
   _onto(to) {
     const least = this._least();
     this.props = least > 0 && least >= to;
-    return max(least, to);
+    return max(least, min(this.wedge, this.open), to);
   }
 
   // ---------- hands ----------
@@ -196,8 +197,8 @@ export class Flap {
     const { opens, stays, heavy, over } = this.shape, shuts = this.open < stays;
     if (this.open === 0 || this.open === opens || !(shuts || over)) return;
     this.falls += heavy * dt * (over ? max(0.2, abs(cos(this.open))) : 1);
-    const to = shuts ? this._onto(this.open - this.falls * dt) : min(opens, this.open + this.falls * dt);
-    if (this.props) this.falls = 0;
+    const falls = this.open - this.falls * dt, to = shuts ? this._onto(falls) : min(opens, this.open + this.falls * dt);
+    if (shuts && to > max(0, falls)) this.falls = 0; // (something's in the way)
     this._swing(to, this.time - this.moved < 1);
     if (to === 0 || to === opens) this.falls = 0;
   }

@@ -16,6 +16,7 @@ import { Flashlight } from '../game/flashlight.js';
 import { ShockSwitch } from '../game/shock.js';
 import { Torch, STROKE } from '../game/torch.js';
 import { FishStock } from '../game/fish.js';
+import { Spiders } from '../game/spiders.js';
 import { Director } from '../game/director.js';
 import { loadProp } from '../models.js';
 import { FloorMap, Storeys, Ways } from '../game/nav.js';
@@ -31,6 +32,7 @@ import { Stove } from './stove.js';
 import { Cellar, CELLAR, FLIGHT, cellarGround, onStairs, storeyOf } from './cellar.js';
 import { Freezer } from './freezer.js';
 import { Attic } from './attic.js';
+import { Pulley, AT as PEDESTAL, STONE, TOP, MAST } from './pulley.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
   H, T, R, FLOOR, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, BED, STOVE, CHIMNEY, CLEARING, BREAKERS, STAIRS, STACK, DOOR_X, BLOCK, BARREL,
@@ -76,6 +78,7 @@ const FURNITURE = [
   near(BED, -0.47, 0.45, 0.43, 0.6, -0.89, 0.87), near(BED, -0.42, 0.42, 0, 0.47, -1.35, -0.89), // and the trunk at its foot
   near(STOVE, -0.23, 0.29, 0, 0.7, -0.31, 0.31), near(STOVE, 0.34, 0.58, 0, 0.39, 0.28, 0.52), near(STOVE, -0.28, -0.09, 0, 0.73, -0.49, -0.35), // its bucket and its tools
   [-IN_X, STAIRS.x1 + 0.09, -1, 0.64, STAIRS.z0 - 0.09, STAIRS.z1], // the stairwell, with the wall round it
+  near(PEDESTAL, -STONE[0][0], STONE[0][0], 0, FLOOR + TOP, -STONE[0][1], STONE[0][1]), near(PEDESTAL, ...MAST.x, 0, H, ...MAST.z), // the stone in the middle, and the post beside it
 ];
 
 // Openings: which wall, position along it, kind. Doors hinge on one side (-1/+1 along the wall)
@@ -140,6 +143,8 @@ export class CabinLevel extends Level {
     this.cellar = new Cellar(this, b);
     this.freezer = new Freezer(this, new THREE.Vector3(CELLAR.x1, CELLAR.floor, -2.88), -Math.PI / 2);
     this.attic = new Attic(this);
+    this.pulley = new Pulley(this);
+    this.spiders = new Spiders(this);
     for (const e of this.entrances) if (e.kind === 'window') { curtains(b, this, e); this._sash(b, e); }
     this._lamps(b);
     this._breakerBox();
@@ -148,7 +153,7 @@ export class CabinLevel extends Level {
     this.generator = new Generator(this, b);
     this.stove = new Stove(this, new THREE.Vector3(STOVE.x, FLOOR + 0.05, STOVE.z), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
     // What there is to move by hand besides the doors, for the others to see it move (net/README.md): add new ones at the end.
-    this.workings = [this.stove, this.freezer, this.attic.hatch];
+    this.workings = [this.stove, this.freezer, this.attic.hatch, this.pulley];
     this.lake = new Lake(this, b);
     b.build(this.group, mats);
     paperProps(this.group);
@@ -470,7 +475,7 @@ export class CabinLevel extends Level {
     return true;
   }
 
-  /** Squeezing grip by the flashlight on its sill, the generator's lever, the stove's door, the freezer's lid, a crate's or a door handle (nothing else to pick up there): take hold of it. */
+  /** Squeezing grip by the flashlight on its sill, the generator's lever, one of the cabin's workings (the stove's door, the freezer's lid, the pulley's rope...), a crate's or a door handle (nothing else to pick up there): take hold of it. */
   grabFixture(h) {
     if (this.flashlight.takeHold(h) || this.generator.lever.take(h) || this.workings.some((w) => w.take(h))) return true;
     const crate = this.crates.lidAt(h.position);
@@ -759,7 +764,7 @@ export class CabinLevel extends Level {
     this.items.push(...this.own.torch);
     // And what comes out of the lake.
     this.fish = new FishStock(this);
-    this.fish.places.push(this.freezer.inside);
+    this.fish.places.push(this.freezer.inside, this.pulley.tray);
     this.items.push(...this.fish.all);
     // Hold a board up to a window or door and this shows where it'll go.
     this.place = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE.w, BOARD_SIZE.h, BOARD_SIZE.d),
@@ -1103,6 +1108,7 @@ export class CabinLevel extends Level {
     const rnd = Math.random;
     this.crates.morning();
     this.fish.morning();
+    this.spiders.morning();
     for (const it of this.items) {
       if (it.kind !== 'board' || !it.broken || it.crate || it.slot || it.heldBy) continue;
       it.repair();
@@ -1479,6 +1485,7 @@ export class CabinLevel extends Level {
   }
 
   draw(eye, dir, fogFar) {
+    this.pulley.carries();
     fogFar = this.lake.draw(eye, fogFar);
     super.draw(eye, dir, fogFar);
     this.crates.draw(eye, fogFar);

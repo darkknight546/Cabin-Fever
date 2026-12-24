@@ -122,6 +122,11 @@ export const SOUND_FILES = {
   hatch_creak: many('attic', ['hatch_creak_1', 'hatch_creak_2', 'hatch_creak_3']),
   hatch_slam: many('attic', ['hatch_slam']),
   hatch_shut: many('attic', ['hatch_shut']),
+  // The rope to the attic: pulled, running loose, and the tray that comes down on it
+  rope_pull: many('pulley', ['rope_1', 'rope_2', 'rope_3', 'rope_4', 'rope_5']),
+  rope_run: many('pulley', ['rope_run']),
+  tray_down: many('pulley', ['tray_fall']),
+  tray_fall: many('pulley', ['tray_fall']),
   // What's yours when you call for it, and the lid of a supply crate
   hammer_out: many('wood', ['metal_clank_1']),
   torch_out: many('lamp', ['shake_2']),
@@ -137,7 +142,7 @@ const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'crea
   'door_unlock', 'door_locked', 'lock_pick', 'lock_tug', 'lock_rattle', 'door_slap', 'generator_start', 'generator_stop', 'generator_lever', 'breaker_dead',
   'lamp_flash', 'lamp_charge', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat',
   'nail_pry', 'nail_out', 'shock_buzz', 'shock_spark', 'torch_shake', 'freezer_open', 'freezer_creak', 'freezer_shut',
-  'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut'];
+  'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut', 'rope_pull', 'rope_run', 'tray_fall'];
 
 // A monster has only the one throat. What comes out of it, and how much that matters: the next thing it says
 // cuts off the last, but it doesn't start to mutter in the middle of a screech.

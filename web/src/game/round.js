@@ -93,6 +93,8 @@ export class RoundClock {
   /** 0..1 through the current phase. */
   get progress() { return this.duration > 0 ? Math.min(1, this.timeInPhase / this.duration) : 1; }
   is(id) { return this.phase.id === id; }
+  /** The long game, not the one with nights half as long? */
+  get long() { return this.lengthScale > 0.75; }
   /** The last night of the run (surviving it wins the run). */
   get lastNight() { return this.night >= NIGHTS; }
 
