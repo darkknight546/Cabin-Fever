@@ -11,6 +11,9 @@ import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { box, log, projectUV, between, xform, seeded } from './build.js';
 import { BREAKERS, CLEARING, OUT_Z, PORCH, inYard } from './cabin-build.js';
+import { HOLE, PATH_WIDE, lakePath, drownedTrees, inTheLake } from './lake-layout.js';
+import { atTheEdge } from './lake-things.js';
+import { CELLAR_HOLE } from './cellar.js';
 import { Lever } from './lever.js';
 import { loadProp } from '../models.js';
 import { Smoke } from '../game/smoke.js';
@@ -26,11 +29,12 @@ export const STAKES = [
 ];
 /** The way there on foot, beside the wire: [[x, z], ...] from the back of the cabin to the lever. */
 export const TRAIL = [[BREAKERS.x, -OUT_Z - 0.27], ...STAKES, [17.9, -54.4]];
-/** The woods all this is in (see layoutForest): kept off the yard, the path out to the trees from the porch step, the lean-to and the trail to it. */
+/** The woods all this is in (see layoutForest): kept off the yard, the lean-to and the trail to it, and the lake and the path there. The ground makes room for the lake and the cellar. */
 export const WOODS = {
-  radius: 120, seed: 7, clearing: CLEARING, exclude: (x, z, pad = 0.6) => inYard(x, z, pad),
+  radius: 120, seed: 7, clearing: CLEARING, exclude: (x, z, pad = 0.6) => inYard(x, z, pad) || inTheLake(x, z, pad),
   reserve: [...Array.from({ length: 8 }, (_, i) => [PORCH.stepX, PORCH.z1 + 1.2 + i * 1.5, 1.3]), [GENERATOR.x, GENERATOR.z, GENERATOR.clearing]],
-  paths: [{ points: TRAIL, width: 2.6 }],
+  paths: [{ points: TRAIL, width: 2.6 }, { points: lakePath(PORCH), width: PATH_WIDE }],
+  holes: [HOLE, CELLAR_HOLE], more: { ...drownedTrees(), ...atTheEdge() },
 };
 
 const STAKE_H = 0.86, HOOK = 0.68; // the stakes' height, and how high the cable hangs on them

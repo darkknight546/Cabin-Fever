@@ -22,11 +22,13 @@ import { FloorMap, Storeys, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
 import { Generator, buildWire, WOODS } from './generator.js';
 import { Crates } from './crates.js';
+import { Lake } from './lake.js';
+import { overLake } from './lake-layout.js';
 import { Dead } from './dead.js';
 import { Remains } from './remains.js';
 import { Flies } from './flies.js';
 import { Stove } from './stove.js';
-import { Cellar, CELLAR, CELLAR_HOLE, FLIGHT, cellarGround, onStairs, storeyOf } from './cellar.js';
+import { Cellar, CELLAR, FLIGHT, cellarGround, onStairs, storeyOf } from './cellar.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
   H, T, R, FLOOR, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, BED, STOVE, CHIMNEY, CLEARING, BREAKERS, STAIRS, STACK, DOOR_X, BLOCK, BARREL,
@@ -140,12 +142,13 @@ export class CabinLevel extends Level {
     const stakes = buildWire(b, this);
     this.generator = new Generator(this, b);
     this.stove = new Stove(this, new THREE.Vector3(STOVE.x, FLOOR + 0.05, STOVE.z), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
+    this.lake = new Lake(this, b);
     b.build(this.group, mats);
     paperProps(this.group);
     this.porchLamp = porch.lantern;
     this.group.add(porch.lantern);
 
-    this.forest = buildForest(this, { ...WOODS, holes: [CELLAR_HOLE] });
+    this.forest = buildForest(this, WOODS);
     this.generator.block(this.forest);
     for (const [x, z, r] of [[...BLOCK, 0.27], [...BARREL, 0.31], [CHIMNEY.x, CHIMNEY.z, 0.45]]) this.forest.block(x, z, r);
 
@@ -777,11 +780,11 @@ export class CabinLevel extends Level {
   /** Metres from here to the outside of the cabin's walls (nothing in there, or on its roof). */
   outside(p) { return Math.hypot(Math.max(0, Math.abs(p.x) - HALF_X), Math.max(0, Math.abs(p.z) - HALF_Z)); }
 
-  /** Height of what you'd stand on at (x, z): the cabin floor, the stairs, the cellar, the porch, or the ground. (y, walking: see Level.) */
+  /** Height of what you'd stand on at (x, z): the cabin floor, the stairs, the cellar, the porch, the dock, or the ground. (y, walking: see Level.) */
   groundAt(x, z, y = 1, walking = false) {
     if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return cellarGround(x, z, y, walking) ?? FLOOR;
     if (x > PORCH.x0 && x < PORCH.x1 && z > PORCH.z0 && z < PORCH.z1) return PORCH.top;
-    return 0;
+    return overLake(x, z) ? this.lake.groundAt(x, z, y) : 0;
   }
 
   /** Every frame, host or not: how bright the cabin's lamps are. */
@@ -823,6 +826,7 @@ export class CabinLevel extends Level {
         light.decay = BULBLIGHT.decay;
         light.intensity *= BULBLIGHT.strength / LAMPLIGHT.strength;
       }
+    } else if (this.lake.lights(light, eye)) { // (neither is the lantern on the dock)
     } else if (!on && !away) {
       const { at, k } = this.stove.glow;
       light.position.copy(at);
@@ -1452,12 +1456,14 @@ export class CabinLevel extends Level {
     this.flashlight.hands();
     for (const e of this.doors) e.shock.hands(dt);
     this.crates.update(dt);
+    this.lake.update(dt);
     this.fish.update(dt);
     this.dead.update(dt);
     this.flies.update(dt);
   }
 
   draw(eye, dir, fogFar) {
+    fogFar = this.lake.draw(eye, fogFar);
     super.draw(eye, dir, fogFar);
     this.crates.draw(eye, fogFar);
     this.dead.draw(eye, dir, fogFar);

@@ -24,7 +24,12 @@
 //    the trees at night, and some of its own falls out onto what's round it (uHouse, uShade, uSpill). It has
 //    a cellar and an attic, and no light gets through its floor or its ceiling but where there's a hole
 //    in them (uStairs, uHatch).
+//  - One lake: a bank of mist lies over it, and you can see less and less far into its water, and less light
+//    comes down to you, the deeper it is (uMist, uWater).
 import * as THREE from 'three';
+
+/** How high the water stands where there isn't any. */
+export const NO_WATER = -1e4;
 
 // Shared by every PS1 material; change these live (e.g. PS1.uniforms.uSnap.value = 0).
 export const uniforms = {
@@ -49,15 +54,43 @@ export const uniforms = {
   // The holes in its floor (which is at 0) and its ceiling: x0, x1, z0, z1.
   uStairs: { value: new THREE.Vector4() },
   uHatch: { value: new THREE.Vector4() },
+  // The mist on the lake: a flat egg of it, thickest in the middle and gone at its skin. How thick (per metre, 0:
+  // there's none), its middle, and what turns a line in the world into its own terms (1 long: from the middle to the skin).
+  uMist: { value: 0 },
+  uMistAt: { value: new THREE.Vector3() },
+  uMistTo: { value: new THREE.Matrix3() },
+  // The water: how high it stands, how fast things get lost in it (per metre), how fast it gets dark
+  // going down (per metre), and what colour it is just under the surface (as it's seen on the screen).
+  uWater: { value: new THREE.Vector3(NO_WATER, 0.4, 0.2) },
+  uMurk: { value: new THREE.Color(0, 0, 0) },
 };
 
-/** No house and no woods: as light everywhere as the lights say. */
+/** No house, no woods and no lake: as light everywhere as the lights say. */
 export function openSky() {
   uniforms.uHouse.value.set(0, 0, 0);
   uniforms.uShade.value.set(1, 1);
   uniforms.uSpill.value.setRGB(0, 0, 0);
   uniforms.uStairs.value.set(0, 0, 0, 0);
   uniforms.uHatch.value.set(0, 0, 0, 0);
+  uniforms.uMist.value = 0;
+  uniforms.uWater.value.x = NO_WATER;
+}
+
+const _e = new THREE.Vector3(), _d = new THREE.Vector3();
+/** How much of what's at b you'd see from a, through the mist between them: 1 all of it, 0 nothing. (The same sum as in the shader.) */
+export function throughMist(a, b) {
+  if (!(uniforms.uMist.value > 0)) return 1;
+  const e = _e.copy(a).sub(uniforms.uMistAt.value).applyMatrix3(uniforms.uMistTo.value), d = _d.copy(b).sub(a), far = d.length();
+  d.applyMatrix3(uniforms.uMistTo.value);
+  const A = d.dot(d), B = e.dot(d), C = e.dot(e) - 1, D = B * B - A * C;
+  if (D <= 0 || A < 1e-12) return A < 1e-12 && far > 0 ? Math.exp(uniforms.uMist.value * Math.min(0, C) * far) : 1;
+  const clamp = (t) => Math.min(1, Math.max(0, t)), t0 = clamp((-B - Math.sqrt(D)) / A), t1 = clamp((-B + Math.sqrt(D)) / A);
+  return Math.exp(-uniforms.uMist.value * far * (-C * (t1 - t0) - B * (t1 * t1 - t0 * t0) - A * (t1 ** 3 - t0 ** 3) / 3));
+}
+/** How thick the mist is right here: 0 none, 1 as in the middle of the lake. */
+export function mistAt(p) {
+  if (!(uniforms.uMist.value > 0)) return 0;
+  return Math.max(0, 1 - _e.copy(p).sub(uniforms.uMistAt.value).applyMatrix3(uniforms.uMistTo.value).lengthSq());
 }
 /** Metres out from the house that it starts to get dark, and that it's as dark as it gets. */
 export const EDGE = [4, 10];
@@ -185,6 +218,12 @@ uniform vec2 uShade;
 uniform vec3 uSpill;
 uniform vec4 uStairs;
 uniform vec4 uHatch;
+uniform vec3 uHead;
+uniform float uMist;
+uniform vec3 uMistAt;
+uniform mat3 uMistTo;
+uniform vec3 uWater;
+uniform vec3 uMurk;
 varying vec3 vAffineUv;
 varying vec3 vPs1World;
 vec3 ps1Faces = vec3( 0.0 ); // which way this bit of surface faces, in the world
@@ -200,8 +239,9 @@ float ps1In() {
   return 1.0 - smoothstep( 0.1, 0.6, q.x > q.y ? f.x : f.y ) * smoothstep( 1.1, 0.2, deep );
 }
 float ps1Sky() {
+  float down = min( 0.0, vPs1World.y - uWater.x ); // it has to get down through the water too
   float away = vPs1World.y > uHouse.z ? 1.0 : smoothstep( 0.1, -1.6, vPs1World.y );
-  return mix( mix( 1.0, uShade.y, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, ps1Out() ) ), uShade.x * mix( 1.0, ${DEEP.toFixed(2)}, away ), ps1In() );
+  return exp( uWater.z * down ) * mix( mix( 1.0, uShade.y, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, ps1Out() ) ), uShade.x * mix( 1.0, ${DEEP.toFixed(2)}, away ), ps1In() );
 }
 // Is this bit of surface, so high over some boards of the house, on the other side of them from a light that
 // far from it, and not in line with it through the hole in them?
@@ -217,6 +257,21 @@ bool ps1Hidden( vec3 toLight ) {
 vec3 ps1Spill() {
   float near = max( 0.0, 1.0 - ps1Out() / ${SPILLS.toFixed(1)} );
   return uSpill * near * near * smoothstep( 3.4, 1.2, vPs1World.y ) * ( 1.0 - ps1In() );
+}
+// How much gets through the mist between two points.
+float ps1Clear( vec3 a, vec3 b ) {
+  vec3 e = uMistTo * ( a - uMistAt ), d = uMistTo * ( b - a );
+  float A = max( dot( d, d ), 1e-9 ), B = dot( e, d ), C = dot( e, e ) - 1.0, D = B * B - A * C;
+  if ( D <= 0.0 ) return 1.0;
+  D = sqrt( D );
+  float s = clamp( ( -B - D ) / A, 0.0, 1.0 ), t = clamp( ( -B + D ) / A, 0.0, 1.0 );
+  return exp( -uMist * distance( a, b ) * ( -C * ( t - s ) - B * ( t * t - s * s ) - A * ( t * t * t - s * s * s ) / 3.0 ) );
+}
+// What a colour at b looks like from a, with only water between them. Red goes first, and light comes down from above.
+vec3 ps1Murky( vec3 color, vec3 a, vec3 b ) {
+  float far = distance( a, b ), up = ( b.y - a.y ) / max( far, 1e-4 ), fade = uWater.y - uWater.z * up;
+  vec3 glow = uMurk * exp( uWater.z * min( 0.0, a.y - uWater.x ) ) * uWater.y / fade * ( 1.0 - exp( -fade * far ) );
+  return color * exp( -uWater.y * vec3( 1.5, 1.0, 1.08 ) * far ) + glow;
 }
 float ps1Bayer( vec2 p ) {
   // 4x4 ordered dither, returns -0.5..0.5
@@ -240,7 +295,12 @@ const FRAG_MAP = /* glsl */`
   diffuseColor *= ps1Texel;
 #endif
 `;
-/** three's own lights, with what the house and the woods do to them. */
+const FRAG_UNDER = /* glsl */`{
+    vec4 below = texture2D( uUnder, vMapUv + ps1Warp );
+    float high = dot( ps1Texel.rgb, vec3( 1.2 ) ) - dot( below.rgb, vec3( 0.6 ) );
+    diffuseColor *= mix( below, ps1Texel, smoothstep( 0.35, 0.65, vColor.a + ( high - 0.3 ) * 0.5 * ( 1.0 - abs( vColor.a * 2.0 - 1.0 ) ) ) );
+  }`;
+/** three's own lights, with what the house, the woods and the water do to them. */
 export const LIGHTS = THREE.ShaderChunk.lights_pars_begin
   .replace('light.color = directionalLight.color;', 'light.color = directionalLight.color * ps1Sky();')
   .replaceAll('light.visible = ( light.color != vec3( 0.0 ) );', 'if ( light.color != vec3( 0.0 ) && ps1Hidden( lVector ) ) light.color = vec3( 0.0 );\n$&')
@@ -248,6 +308,19 @@ export const LIGHTS = THREE.ShaderChunk.lights_pars_begin
 const FRAG_NORMAL = /* glsl */`
 #include <normal_fragment_maps>
 ps1Faces = ( vec4( normal, 0.0 ) * viewMatrix ).xyz;
+`;
+const FRAG_FOG = /* glsl */`
+#ifdef USE_FOG
+  // From here to your eye: through the water, then the mist, then the water your head is in.
+  bool ps1Wet = vPs1World.y < uWater.x, ps1Dived = uHead.y < uWater.x;
+  if ( uMist > 0.0 || ps1Wet || ps1Dived ) {
+    vec3 at = ps1Wet == ps1Dived ? vPs1World : mix( uHead, vPs1World, ( uWater.x - uHead.y ) / ( vPs1World.y - uHead.y ) );
+    if ( ps1Wet ) gl_FragColor.rgb = ps1Murky( gl_FragColor.rgb, ps1Dived ? uHead : at, vPs1World );
+    if ( uMist > 0.0 && ! ( ps1Wet && ps1Dived ) ) gl_FragColor.rgb = mix( fogColor, gl_FragColor.rgb, ps1Clear( ps1Dived ? at : uHead, ps1Wet ? at : vPs1World ) );
+    if ( ps1Dived && ! ps1Wet ) gl_FragColor.rgb = ps1Murky( gl_FragColor.rgb, uHead, at );
+  }
+#endif
+#include <fog_fragment>
 `;
 const FRAG_END = /* glsl */`
 #include <dithering_fragment>
@@ -271,20 +344,27 @@ if ( uSteps > 0.0 ) {
  *     to the ground your hands are on (default 0; 0.0045 is enough)
  *   front: for one that hangs on something upright (a paper on a wall): how many steps of the wobble
  *     nearer to you it's drawn, for the same reason (default 0; 1 is enough)
+ *   under: a second texture, which shows through as the vertex colours' alpha goes from 1 to 0, first in the
+ *     dark parts of the one on top (mud between the leaves)
+ *   more: GLSL of its own, for what sways, ripples or gasps: { key: a name for it, uniforms, vertex: [declarations,
+ *     code that moves `transformed`], fragment: [declarations, code that changes `diffuseColor`] }
  */
 export function material(opts = {}) {
-  const { snapScale = 1, warpScale = 1, lift = 0, front = 0, ...rest } = opts;
-  const mat = new THREE.MeshLambertMaterial(rest);
+  const { snapScale = 1, warpScale = 1, lift = 0, front = 0, under = null, more = null, ...rest } = opts;
+  const mat = new THREE.MeshLambertMaterial(rest), [vHead = '', vMove = ''] = more?.vertex || [], [fHead = '', fColor = ''] = more?.fragment || [];
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale }, uLift: { value: lift }, uFront: { value: front } });
-    shader.vertexShader = VERT_HEAD + shader.vertexShader.replace('#include <project_vertex>', VERT_PROJECT);
-    shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
-      .replace('#include <map_fragment>', FRAG_MAP)
+    Object.assign(shader.uniforms, uniforms, { uSnapScale: { value: snapScale }, uWarpScale: { value: warpScale }, uLift: { value: lift }, uFront: { value: front } }, more?.uniforms);
+    if (under) shader.uniforms.uUnder = { value: under };
+    shader.vertexShader = VERT_HEAD + vHead + shader.vertexShader.replace('#include <project_vertex>', vMove + VERT_PROJECT);
+    shader.fragmentShader = FRAG_HEAD + (under ? 'uniform sampler2D uUnder;\n' : '') + fHead + shader.fragmentShader
+      .replace('#include <map_fragment>', under ? FRAG_MAP.replace('diffuseColor *= ps1Texel;', FRAG_UNDER) : FRAG_MAP)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + fColor)
       .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
       .replace('#include <lights_pars_begin>', LIGHTS)
+      .replace('#include <fog_fragment>', FRAG_FOG)
       .replace('#include <dithering_fragment>', FRAG_END);
   };
-  mat.customProgramCacheKey = () => ['ps1d', snapScale, warpScale, lift, front].join('-');
+  mat.customProgramCacheKey = () => ['ps1e', snapScale, warpScale, lift, front, under ? 'under' : '', more?.key ?? ''].join('-');
   return mat;
 }
 

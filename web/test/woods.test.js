@@ -1,7 +1,7 @@
 // The woods: the same for everyone, big, closed in all round, and open along the wire to the generator.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutForest, distanceToPath, cutOut } from '../src/levels/forest-layout.js';
+import { layoutForest, walkingRound, distanceToPath, cutOut } from '../src/levels/forest-layout.js';
 import { GENERATOR, TRAIL, STAKES, WIRE_START, WOODS } from '../src/levels/generator.js';
 
 const HARD = ['pine_tall', 'pine_medium', 'pine_scraggly', 'dead_tree_a', 'dead_tree_b', 'dead_birch', 'stump', 'log_fallen', 'rock_small', 'rock_medium', 'boulder'];
@@ -16,7 +16,7 @@ test('everyone in a room gets the same woods', () => {
 });
 
 test('the woods are big, and full of trees', () => {
-  const standing = all(TREES).filter((t) => t.y === 0);
+  const standing = all(TREES).filter((t) => t.y === 0 && !t.drowned);
   assert.ok(standing.length > 900, `${standing.length} trees to walk between`);
   assert.ok(standing.some((t) => Math.hypot(t.x, t.z) > 105), 'all the way out');
 });
@@ -44,17 +44,14 @@ test('the wire leads from the cabin to the generator, and the way beside it is c
   }
 });
 
-test('nothing grows through the cabin', () => {
-  for (const it of all(HARD)) assert.ok(!WOODS.exclude(it.x, it.z, 0), `${it.x}, ${it.z}`);
+test('nothing grows through the cabin, and nothing lives in the lake', () => {
+  for (const it of all(HARD)) if (!it.drowned) assert.ok(!WOODS.exclude(it.x, it.z, 0), `${it.x}, ${it.z}`);
 });
 
-test('taking things away afterwards leaves all the rest where it was', () => {
-  const pond = (it) => Math.hypot(it.x + 40, it.z - 40) < 15, by = layoutForest({ ...WOODS, without: pond, more: { stump: [{ x: -40, y: -2, z: 40, yaw: 0, sx: 1, sy: 1 }] } });
-  for (const [kind, list] of Object.entries(woods.kinds)) {
-    const left = list.filter((it) => !pond(it)), got = by.kinds[kind];
-    assert.deepEqual(got.slice(0, left.length), left, kind);
-    assert.equal(got.length - left.length, kind === 'stump' ? 1 : 0, kind);
-  }
+test('what is put in by hand comes besides all the rest, and nobody walks round what stands in the water', () => {
+  const tree = { x: -40, y: -2, z: 40, yaw: 0, sx: 1, sy: 1, drowned: true }, by = layoutForest({ ...WOODS, more: { dead_birch: [tree] } }), bare = layoutForest({ ...WOODS, more: {} });
+  for (const [kind, list] of Object.entries(bare.kinds)) assert.deepEqual(by.kinds[kind], kind === 'dead_birch' ? [...list, tree] : list, kind);
+  assert.equal(walkingRound(by).trees.length, walkingRound(bare).trees.length);
 });
 
 test('the ground goes all the way round a hole in it, and nowhere over it', () => {

@@ -140,9 +140,7 @@ const DEAD = ['dead_tree_a', 'dead_tree_b'];
  *   exclude     (x, z, pad) => true where nothing may stand (a cabin)
  *   reserve     [[x, z, radius], ...] already taken by the level's own things
  *   paths       [{points: [[x, z], ...], width}] kept clear enough to walk
- *   without     (thing, kind) => true for what's taken away again once everything has its place (it would
- *               stand in the lake, say). All the rest stays exactly where it was.
- *   more        {kind: [thing, ...]} put in by hand besides
+ *   more        {kind: [thing, ...]} put in by hand besides (`drowned` ones stand in the lake, where nobody walks)
  * }
  * Returns {radius, cliffs, kinds: {name: [{x, y, z, yaw, sx, sy, tiltX, tiltZ, shade: [r, g, b]}, ...]}}
  */
@@ -255,7 +253,6 @@ export function layoutForest(o = {}) {
     it.sz = it.sx * (0.6 + rnd() * 0.6);
   });
 
-  if (o.without) for (const [kind, list] of Object.entries(kinds)) kinds[kind] = list.filter((it) => !o.without(it, kind));
   for (const [kind, list] of Object.entries(o.more || {})) kinds[kind] = [...kinds[kind] || [], ...list];
 
   return { radius, seed, cliffs, kinds };
