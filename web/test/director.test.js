@@ -16,7 +16,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 function entrances() {
   const at = (id, kind, x, z) => {
     const n = V(x, 0, z).normalize();
-    return { id, name: id.replace('-', ' '), kind, model: new Entrance(id, kind, 3), boards: [null, null, null], center: V(x, 1.3, z), normal: n, bottom: 0.9, lastWatched: 0, door: kind === 'door' ? {} : null };
+    return { id, name: id.replace('-', ' '), kind, model: new Entrance(id, kind, 3), boards: [null, null, null], center: V(x, 1.3, z), outside: V(x, 0, z).addScaledVector(n, 0.8), normal: n, bottom: 0.9, lastWatched: 0, door: kind === 'door' ? {} : null };
   };
   return [at('front-door', 'door', 0, 2.4), at('front-window', 'window', -1.6, 2.4), at('right-window', 'window', 2.9, 0), at('back-window', 'window', 1.4, -2.4), at('back-door', 'door', -1.4, -2.4)];
 }
@@ -279,4 +279,67 @@ test('it is after them until they are out of the woods, lights or no lights', ()
   d.raging = true;
   d._win();
   assert.equal(d.raging, false);
+});
+
+test('while those out of the attic have the cabin, the others go for whoever is out there, one at a time', () => {
+  const { d, heads, open } = director({ night: 5, phase: 'deepnight', players: ['me', 'birch'], spiders: { holds: true, out: true } }), kinds = [], looks = [];
+  heads[0].pos.set(0, 0.7, 8);  // out at the front
+  heads[1].pos.set(1, 0.7, 9);
+  for (const a of d.attackers) {
+    a.sighting = (at) => { looks.push(at); a.busy = true; };
+    a.visit = (e, kind) => { kinds.push([e.id, kind]); a.busy = true; };
+  }
+  for (let i = 0; i < 200; i++) {
+    d.nextVisit = 0;
+    d._schedule(1);
+    assert.equal(d.attackers.filter((a) => a.busy).length, 1, 'never two at once, however late it is');
+    d.nextVisit = 0;
+    d._schedule(1);
+    assert.equal(d.attackers.filter((a) => a.busy).length, 1);
+    for (const a of d.attackers) a.busy = false;
+  }
+  assert.ok(kinds.length > 60 && looks.length > 40, `${kinds.length} visits, ${looks.length} times it only stood there`);
+  assert.deepEqual([...new Set(kinds.map((k) => k.join()))], ['front-window,fakeout'], 'to the window nearest to them, and none of them tries to get in');
+  assert.ok(looks.every((p) => heads.some((h) => h.pos === p)));
+  assert.equal(d._knows(d.attackers[0]).powerOn, false, 'the lamps keep nothing off them');
+  // The crawler hunts them too, but it leaves the doors alone.
+  d.crawlerTimer = 0;
+  d._crawlerTurn(1);
+  assert.ok(heads.includes(d.crawler.after) && !d.crawler.at);
+  heads[0].pos.set(0, 0.7, 0); heads[1].pos.set(0, 0.7, 0); // (somebody who has gone back in is theirs)
+  d.crawler.after = null;
+  d.crawlerTimer = 0;
+  d._crawlerTurn(1);
+  assert.ok(!d.crawler.after && !d.crawler.at);
+  assert.ok(open.some((e) => e.kind === 'door'));
+});
+
+test('meanwhile the generator holds, nothing knocks, and nobody waves you outside', () => {
+  const { d, heard } = director({ night: 5, phase: 'deepnight', spiders: { holds: true, out: true } });
+  d._showTeammate = () => { d.shown = true; };
+  d.outages.timer = 0.5;
+  for (let i = 0; i < 100; i++) { d.nextFalseAlarm = d.nextTeammate = 0; d._power(0.1); d._updateTeammate(0.1); }
+  assert.equal(d.powerOn, true);
+  assert.equal(d.flicker, 0);
+  assert.ok(!d.shown);
+  assert.deepEqual(heard, []);
+});
+
+test('driven out, everybody has a while to find their feet', () => {
+  const { d } = director({ night: 5, phase: 'midnight' });
+  d.nextVisit = d.crawlerTimer = 1;
+  d.driven();
+  assert.ok(d.nextVisit >= 18 && d.crawlerTimer >= 35);
+  d.nextVisit = d.crawlerTimer = 500;
+  d.driven();
+  assert.ok(d.nextVisit === 500 && d.crawlerTimer === 500, 'never sooner than it would have been');
+});
+
+test('from night 6 on they come in pairs as soon as it is midnight', () => {
+  for (const [night, phase, most] of [[5, 'midnight', 1], [5, 'deepnight', 2], [6, 'nightfall', 1], [6, 'midnight', 2], [7, 'midnight', 2]]) {
+    const { d } = director({ night, phase });
+    for (const a of d.attackers) { a.sighting = () => { a.busy = true; }; a.visit = (e) => { a.entrance = e; a.busy = true; }; }
+    for (let i = 0; i < 4; i++) { d.nextVisit = 0; d._schedule(1); }
+    assert.equal(d.attackers.filter((a) => a.busy).length, most, `night ${night}, ${phase}`);
+  }
 });

@@ -424,7 +424,7 @@ export class Climber {
     if (this.goal >= 0) this.go(net.stand(this.goal, _p).sub(pos), far, dt);
   }
 
-  /** Goes `far` metres about that way, along the skin. */
+  /** Goes `far` metres about that way, along the skin (less than none: backwards, still facing it). */
   go(way, far, dt) {
     const { pos, up, ahead, high, net } = this;
     this._turn(way, dt);
@@ -433,7 +433,7 @@ export class Climber {
     _q.copy(pos);
     if (!net.shell.settle(_q, high, _soft, high * 2)) return;
     _q.sub(pos);
-    const off = _q.length(), most = 2 * far + 1.5 * dt;
+    const off = _q.length(), most = 2 * abs(far) + 1.5 * dt;
     pos.addScaledVector(_q, off > most ? most / off : 1);
     turnTo(up, _soft, this.turns[1] * dt);
     this.straighten();

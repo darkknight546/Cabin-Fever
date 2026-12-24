@@ -29,6 +29,21 @@ const TENTS = [
 const _v = new THREE.Vector3();
 const _c = new THREE.Color();
 
+/** Somebody has drawn a spider in the corner of that sheet, on its thread. */
+function hangingSpider(g, W, H) {
+  const x = W * 0.86, y = H * 0.17, r = H * 0.03;
+  g.lineWidth = Math.max(1, H * 0.006);
+  g.beginPath();
+  g.moveTo(x + r * 0.3, 0); g.lineTo(x, y - r);
+  for (const side of [-1, 1]) {
+    for (const [knee, foot, up] of [[1.9, 2.5, -2.3], [2.2, 3.3, -1.1], [2.2, 3.2, 0.5], [1.8, 2.4, 1.7]]) {
+      g.moveTo(x, y); g.lineTo(x + side * r * knee, y + r * (up * 0.5 - 0.7)); g.lineTo(x + side * r * foot, y + r * (up + 1.1));
+    }
+  }
+  g.stroke();
+  g.beginPath(); g.arc(x, y + r * 0.7, r, 0, Math.PI * 2); g.arc(x, y - r * 0.5, r * 0.62, 0, Math.PI * 2); g.fill();
+}
+
 export class LobbyLevel extends Level {
   constructor(ctx) {
     super(ctx.world, ctx.scene);
@@ -344,7 +359,8 @@ export class LobbyLevel extends Level {
 
   _signs() {
     const b = this.batch;
-    // How-to-play notice board on the left, facing spawn (the room board mirrors it on the right).
+    // The notice boards on the left, facing spawn (the room board mirrors them on the right): how to play, and
+    // under it a board with two more sheets, about the lake and the attic.
     const x = -2.8, z = 2.3, yaw = Math.atan2(2.8, 0.3);
     const grp = new THREE.Group();
     grp.position.set(x, 0, z); grp.rotation.y = yaw;
@@ -353,49 +369,62 @@ export class LobbyLevel extends Level {
     const plank = (size, m, tint) => { b.add('wood', box(...size, tint), m, tint === 0.6 ? 0.65 : tint - 0.1); this.solidBox(size, m); };
     for (const s of [-1, 1]) plank([0.09, 2.0, 0.09], T(xform([s * 0.68, 1.0, -0.03])), 0.6);
     plank([1.5, 1.05, 0.04], T(xform([0, 1.38, -0.05])), 0.8);
+    plank([1.5, 0.555, 0.04], T(xform([0, 0.5775, -0.05])), 0.74);
     plank([1.62, 0.07, 0.16], T(xform([0, 1.95, -0.03])), 0.8); // little roof
-    const paper = paintedPanel(1.3, 0.9, (g, W, H) => {
-      g.fillStyle = '#d9d0b8'; g.fillRect(0, 0, W, H);
-      for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(90,70,40,${Math.random() * 0.06})`; g.fillRect(Math.random() * W, Math.random() * H, 3 + Math.random() * 20, 1 + Math.random() * 3); }
-      const grad = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.7);
-      grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(1, 'rgba(70,45,15,0.35)');
-      g.fillStyle = grad; g.fillRect(0, 0, W, H);
-      g.fillStyle = '#2a1d14'; g.textAlign = 'left';
-      g.font = `bold ${Math.round(H * 0.085)}px Georgia, serif`;
-      g.fillText('HOW TO LAST THE NIGHT', W * 0.06, H * 0.12);
-      const lines = [
-        'Move with your arms: push the ground and drag your hands back to go forward. Let go mid-swing to jump, and push off trees and walls to climb.',
-        'Touch something and squeeze grip to pick it up. Let go mid-swing to throw. B opens your inventory: your own hammer and flashlight.',
-        'Hold a board to a window or door, let go, and hit the nail at each end. More are in the orange crates in the woods. The claw of the hammer pulls nails out of boards on doors.',
-        'Doors push open, or pull by the handle. To bolt one: hand on the bolt inside, and trigger.',
-        'Hollows come through the windows. The big flashlight clamps onto any sill: pull its trigger, and the flash sends them running.',
-        'From night 3 the crawler picks the locks on the doors. Throw the bolt again, or flick the switch by the door while it has hold of the lock. If the door gives, shove it shut.',
-        'If the lights die, follow the glowing wire from behind the cabin to the generator, take hold of its lever and pull it all the way down. The woods are pitch dark: shake your flashlight to power it. And walk: the Stilt hears running, and then nothing stops it.',
-        'Something sleeps in the attic. In the long game it wants a fish from the lake every day from day 3 on: lay it on the stone in the middle of the cabin, and pull it up with the rope. If they get none, be out of the cabin at midnight, and stay out until sunrise.',
-        `A run is ${nightsIn(1)} long nights or ${nightsIn(0.5)} short ones in the same cabin. If one gets in it hunts you until sunrise. Whoever it catches is dead until then. When everyone is dead, the night is lost.`,
-        'To begin, throw the log or the sticks into the fire.',
-      ];
-      // The biggest writing that still fits on the paper.
-      const TOP = 0.215;
-      let size = 0.05, wrapped;
-      for (;; size -= 0.002) {
-        g.font = `${Math.round(H * size)}px Georgia, serif`;
-        wrapped = lines.map(line => wrapText(g, line, W * 0.86));
-        const height = wrapped.reduce((h, ls) => h + ls.length * size * 1.3 + size * 0.45, 0);
-        if (TOP + height < 0.97 || size <= 0.028) break;
-      }
-      let y = H * TOP;
-      for (const ls of wrapped) {
-        for (const l of ls) { g.fillText(l, W * 0.08, y); y += H * size * 1.3; }
-        y += H * size * 0.45;
-      }
-    }, { px: 1100, glow: 0.2 }); // (the fire is behind you when you read it)
-    paper.position.set(0, 1.38, -0.025);
-    paper.scale.setScalar(1.0);
-    grp.add(paper);
-    for (const [px, py] of [[-0.6, 1.78], [0.6, 1.78], [-0.6, 0.98], [0.6, 0.98]]) {
-      b.add('metal', new THREE.CylinderGeometry(0.008, 0.008, 0.02, 5), T(xform([px, py, -0.015], [Math.PI / 2, 0, 0])), 0x3a3a3a);
-    }
+    const pin = (px, py) => b.add('metal', new THREE.CylinderGeometry(0.008, 0.008, 0.02, 5), T(xform([px, py, -0.015], [Math.PI / 2, 0, 0])), 0x3a3a3a);
+    /** A sheet of old paper with writing on it, nailed up here by its corners. */
+    const sheet = (px, py, w, h, title, lines, { tilt = 0, head = 0.085, ink = '#2a1d14', extra = null, edge = 0.05, corners = [[-1, 1], [1, 1], [-1, -1], [1, -1]] } = {}) => {
+      const paper = paintedPanel(w, h, (g, W, H) => {
+        g.fillStyle = '#d9d0b8'; g.fillRect(0, 0, W, H);
+        for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(90,70,40,${Math.random() * 0.06})`; g.fillRect(Math.random() * W, Math.random() * H, 3 + Math.random() * 20, 1 + Math.random() * 3); }
+        const grad = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.7);
+        grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(1, 'rgba(70,45,15,0.35)');
+        g.fillStyle = grad; g.fillRect(0, 0, W, H);
+        g.fillStyle = g.strokeStyle = ink; g.textAlign = 'left';
+        g.font = `bold ${Math.round(H * head)}px Georgia, serif`;
+        g.fillText(title, W * 0.06, H * (0.035 + head));
+        // The biggest writing that still fits on it.
+        const top = 0.035 + head * 2.1;
+        let size = head * 0.6, wrapped;
+        for (;; size -= 0.001) {
+          g.font = `${Math.round(H * size)}px Georgia, serif`;
+          wrapped = lines.map((line) => wrapText(g, line, W * 0.86));
+          const height = wrapped.reduce((sum, ls) => sum + ls.length * size * 1.3 + size * 0.45, 0);
+          if (top + height < 0.985 || size <= 0.02) break;
+        }
+        let y = H * (top + size * 0.35);
+        for (const ls of wrapped) {
+          for (const l of ls) { g.fillText(l, W * 0.07, y); y += H * size * 1.3; }
+          y += H * size * 0.45;
+        }
+        extra?.(g, W, H);
+      }, { px: Math.round(850 * w), glow: 0.2 }); // (the fire is behind you when you read it)
+      paper.position.set(px, py, -0.025);
+      paper.rotation.z = tilt;
+      grp.add(paper);
+      for (const [cx, cy] of corners) pin(px + cx * (w / 2 - edge), py + cy * (h / 2 - edge));
+    };
+    sheet(0, 1.38, 1.3, 0.9, 'HOW TO LAST THE NIGHT', [
+      'Move with your arms: push the ground and drag your hands back to go forward. Let go mid-swing to jump, and push off trees and walls to climb.',
+      'Touch something and squeeze grip to pick it up. Let go mid-swing to throw. B opens your inventory: your own hammer and flashlight.',
+      'Hold a board to a window or door, let go, and hit the nail at each end. More are in the orange crates in the woods. The claw of the hammer pulls nails out of boards on doors.',
+      'Doors push open, or pull by the handle. To bolt one: hand on the bolt inside, and trigger.',
+      'Hollows come through the windows. The big flashlight clamps onto any sill: pull its trigger, and the flash sends them running.',
+      'From night 3 the crawler picks the locks on the doors. Throw the bolt again, or flick the switch by the door while it has hold of the lock. If the door gives, shove it shut.',
+      'If the lights die, follow the glowing wire from behind the cabin to the generator, take hold of its lever and pull it all the way down. The woods are pitch dark: shake your flashlight to power it. And walk: the Stilt hears running, and then nothing stops it.',
+      `A run is ${nightsIn(1)} long nights or ${nightsIn(0.5)} short ones in the same cabin. If one gets in it hunts you until sunrise. Whoever it catches is dead until then. When everyone is dead, the night is lost.`,
+      'To begin, throw the log or the sticks into the fire.',
+    ]);
+    sheet(-0.318, 0.578, 0.595, 0.48, 'THE LAKE', [
+      'There is a rod in every second crate. The path leads to the dock.',
+      'Hold the trigger, swing the rod and let go: that is a cast. When the float goes under, pull up at once. Then turn the crank, but not while it pulls, or the line snaps.',
+      'Fish keep in the freezer down in the cellar.',
+    ], { head: 0.115, tilt: 0.015, edge: 0.02 });
+    sheet(0.312, 0.572, 0.59, 0.49, 'THE ATTIC', [
+      'It is quiet up there. Leave it quiet.',
+      'In the long game they want one fish a day, from day 3 on. Lay it on the stone in the middle of the cabin and pull it up with the rope, hand over hand.',
+      'If they had nothing, be out of the cabin at midnight, and stay out until sunrise.',
+    ], { head: 0.115, tilt: -0.03, ink: '#2b0f0b', edge: 0.02, corners: [[-1, 1], [1, 1], [1, -1]], extra: hangingSpider });
     this.group.add(grp);
   }
 
