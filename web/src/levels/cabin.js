@@ -16,6 +16,7 @@ import { Flashlight } from '../game/flashlight.js';
 import { ShockSwitch } from '../game/shock.js';
 import { Torch, STROKE } from '../game/torch.js';
 import { FishStock } from '../game/fish.js';
+import { Fishing } from '../game/rod.js';
 import { Swim } from '../game/swim.js';
 import { Director } from '../game/director.js';
 import { loadProp } from '../models.js';
@@ -24,7 +25,7 @@ import { buildForest } from './forest.js';
 import { Generator, buildWire, WOODS } from './generator.js';
 import { Crates } from './crates.js';
 import { Lake } from './lake.js';
-import { overLake, onLadder, roundTheLake, dryLand } from './lake-layout.js';
+import { WATER, overLake, fromBank, toBank, onLadder, roundTheLake, dryLand } from './lake-layout.js';
 import { Dead } from './dead.js';
 import { Remains } from './remains.js';
 import { Flies } from './flies.js';
@@ -61,6 +62,7 @@ const SWING = 1.6;      // ...and hurts a monster
 // Its claw, on the boards across a door: it catches on a nail this near, if it's pointing at the wood at all.
 // Then your hand has to come this far out from the door to draw the nail, and that takes at least so long (seconds).
 const CLAW = { reach: 0.05, square: 0.35, pull: 0.11, takes: 0.45 };
+const DRIFTS = 0.5;     // how much the lake pushes what floats in it towards the bank (metres a second, each second)
 const PLAYERS = 8;      // as many as fit in a room: each has a hammer and a small flashlight of their own
 const TORCH = 16;       // how bright one of those is, shaken right up
 const DARK = 1.7;       // seconds it stays black when you die, or come back
@@ -465,9 +467,9 @@ export class CabinLevel extends Level {
     return true;
   }
 
-  /** Squeezing grip by the flashlight on its sill, the generator's lever, the stove's door, a crate's lid or a door handle (nothing else to pick up there): take hold of it. */
+  /** Squeezing grip by the crank of the rod in your other hand, the flashlight on its sill, the generator's lever, the stove's door, a crate's lid or a door handle (nothing else to pick up there): take hold of it. */
   grabFixture(h) {
-    if (this.flashlight.takeHold(h) || this.generator.lever.take(h) || this.stove.take(h)) return true;
+    if (this.fishing.take(h) || this.flashlight.takeHold(h) || this.generator.lever.take(h) || this.stove.take(h)) return true;
     const crate = this.crates.lidAt(h.position);
     if (crate >= 0) { this.openCrate(crate); return true; }
     for (const e of this.entrances) {
@@ -752,9 +754,11 @@ export class CabinLevel extends Level {
     for (const c of [this.flashlight.hitbox, this.flashlight.rim]) this.addCollider(c);
     this.flashlight.clampTo(this.entrances.find((e) => e.id === 'back-window'));
     this.items.push(...this.own.torch);
-    // And what comes out of the lake.
+    // What comes out of the lake, and what to get it out with: a fishing rod in every second crate.
     this.fish = new FishStock(this);
-    this.items.push(...this.fish.all);
+    this.fishing = new Fishing(this);
+    this.items.push(...this.fish.all, ...this.fishing.rods);
+    this.crates.hold(this.fishing.rods, this.seed);
     // Hold a board up to a window or door and this shows where it'll go.
     this.place = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE.w, BOARD_SIZE.h, BOARD_SIZE.d),
       new THREE.MeshBasicMaterial({ color: 0xffd8a0, transparent: true, opacity: 0.22, depthWrite: false }));
@@ -791,6 +795,10 @@ export class CabinLevel extends Level {
 
   /** ...and for a keyboard player who's getting out of the lake: how far up the ladder on the dock that is. null: it isn't here. */
   climbAt(x, z) { return onLadder(x, z); }
+
+  /** How high the water stands here (-Infinity: there's none), and which way it takes what floats in it. */
+  waterAt(x, z) { return overLake(x, z) && fromBank(x, z) > 0 ? WATER : -Infinity; }
+  driftAt(x, z) { return toBank(x, z).map((k) => k * DRIFTS); }
 
   /** Every frame, host or not: how bright the cabin's lamps are. */
   setLamps(on, flicker = 0) {
@@ -1090,6 +1098,9 @@ export class CabinLevel extends Level {
   /** Somebody lifts the lid of a crate. */
   openCrate(i) { this.crates.open(i); }
 
+  /** Something in the lake has taken the hook: this one. Which of level.fish it is. (null: the host's game gives you one in a moment, see net/sync.js.) */
+  hookFish(kind, look) { return this.fish.land(kind, look); }
+
   /** A new day: broken boards are gone, whole ones lie out in the clearing again. */
   restock() {
     const rnd = Math.random;
@@ -1262,6 +1273,7 @@ export class CabinLevel extends Level {
     const head = player.headPos;
     const sparks = this.doors.find((e) => this.director.crawler.holds(e) && this.isInside(head) && head.distanceTo(e.shock.pos) < 2.2);
     if (sparks) { sparks.shock.flick(); return; } // it has its hands on the lock: the switch
+    if (held?.kind === 'rod') { this.fishing.desktopTap(held); return; }
     if (held?.kind === 'board') {
       const e = this._entranceForBoard(head, 2.5);
       if (e && this._placeBoard(held, e)) { player.desktopHeld = null; held.heldBy = null; }
@@ -1436,6 +1448,7 @@ export class CabinLevel extends Level {
       it.wasHeld = !!it.heldBy;
       it.updateLoose(dt, this);
       if (it.bumped > 1.2) this.ctx.sfx.play('item_land', p, { volume: Math.min(0.9, it.bumped / 6) });
+      if (it.kind === 'fish' && it.caught && !it.heldBy && p.y < this.waterAt(p.x, p.z) - 0.05) this.fish.eat(it); // back where it came from
       if (it.shake > 0) {
         it.shake -= dt;
         p.copy(it.slot ? it.slot.entrance.slots[it.slot.index].pos : p)
@@ -1454,7 +1467,7 @@ export class CabinLevel extends Level {
     for (const e of this.entrances) if (heads.some((h) => h.pos.distanceTo(e.center) < 3)) e.lastWatched = this.director.time;
   }
 
-  /** What's in your own hands, every frame, host or not: boards, hammers, flashlights, a switch, a crate's lid. */
+  /** What's in your own hands, every frame, host or not: boards, hammers, flashlights, a switch, a crate's lid, a fishing rod. */
   _handiwork(dt) {
     this._fitBoards();
     this._showPlace();
@@ -1466,6 +1479,8 @@ export class CabinLevel extends Level {
     this.crates.update(dt);
     this.lake.update(dt);
     this.swim.update(dt);
+    this.lake.fallsIn(this.items);
+    this.fishing.update(dt);
     this.fish.update(dt);
     this.dead.update(dt);
     this.flies.update(dt);
@@ -1475,6 +1490,7 @@ export class CabinLevel extends Level {
     fogFar = this.lake.draw(eye, dir, fogFar);
     super.draw(eye, dir, fogFar);
     this.crates.draw(eye, fogFar);
+    this.fishing.draw(eye, fogFar);
     this.dead.draw(eye, dir, fogFar);
   }
 

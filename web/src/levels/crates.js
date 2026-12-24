@@ -1,4 +1,5 @@
-// Supply crates out in the woods: four planks in each, for whoever goes looking by day.
+// Supply crates out in the woods: four planks in each, for whoever goes looking by day, and a fishing rod in every
+// second one.
 //
 // They stand somewhere else every time you set out for the cabin, each with a rag on a stick to show
 // where it is. Take hold of a lid by its front edge (or give it a knock with the hammer) and it swings
@@ -22,6 +23,9 @@ const SWINGS = 0.8;    // seconds that takes
 const REACH = 0.15;    // a hand this near to a lid's front edge can lift it
 const SHOWS = 0.45;    // ...and this near, there's a note that says so
 const TAU = Math.PI * 2;
+
+// A rod in a crate lies along it on its side, on the planks: the handle at the left end or at the right one.
+const ON_TOP = Object.fromEntries([-1, 1].map((way) => [way, new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, way), new THREE.Vector3(way, 0, 0)).setPosition(way * 0.386, 0.256, 0)]));
 
 const _v = new THREE.Vector3();
 const _line = new THREE.Line3();
@@ -54,7 +58,7 @@ export function placeCrates(forest, seed) {
 }
 
 export class Crates {
-  /** level: {group, forest, ctx, addCollider}. Its planks go into `items`, like all the others. */
+  /** level: {group, forest, ctx, addCollider}. Its planks go into `items`, like all the others. (The rods: see hold.) */
   constructor(level, seed, items) {
     this.level = level;
     this.list = placeCrates(level.forest, seed).map(({ x, z, yaw }) => {
@@ -64,7 +68,7 @@ export class Crates {
       group.rotation.y = yaw;
       group.updateMatrixWorld();
       level.group.add(group);
-      const crate = { group, isOpen: false, swing: 0, shown: null, planks: [], lid: null, slots: null, flap: null };
+      const crate = { group, isOpen: false, swing: 0, shown: null, planks: [], rod: null, lid: null, slots: null, flap: null };
       crate.edge = [-0.5, 0.5].map((s) => new THREE.Vector3(s * LONG, LIP, FRONT).applyMatrix4(group.matrixWorld));
       for (let k = 0; k < PLANKS; k++) {
         const b = new Board(level.group);
@@ -99,13 +103,30 @@ export class Crates {
     crate.shown = null;
   }
 
+  /** Fishing rods, one in every two crates: lying on top of the planks. */
+  hold(rods, seed) {
+    const rnd = seeded(seed + 0.17);
+    rods.forEach((rod, i) => {
+      const crate = this.list[i * 2 + (rnd() < 0.5 ? 0 : 1)] ?? this.list[i % this.list.length];
+      if (crate.rod) return;
+      crate.rod = rod;
+      rod.crate = crate;
+      rod.way = rnd() < 0.5 ? -1 : 1; // which end of it its handle is at
+      this._stow(rod);
+    });
+  }
+
+  /** Everything that belongs in a crate. */
+  _in(crate) { return crate.rod ? [...crate.planks, crate.rod] : crate.planks; }
+
   /** Back into its crate, out of sight until somebody lifts the lid. */
-  _stow(board) {
-    const { crate } = board, k = crate.planks.indexOf(board), slot = crate.slots?.[k], o = board.object;
-    if (slot) slot.matrixWorld.decompose(o.position, o.quaternion, _v);
+  _stow(it) {
+    const { crate } = it, k = crate.planks.indexOf(it), slot = crate.slots?.[k], o = it.object;
+    if (it === crate.rod) crate.group.matrixWorld.clone().multiply(ON_TOP[it.way]).decompose(o.position, o.quaternion, _v);
+    else if (slot) slot.matrixWorld.decompose(o.position, o.quaternion, _v);
     else o.position.copy(crate.group.position).setY(0.16 + 0.042 * (k >> 1));
-    board.velocity.set(0, 0, 0);
-    board.resting = true;
+    it.velocity.set(0, 0, 0);
+    it.resting = true;
     o.visible = false;
   }
 
@@ -114,7 +135,7 @@ export class Crates {
     const crate = this.list[i];
     if (!crate || crate.isOpen) return false;
     crate.isOpen = true;
-    if (!this.level.mirror) for (const b of crate.planks) b.object.visible = true;
+    if (!this.level.mirror) for (const it of this._in(crate)) it.object.visible = true;
     this.level.ctx.sfx.play('crate_open', _v.copy(crate.group.position).setY(LIP).clone());
     return true;
   }
@@ -122,18 +143,18 @@ export class Crates {
   /** A new day: what broke of their planks is back, and what nobody took. */
   morning() {
     for (const crate of this.list) {
-      for (const b of crate.planks) {
-        if (!b.object.visible || b.heldBy || b.slot) continue;
-        if (!b.broken && b.object.position.distanceTo(crate.group.position) > 1.2) continue;
-        if (b.broken) b.repair();
-        this._stow(b);
+      for (const it of this._in(crate)) {
+        if (!it.object.visible || it.heldBy || it.slot) continue;
+        if (!it.broken && it.object.position.distanceTo(crate.group.position) > 1.2) continue;
+        if (it.broken) it.repair();
+        this._stow(it);
       }
-      if (crate.planks.some((b) => !b.object.visible)) crate.isOpen = false;
+      if (this._in(crate).some((it) => !it.object.visible)) crate.isOpen = false;
     }
   }
 
   /** Everything still packed away, where it goes. (A guest's game is only told that it's out of sight.) */
-  tidy() { for (const c of this.list) for (const b of c.planks) if (!b.object.visible) this._stow(b); }
+  tidy() { for (const c of this.list) for (const it of this._in(c)) if (!it.object.visible) this._stow(it); }
 
   /** Which are open, as one number (for the other players' games). */
   get mask() { return this.list.reduce((m, c, i) => m | (c.isOpen ? 1 << i : 0), 0); }

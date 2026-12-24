@@ -22,6 +22,7 @@ const SWIMS = { pace: 1.1, up: 0.75, down: 0.9, sinks: 0.28, over: 0.06 }; // ho
 
 // Where the hand's collision sphere sits in WebXR grip space: a little in front of the fist, at the palm.
 const VELOCITY_WINDOW = 0.08; // seconds of hand movement averaged into a throw
+const SWINGS = 0.1;           // what's on your fishing line doesn't hang still: a hand this much further off can still take hold of it (metres)
 
 class HandState {
   constructor(name, anchor) {
@@ -251,6 +252,7 @@ export class Player {
 
   _desktopGrab() {
     const level = this.ctx.level;
+    if (level.fishing?.desktopTake(this)) return; // what hangs from your rod
     if (this.desktopHeld) {
       const it = this.desktopHeld;
       this.desktopHeld = null;
@@ -314,7 +316,7 @@ export class Player {
       if (this.desktopHeld.kind === 'torch') { // it shines where you look
         o.position.copy(this.headPos).addScaledVector(this.headDir, 0.45).addScaledVector(r, 0.2).add(_v.set(0, -0.2, 0));
         o.quaternion.copy(this.camera.quaternion);
-      }
+      } else if (this.desktopHeld.kind === 'rod') this.ctx.level.fishing.desktopHold(this.desktopHeld, r, dt);
     }
   }
 
@@ -431,8 +433,8 @@ export class Player {
     if (h.held || this.watching) return;
     let best = null, bd = GRAB_REACH, theirs = null; // you take hold of what your hand is touching
     for (const it of this.ctx.level.items) {
-      if (it.slot || it.heldBy || !it.object.visible) continue; // hidden things (a burnt offering) can't be grabbed
-      const d = it.distanceTo(h.position);
+      if (it.slot || (it.heldBy && it.heldBy !== 'line') || !it.object.visible) continue; // hidden things (a burnt offering) can't be grabbed ('line': it hangs from your own fishing rod)
+      const d = it.distanceTo(h.position) - (it.heldBy ? SWINGS : 0);
       if (d >= bd) continue;
       if (!this.mayTake(it)) { theirs = it; continue; }
       best = it; bd = d;

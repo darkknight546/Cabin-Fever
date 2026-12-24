@@ -12,7 +12,7 @@ import * as PS1 from '../ps1.js';
 import { Grabbable } from './items.js';
 
 export const STOCK = 16;   // fish there can be out of the lake at one time
-const LOOKS = 16;          // how many ways there are to be one kind: a bit bigger or smaller, darker or paler
+export const LOOKS = 16;   // how many ways there are to be one kind: a bit bigger or smaller, darker or paler
 
 /**
  * The kinds there are. size: [how thick, how high, how long] in metres, nose to tail along Z. flat: it lies on
@@ -47,7 +47,9 @@ export class Fish extends Grabbable {
     parent.add(g);
     this.species = -1;   // which of KINDS it is, or -1 while it's still in the lake
     this.look = -1;      // that and which way of being one, in one number (what the others are told)
+    this.scale = 1;      // how big it is for one of those
     this.place = null;   // what it has been put in or on (see Places), or null
+    this.landed = 0;     // when it came out of the lake: the how-manieth one it was
     this.body = null;
   }
 
@@ -62,7 +64,7 @@ export class Fish extends Grabbable {
     if (this.body) this.object.remove(this.body);
     this.body = null;
     if (!this.caught) return;
-    const { size, flat } = KINDS[this.species], [w, h, l] = size, scale = 0.86 + 0.14 * ((look % LOOKS) / (LOOKS - 1));
+    const { size, flat } = KINDS[this.species], [w, h, l] = size, scale = this.scale = 0.86 + 0.14 * ((look % LOOKS) / (LOOKS - 1));
     this.body = standIn(size);
     this.body.scale.setScalar(scale);
     this.object.add(this.body);
@@ -100,12 +102,21 @@ export class FishStock {
     this.level = level;
     this.all = Array.from({ length: STOCK }, () => new Fish(level.group));
     this.places = [];
+    this.count = 0;
   }
 
-  /** One comes out of the lake (the host's game). Which kind, or null if there are too many about already. */
+  /**
+   * One comes out of the lake (the host's game). Which kind; or null if there are too many about already, and
+   * somebody has a use for every one of them. (Of those just lying about, the oldest is gone then.)
+   */
   land(species, look = Math.floor(Math.random() * LOOKS)) {
+    if (this.all.every((f) => f.caught)) {
+      const [old] = this.all.filter((f) => !f.heldBy && !f.place).sort((a, b) => a.landed - b.landed);
+      if (old) this.eat(old);
+    }
     const fish = this.all.find((f) => !f.caught);
     if (!fish) return null;
+    fish.landed = ++this.count;
     fish.become(species * LOOKS + look % LOOKS);
     fish.object.visible = true;
     fish.velocity.set(0, 0, 0);

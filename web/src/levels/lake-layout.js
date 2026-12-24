@@ -38,6 +38,12 @@ export function bankAt(angle, q = 1) {
   return [LAKE.x + u * AX + v * OUT[0], LAKE.z + u * AZ + v * OUT[1]];
 }
 
+/** The way to the bank from here, more or less: [x, z], one metre of it. */
+export function toBank(x, z) {
+  const dx = fromBank(x - 0.5, z) - fromBank(x + 0.5, z), dz = fromBank(x, z - 0.5) - fromBank(x, z + 0.5), l = hypot(dx, dz);
+  return l > 1e-4 ? [dx / l, dz / l] : [AX, AZ];
+}
+
 /** How high the bed of the lake is: 0 on land, down to about -7. */
 export function bedAt(x, z) {
   const d = fromBank(x, z);

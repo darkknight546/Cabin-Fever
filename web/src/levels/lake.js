@@ -14,7 +14,7 @@ import { Batch, box, log, xform, seeded, solids, noiseColors, projectUV, between
 import { GroundCollider } from '../collision.js';
 import {
   WATER, LAKE, CELL, HOLE, DOCK, DOCK_YAW, LADDER, PATH_WIDE,
-  fromBank, bankAt, bedAt, onDock, hasDock, lakePath,
+  fromBank, bankAt, bedAt, onDock, hasDock, overLake, lakePath,
 } from './lake-layout.js';
 import { PORCH } from './cabin-build.js';
 import { sunkenBoat, signpost } from './lake-things.js';
@@ -35,6 +35,7 @@ const COLOR = {
   murk: [new THREE.Color().setRGB(0.185, 0.35, 0.235), new THREE.Color().setRGB(0.045, 0.105, 0.085)],
 };
 const LANTERN = [DOCK.to - 0.42, -DOCK.end.half + 0.26, 1.62]; // where it hangs: along the dock, across it, how high
+const RINGS = 12;           // at one time, where things have gone in
 
 const _c = new THREE.Color();
 
@@ -290,6 +291,62 @@ export class Lake {
     mesh.matrixAutoUpdate = false;
     mesh.renderOrder = 1;
     this.group.add(mesh);
+    this._rings();
+  }
+
+  /** Rings on it, spreading from wherever something touches it. */
+  _rings() {
+    const geo = new THREE.InstancedBufferGeometry(), sq = new THREE.PlaneGeometry(2, 2).rotateX(-PI / 2);
+    geo.index = sq.index;
+    geo.setAttribute('position', sq.attributes.position);
+    this.ringAt = new THREE.InstancedBufferAttribute(new Float32Array(RINGS * 4).fill(-99), 4); // x, z, since when, how big
+    geo.setAttribute('aAt', this.ringAt);
+    geo.instanceCount = RINGS;
+    this.ringFog = { value: new THREE.Color() };
+    this.rings = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      name: 'rings', transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uHead: PS1.uniforms.uHead, uNow: this.ringNow = { value: 0 }, uFog: this.ringFog },
+      vertexShader: /* glsl */`
+        attribute vec4 aAt; uniform vec3 uHead; uniform float uNow; varying vec2 vP; varying float vAge; varying float vFar;
+        void main() {
+          vAge = ( uNow - aAt.z ) / ( 1.6 + aAt.w );
+          vec3 at = vec3( aAt.x, ${(WATER + 0.004).toFixed(4)}, aAt.y ) + position * 1.15 * aAt.w * step( vAge, 1.0 );
+          vP = position.xz; vFar = distance( at, uHead );
+          gl_Position = projectionMatrix * viewMatrix * vec4( at, 1.0 );
+        }`,
+      fragmentShader: /* glsl */`
+        uniform vec3 uFog; varying vec2 vP; varying float vAge; varying float vFar;
+        void main() {
+          float r = length( vP ), out_ = sqrt( vAge ) * 1.02, k = 0.0;
+          for ( int i = 0; i < 3; i++ ) k += smoothstep( 0.055, 0.0, abs( r - out_ + float( i ) * 0.2 ) ) * step( float( i ) * 0.2, out_ ) * ( 1.0 - 0.28 * float( i ) );
+          float a = floor( k * ( 1.0 - vAge ) * exp( - 0.2 * vFar ) * 5.0 + 0.5 ) / 5.0 * 0.62;
+          if ( a <= 0.0 || r > 1.0 ) discard;
+          gl_FragColor = vec4( uFog * 1.5 + 0.03, a );
+        }`,
+    }));
+    this.rings.name = 'rings';
+    this.rings.frustumCulled = this.rings.visible = false;
+    this.rings.renderOrder = 2;
+    this.group.add(this.rings);
+    this.nextRing = this.ringsTill = 0;
+  }
+
+  /** Something has touched the water here. size: 1 is about as wide as you can reach. */
+  ring(x, z, size = 1) {
+    this.ringAt.setXYZW(this.nextRing++ % RINGS, x, z, this.time, size);
+    this.ringAt.needsUpdate = true;
+    this.ringsTill = max(this.ringsTill, this.time + 1.6 + size);
+  }
+
+  /** Every frame, whoever's game it is: what has just gone into the water, of all these things. */
+  fallsIn(items) {
+    for (const it of items) {
+      const { position: p, visible } = it.object, in_ = visible && p.y < WATER && !it.heldBy && overLake(p.x, p.z) && fromBank(p.x, p.z) > 0;
+      if (in_ && it.inWater === false) {
+        this.level.ctx.sfx.play('plop', p, { near: 3, rate: it.kind === 'board' ? 0.7 : 1 });
+        this.ring(p.x, p.z, 1.2);
+      }
+      it.inWater = in_;
+    }
   }
 
   // ---------- every frame ----------
@@ -300,6 +357,8 @@ export class Lake {
     const flicker = (0.82 + 0.1 * sin(this.time * 9.1) * sin(this.time * 3.7) + 0.08 * Math.random()) * (1 - 0.55 * this.haunts.hush); // (it burns low when there's something out there)
     this.burning = flicker;
     this.shine.value.w = flicker * lerp(0.35, 1, this.level.director.dark);
+    this.ringNow.value = this.time;
+    this.rings.visible = this.time < this.ringsTill;
     this.flame.material.color.setRGB(1 * flicker, 0.5 * flicker, 0.16 * flicker);
     this.drowned.update(dt);
     this.haunts.update(dt);
@@ -340,6 +399,7 @@ export class Lake {
     if (this.wet) sky.setRGB(uMurk.value.r, uMurk.value.g, uMurk.value.b, THREE.SRGBColorSpace).multiplyScalar(Math.exp(2.2 * MURK.dark * (eye.y - WATER)));
     else sky.lerp(_c.setRGB(lerp(COLOR.mist[0].r, COLOR.mist[1].r, dark), lerp(COLOR.mist[0].g, COLOR.mist[1].g, dark), lerp(COLOR.mist[0].b, COLOR.mist[1].b, dark), THREE.SRGBColorSpace), smooth(this.inMist, 0, 0.6));
     scene.fog.color.copy(sky);
+    this.ringFog.value.copy(sky).convertLinearToSRGB();
     this.haunts.draw(eye);
     return fogFar;
   }

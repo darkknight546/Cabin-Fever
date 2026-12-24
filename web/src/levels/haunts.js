@@ -261,8 +261,8 @@ export class Haunts {
 
   _wait() { return rand(...EVERY[this.place]) * (this.atNight ? EVERY.night : 1); }
 
-  /** Something begins. name: this one (or whatever suits the place and the hour). */
-  start(name = null) {
+  /** Something begins. name: this one (or whatever suits the place and the hour). at: where, if that's one that has to be told. */
+  start(name = null, at = null) {
     const { place, atNight: night } = this, out = place !== 'bank';
     const odds = {
       watch: 4, row: 1.2, heads: out ? 2.6 : 0.6, crowd: night ? 1.8 : 0.7, march: night ? 1.6 : 1.1, neck: out ? 1.1 : 0.5, stride: 0.8,
@@ -274,7 +274,7 @@ export class Haunts {
       name = Object.keys(odds).find((k) => (n -= odds[k]) < 0) || 'watch';
     }
     this.last = name;
-    this.act = this[`_${name}`]();
+    this.act = this[`_${name}`](at);
   }
 
   // ---------- somebody ----------
@@ -354,6 +354,24 @@ export class Haunts {
       yield;
     }
     if (t >= 26) yield* this._fade([f], 0.3); else { this.quiet = 0.7; yield* this._sink(f, this._far(f) < TOO_NEAR ? 1.1 : 0.5); }
+  }
+
+  /** What you had on your hook wasn't a fish (game/rod.js). It comes up where the line went in, and looks at you. */
+  *_caught(at) {
+    this.figures.length = this.hands.length = 0;
+    this.peep = this.boat = this.crane = null;
+    this.quiet = 1;
+    const kind = one(['bride', 'sailor']), up = KINDS[kind].head[1], f = this._add(kind, at, { strong: 2.6, rate: 6, deep: up + 0.3, reach: 13, pale: this.atNight ? 1 : 0.35 });
+    f.y = WATER - up - 0.3;
+    f.loose = 2.4;
+    this._sfx('bubbles', f, 0.9);
+    yield* this._rest(0.5);
+    this._sfx('lake_splash', f, 0.7);
+    // Slowly at first, its hair, its face; as far as its chest.
+    for (let t = 0; t < 4.6; t += this.dt) { f.y = min(WATER - up * 0.62, f.y + (0.18 + 0.3 * t) * this.dt); f.nod = lerp(0.5, -0.32, min(1, t / 2.4)); yield; }
+    this._sfx('lake_moan', f, 0.9, { near: 2 });
+    yield* this._rest(1.1);
+    yield* this._sink(f, 1.3);
   }
 
   /** On the bank where you came from, when you turn round. */
