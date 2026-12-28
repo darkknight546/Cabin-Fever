@@ -1,6 +1,6 @@
-// What the monsters that walk upright have in common (the Hollows in hollow.js, the Stilt in
-// stilt.js): the model and how its body moves, its hitbox, seeing and being seen, and getting from
-// one place to another.
+// What the monsters have in common (the Hollows in hollow.js, the Stilt in stilt.js, the crawler in
+// crawler.js): the model and how its body moves, its hitbox, seeing and being seen, and getting from
+// one place to another. (Up on the roof and down again: climber.js.)
 //
 // They only ever get about on foot. They come in out of the dark from far away, and they leave the
 // same way: nothing appears near you, and nothing vanishes while you could be looking at it.
@@ -21,7 +21,7 @@ const _say = new THREE.Vector3(), _from = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _to = { x: 0, z: 0 };
 const canHide = (c) => c.blocksSight; // a railing or a window bar hides nothing
-const STRIDE = 0.6; // metres up or down that they take in one step
+export const STRIDE = 0.6; // metres up or down that they take in one step
 
 export const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const rand = (a, b) => a + Math.random() * (b - a);
@@ -94,6 +94,7 @@ export class Walker {
    *   steer: how it turns and gets going (gait.js)      legs, neck: bone names (feet.js)
    *   face: where its face is, from the last of its neck bones (metres, in that bone's axes)
    *   feet: how it lifts its feet (feet.js)
+   *   climb, leap: how it gets up a wall (climb.js), and down again (climber.js)
    *   paced: {clip: metres a second}, for a gallop on hands and feet that the clip puts down itself, and
    *   lands: {clip: when in it they come down, seconds}, to be heard
    *   lean, recoil, lunge: how much it leans into its walk, back from a blow and into its own (radians, metres)
@@ -116,6 +117,7 @@ export class Walker {
     this.state = 'away';
     this.timer = 0;
     this.seq = 0;                    // counts clip starts, so other players' games restart one-shots too
+    this.after = undefined;          // the id of whoever it's after (null: you, playing alone)
     this.steer = new Steer(this.root, kind.steer);
     this.gauge = new SpeedGauge();
     this.actions = {};
@@ -125,6 +127,7 @@ export class Walker {
     this._held = { x: 0, z: 0, time: 0, squeeze: 0 };
     this._shown = null;
     this._speed = 0; this._lean = 0; this._bank = 0; this._yaw = 0;
+    this.strides = 1;                // how much of its stride it takes
     this._since = { Flinch: 9, Strike: 9 }; // seconds since each began
     // Solid to your head (you can't walk through it), but your hands don't stick to it.
     this.hitbox = [0, 1].map(() => {
@@ -152,18 +155,22 @@ export class Walker {
     }
     if (neck.length) this.head = new HeadTurn(this.root, neck, kind.look);
     this.face = neck[neck.length - 1] || null;
-    this.pose = new BonePose([...(this.feet ? legs.flatMap((l) => [l.hip, l.knee, l.foot, ...l.toe]).filter(Boolean) : []), ...neck]);
     this.flesh = fleshOf(m);
     this.body.add(m);
+    const own = this._ownMoves(m, animations);
+    this.pose = new BonePose([...new Set([...(this.feet ? legs.flatMap((l) => [l.hip, l.knee, l.foot, ...l.toe]).filter(Boolean) : []), ...neck, ...own.bones])]);
     const mixer = new THREE.AnimationMixer(m);
-    for (const a of animations) this.actions[a.name] = mixer.clipAction(a);
+    for (const a of [...animations, ...own.clips]) this.actions[a.name] = mixer.clipAction(a);
     this.blend = new ClipBlend(mixer, this.actions, {
-      gaits: kind.gaits, stride: this.feet ? kind.stride : null, band: kind.band, paced: kind.paced, fades: kind.fades,
+      gaits: kind.gaits, stride: this.feet ? (v) => kind.stride(v) * this.strides : null, band: kind.band, paced: kind.paced, fades: kind.fades,
       once: kind.once || ['Strike', 'Flinch', 'ClimbIn'], pingPong: kind.pingPong || ['Peek'],
       standIn: { Flinch: 'Idle', ClimbIn: 'Idle', Strike: 'Idle', ...kind.standIn },
     });
     this.blend.play(this._wanted || 'Idle');
   }
+
+  /** Clips it has besides the model's own, and the bones that are bent by anything but its clips, legs and neck. */
+  _ownMoves() { return { clips: [], bones: [] }; }
 
   // ---------- how it moves its body (everyone's game) ----------
 
@@ -207,13 +214,15 @@ export class Walker {
     this.pose?.keep();
     for (const k in this._since) this._since[k] += dt;
     this._hold(dt, speed);
+    this._carry(dt);
     if (this.feet) {
       this.feet.height = this.body.position.y;
       this.feet.update(dt, {
         walk: this.blend.phase, rate: this.blend.rate, speed, moving: this.blend.moving(speed),
-        on: this.afoot, groundAt: (x, z) => this.level.groundAt(x, z, this.root.position.y + STRIDE),
+        on: this.afoot, groundAt: (x, z) => this._floorAt(x, z), lies: this._lies,
       });
     }
+    this._grip();
     this._landings();
     this.head?.update(dt, this.gaze(heads));
     this._fitHitbox();
@@ -221,6 +230,14 @@ export class Walker {
 
   /** Is it standing or walking (its feet on the ground)? */
   get afoot() { return true; }
+
+  /** How high the ground is that it would put a foot on, and (if that isn't flat) how it's tilted there. */
+  _floorAt(x, z) { return this.level.groundAt(x, z, this.root.position.y + STRIDE); }
+  get _lies() { return null; }
+
+  /** Its whole body, once it's held as it should be, and then its hands and feet: on a wall, a roof, or in the air (climber.js). */
+  _carry() {}
+  _grip() {}
 
   /** How it holds its body: into its walk, into its turns, back from a blow, forward into its own. */
   _hold(dt, speed) {
@@ -339,7 +356,7 @@ export class Walker {
       _v.copy(top).sub(pos);
       const d = _v.length();
       if (d > ctx.sight || _v.dot(dir) < 0.82 * d) return false; // within about 35 degrees
-      return !segmentBlocked(ctx.world, pos, top, canHide) || !segmentBlocked(ctx.world, pos, _w.copy(this.root.position).setY(this.kind.hips), canHide);
+      return !segmentBlocked(ctx.world, pos, top, canHide) || !segmentBlocked(ctx.world, pos, _w.copy(this.root.position).setY(this.root.position.y + this.kind.hips), canHide);
     });
   }
 
@@ -382,7 +399,7 @@ export class Walker {
     this._afresh();
   }
 
-  _afresh() { this._way = null; this._memo.lump = null; this.noWay = this.hidden = false; this.frozenFor = 0; }
+  _afresh() { this._way = null; this._memo.lump = null; this.noWay = this.hidden = this.stays = false; this.frozenFor = 0; }
 
   /** Far enough out in the dark that it can stop being there. */
   _lostToSight(ctx) {
@@ -486,6 +503,12 @@ export class Walker {
     }
     this.hidden = this._travel(dt, to, speed, ctx);
     return this.hidden;
+  }
+
+  /** Over to a spot and there it stays: true while it's there (it's for the caller to say how it stands). */
+  _keepTo(dt, spot, speed, ctx) {
+    if (!(this.stays && flat(this.root.position, spot) < 0.5)) this.stays = this._travel(dt, spot, speed, ctx, { reach: 0.15 });
+    return this.stays;
   }
 
   /** Slow to a stand where it is. */

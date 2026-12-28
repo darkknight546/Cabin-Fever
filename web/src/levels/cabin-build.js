@@ -10,6 +10,7 @@ import { BoxCollider } from '../collision.js';
 import { tex, paintedPanel, wrapText } from './common.js';
 import { box, log, rock, projectUV, between, xform, seeded, solids } from './build.js';
 import { cutOut } from './forest-layout.js';
+import { WayUp } from '../game/climb.js';
 
 const COURSES = 11;            // logs in the front and back walls, one on top of the other
 export const T = 0.26;         // wall thickness = log diameter
@@ -23,6 +24,8 @@ const IN_Z = HALF_Z - R, IN_X = HALF_X - R;     // inner faces
 const EAVE = 0.45, RAKE = 0.35;                 // roof overhangs
 const ROOF_T = 0.16;
 export const FLOOR = 0.05;     // top of the cabin floor
+/** The cabin's roof: how far it reaches from the middle, and how thick it is, straight up. */
+export const ROOF = { x: OUT_X + RAKE, z: OUT_Z + EAVE, thick: ROOF_T / Math.cos(PITCH) };
 export const SILL = 0.27;      // how far a window's inner sill comes into the room, from the middle of the wall
 /** Where along the front wall the front door is. */
 export const DOOR_X = 1.2;
@@ -34,6 +37,8 @@ export const PORCH = (() => {
   const gap = [DOOR_X - 1.18, DOOR_X + 1.18]; // (the crawler needs this much room at the door: see crawler.js)
   return { z0, z1, x0, x1, top: 0.07, postZ: z1 - 0.15, posts: [x0 + 0.12, -3.55, -1.25, ...gap, 3.82, x1 - 0.12], gap, stepX: DOOR_X };
 })();
+/** Its tin roof: from this high against the wall (`in`) down to this high at its front edge (`out`). */
+export const PORCH_ROOF = { x: PORCH.x1 + 0.15, z0: PORCH.z0, z1: PORCH.z1 + 0.25, in: H - 0.32, out: H - 0.6, thick: 0.055 };
 /** The clearing the cabin stands in: no trees nearer the middle than this, */
 export const CLEARING = 10.2;
 /** ...and nothing at all lying about in its yard (or no nearer to it than `spare` metres). */
@@ -200,11 +205,61 @@ export function buildWall(b, level, wall, ops) {
 /** The beams under the ceiling, from the front to the back. (None over the middle of the room.) */
 export const BEAMS = [-4.2, -2.6, -1, 1, 2.6, 4.2];
 export const CEILING = 0.6; // how light its boards are
-export const underY = (z) => H + 0.02 + (OUT_Z - Math.abs(z)) * Math.tan(PITCH); // the underside of the roof
+
+/** The underside of the cabin's roof, and of the porch's. */
+export const underY = (z) => H + 0.02 + (OUT_Z - Math.abs(z)) * Math.tan(PITCH);
+export const porchUnderY = (z) => PORCH_ROOF.in + (PORCH_ROOF.out - PORCH_ROOF.in) * (z - PORCH_ROOF.z0) / (PORCH_ROOF.z1 - PORCH_ROOF.z0);
+
+/** How high the roof is that somebody at (x, z), this high up, is on top of: the cabin's, or the porch's. null: neither. */
+export function roofUnder(x, z, y) {
+  if (Math.abs(x) < ROOF.x && Math.abs(z) < ROOF.z && y > underY(z)) return underY(z) + ROOF.thick;
+  const { z0, z1, thick } = PORCH_ROOF;
+  return Math.abs(x) < PORCH_ROOF.x && z > z0 && z < z1 && y > porchUnderY(z) ? porchUnderY(z) + thick : null;
+}
+
+const RIDGE = { z: 0.157, high: 0.08 }; // the strips of tin over the peak: this far to either side, and this much higher than the shingles
+
+/** Both roofs, as something that's up there already has them (climber.js): from the back eave over the ridge to the edge of the porch's. */
+export const ROOFTOP = {
+  /** How high it is here (or at the nearest edge of it), and how much it goes up for every metre toward +z. */
+  top(z) {
+    const { z0, z1, thick } = PORCH_ROOF, end = ROOF.z + ROOF_T * Math.sin(PITCH); // (its edges are cut square to it)
+    if (z < end) return { y: underY(Math.max(z, -end)) + ROOF.thick, up: (z < 0 ? 1 : -1) * Math.tan(PITCH) };
+    return { y: porchUnderY(Math.min(z, z1)) + thick, up: (PORCH_ROOF.out - PORCH_ROOF.in) / (z1 - z0) };
+  },
+  /** How high a hand or a foot is there: along the peak there's tin on top of the shingles. */
+  on(z) { return this.top(z).y + RIDGE.high * (1 - THREE.MathUtils.smoothstep(Math.abs(z), RIDGE.z, RIDGE.z + 0.08)); },
+  /** The nearest place to this up there that's no less than so many metres in from its edges. */
+  spot({ x, z }, pad, out) {
+    out.z = THREE.MathUtils.clamp(z, pad - ROOF.z, PORCH_ROOF.z1 - pad);
+    const wide = (out.z > ROOF.z ? PORCH_ROOF.x : ROOF.x) - pad;
+    out.x = THREE.MathUtils.clamp(x, -wide, wide);
+    return out;
+  },
+  /** The edges to leap down from: where each is, which way is out, and how far along it goes either side of the middle. */
+  drops: [{ z: -ROOF.z, out: -1, x: ROOF.x }, { z: PORCH_ROOF.z1, out: 1, x: PORCH_ROOF.x }],
+};
+
+/** Is somebody up on top of it, or only just off the edge (on the chimney, or hanging on up there)? */
+export function overRoof({ x, y, z }) {
+  const at = ROOFTOP.spot({ x, z }, 0, { x: 0, z: 0 }), under = at.z < ROOF.z ? underY(at.z) : porchUnderY(at.z);
+  return y > under && Math.hypot(x - at.x, z - at.z) < 0.6;
+}
+
+/** The free stretches of the back wall, for something to climb it by. taken: [[from, to], ...] along it, with whatever is in the way there. */
+export function waysUp(taken) {
+  const corner = HALF_X - R, body = 0.45, eave = { out: EAVE, low: underY(ROOF.z) - 0.07, high: underY(ROOF.z) + ROOF.thick };
+  const ends = [-corner, ...taken.sort((a, b) => a[0] - b[0]).flat(), corner], out = [];
+  for (let i = 0; i < ends.length; i += 2) {
+    const free = ends[i + 1] - ends[i], n = Math.floor(free / (2 * body + 0.1));
+    for (let k = 0; k < n; k++) out.push(new WayUp({ x: ends[i] + free * (k + 0.5) / n, wide: free / n / 2 - body, z: -OUT_Z, out: -1, eave, pitch: PITCH, course: 2 * R }));
+  }
+  return out;
+}
 
 export function buildRoof(b, level) {
   const S = solids(b, level);
-  const run = OUT_Z + EAVE, slope = run / Math.cos(PITCH), len = 2 * (OUT_X + RAKE);
+  const run = ROOF.z, slope = run / Math.cos(PITCH), len = 2 * ROOF.x;
   for (const s of [-1, 1]) {
     const rot = [s * PITCH, 0, 0];
     const zc = s * run / 2, nrm = new THREE.Vector3(0, Math.cos(PITCH), s * Math.sin(PITCH));
@@ -286,8 +341,7 @@ export function buildPorch(b, level) {
   level.addCollider(new BoxCollider(new THREE.Vector3(0, top / 2, (z0 + z1) / 2), new THREE.Vector3((x1 - x0) / 2, top / 2, (z1 - z0) / 2)));
   b.add('trim', box(x1 - x0, top + 0.005, 0.05, 0.6), xform([0, (top + 0.005) / 2, z1 - 0.025]), 0.45);
   // Posts, a beam, and the tin roof sloping off the wall.
-  const roofIn = H - 0.32, roofOut = H - 0.6, zEdge = z1 + 0.25;
-  const roofY = (z) => roofIn + (roofOut - roofIn) * (z - z0) / (zEdge - z0);
+  const { in: roofIn, out: roofOut, z1: zEdge } = PORCH_ROOF, roofY = porchUnderY;
   for (const x of posts) {
     const h = roofY(postZ) - 0.12 - top;
     const l = log(0.07, h, { tile: 1, radial: 8, caps: false });

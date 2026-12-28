@@ -23,7 +23,7 @@ import { Director } from '../game/director.js';
 import { loadProp } from '../models.js';
 import { FloorMap, Storeys, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
-import { Generator, buildWire, WOODS } from './generator.js';
+import { Generator, buildWire, WOODS, WIRE_START } from './generator.js';
 import { Crates } from './crates.js';
 import { Lake } from './lake.js';
 import { Unseen } from './unseen.js';
@@ -39,7 +39,7 @@ import { Pulley, AT as PEDESTAL, STONE, TOP, MAST } from './pulley.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
   H, T, R, FLOOR, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, BED, STOVE, CHIMNEY, CLEARING, BREAKERS, STAIRS, STACK, DOOR_X, BLOCK, BARREL,
-  inYard, cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps,
+  inYard, cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps, roofUnder, overRoof, waysUp, ROOFTOP,
 } from './cabin-build.js';
 
 const WINDOW = { w: 0.9, bottom: 0.8, top: 1.72 };
@@ -170,6 +170,9 @@ export class CabinLevel extends Level {
     for (const [x, z, r] of [[...BLOCK, 0.27], [...BARREL, 0.31], [CHIMNEY.x, CHIMNEY.z, 0.45]]) this.forest.block(x, z, r);
 
     this._ways();
+    // The roof, for what goes up there after you, and where that climbs up: the back wall, clear of the door, the window and the cable.
+    this.roof = ROOFTOP;
+    this.climbs = waysUp([...OPENINGS.filter((o) => o.wall === 'back').map(({ u, kind }) => { const w = (kind === 'door' ? DOOR : WINDOW).w / 2 + 0.15; return [u - w, u + w]; }), [WIRE_START[0] - 0.12, WIRE_START[0] + 0.12]]);
     this._items();
     this.dead = new Dead(this, this.seed);
     this.remains = new Remains(this, this.seed, this.dead.hung, stakes);
@@ -797,14 +800,19 @@ export class CabinLevel extends Level {
 
   get power() { return this.director.powerOn; }
 
-  /** Inside the cabin's four walls? (Or no more than `spare` metres into them.) */
-  isInside(p, spare = 0) { return Math.abs(p.x) < IN_X + spare && Math.abs(p.z) < IN_Z + spare; }
+  /** Inside the cabin's four walls? (Or no more than `spare` metres into them.) Up on its roof isn't. */
+  isInside(p, spare = 0) { return Math.abs(p.x) < IN_X + spare && Math.abs(p.z) < IN_Z + spare && !this.onRoof(p); }
+
+  /** Up on the roof, the cabin's or the porch's? (On top of the chimney too, or hanging on to the edge up there.) */
+  onRoof(p) { return overRoof(p); }
 
   /** Metres from here to the outside of the cabin's walls (nothing in there, or on its roof). */
   outside(p) { return Math.hypot(Math.max(0, Math.abs(p.x) - HALF_X), Math.max(0, Math.abs(p.z) - HALF_Z)); }
 
-  /** Height of what you'd stand on at (x, z): the cabin floor, the attic, the stairs, the cellar, the porch, the dock, or the ground. (y, walking: see Level.) */
+  /** Height of what you'd stand on at (x, z): the roof, the cabin floor, the attic, the stairs, the cellar, the porch, the dock, or the ground. (y, walking: see Level.) */
   groundAt(x, z, y = 1, walking = false) {
+    const roof = roofUnder(x, z, y);
+    if (roof !== null) return roof;
     if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return this.attic.groundAt(x, z, y) ?? cellarGround(x, z, y, walking) ?? FLOOR;
     if (x > PORCH.x0 && x < PORCH.x1 && z > PORCH.z0 && z < PORCH.z1) return PORCH.top;
     return overLake(x, z) ? this.lake.groundAt(x, z, y) : 0;
@@ -928,7 +936,7 @@ export class CabinLevel extends Level {
     if (!dead || !this.isInside(player.headPos)) player.teleport(this.spawn);
     this.forYou(() => {
       player.fadeTo(0, 1);
-      if (dead) player.banner('YOU ARE DEAD', 'You can go about and look on. You are back at sunrise, if somebody lives.', '#ff8a70');
+      if (dead) player.banner('YOU ARE DEAD', 'You can go about and look on, but only the dead can hear you. You are back at sunrise, if somebody lives.', '#ff8a70');
     });
   }
 
@@ -1474,7 +1482,7 @@ export class CabinLevel extends Level {
 
   update(dt) {
     // Multiplayer: on everyone but the host this cabin only mirrors the host's night.
-    if (this.mirror) { this.mirror.update(dt); this.director.animateTeammate(dt); return; }
+    if (this.mirror) { this.mirror.update(dt); return; }
     this._watched();
 
     this._doorHands(dt);

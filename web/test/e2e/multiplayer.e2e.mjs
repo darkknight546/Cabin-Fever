@@ -10,7 +10,8 @@
 // the creature can replay a player's voice, a late joiner gets the night as it is, a hammer on another
 // player shows in their eyes for a third, when the host leaves the next player carries the night on, a
 // guest can lock the crawler out, shove the door shut on it, send the current through it and get the
-// generator going, being caught puts only that player out: the night is lost for everyone once
+// generator going, a Hollow climbs up on the roof after a guest, and being caught puts only that player
+// out: the dead hear each other and nobody alive hears them, and the night is lost for everyone once
 // everyone is dead, until someone tries it again; a guest can go fishing, and everyone sees what comes
 // up; and a guest can feed what lives in the attic, which on a day that nobody does comes down at
 // midnight, on everyone's game at once.
@@ -353,7 +354,7 @@ try {
     window.__mimics = [];
     v.playMimic = (...a) => { const r = play(...a); window.__mimics.push([a[0], r]); return r; };
   });
-  const said = await get(ash, (id) => window.__ctx.net.mimic(null, id), birchId);
+  const said = await get(ash, (id) => window.__ctx.net.mimic(window.__ctx.level.director.voiceSpot(), id), birchId);
   check(said, 'Ash\'s game makes the creature copy Birch');
   await waitFor(birch, () => window.__mimics.some(([who, ok]) => who === 'self' && ok), null, 'Birch hears their own voice from outside');
 
@@ -376,11 +377,32 @@ try {
   ]);
   check(await get(cedar, (id) => window.__ctx.net.remotes.get(id).present && !window.__ctx.level.director.out.has(id), birchId), 'And it does Birch no harm');
 
+  // ---------- the dead talk among themselves ----------
+  const loud = (id) => window.__ctx.voice.peers.get(id)?.nodes?.gain.gain.value ?? -1;
+  const hears = ([id, on]) => { const g = window.__ctx.voice.peers.get(id)?.nodes?.gain.gain.value ?? -1; return on ? g > 0.5 : g >= 0 && g < 0.01; };
+  const cedars = await get(cedar, () => window.__ctx.multiplayer.session.id);
+  await cedar.click('#hud-mic');
+  await waitFor(ash, (id) => window.__ctx.voice.level(id) > 0.05, cedars, "Cedar's mic is on, and Ash hears Cedar", 20000);
+  await waitFor(ash, hears, [birchId, true], 'Ash hears Birch');
+  await get(ash, (ids) => { for (const id of ids) window.__ctx.level.director.out.add(id); }, [birchId, cedars]);
+  await Promise.all([birch, cedar].map((page) => waitFor(page, () => window.__ctx.player.watching, null, 'Birch and Cedar are both dead')));
+  await Promise.all([
+    waitFor(ash, hears, [birchId, false], 'Ash, alive, hears no more of Birch'), waitFor(ash, hears, [cedars, false], 'Nor of Cedar'),
+    waitFor(birch, hears, [cedars, true], 'Birch and Cedar still hear each other'), waitFor(cedar, hears, [birchId, true], 'Both ways'),
+    waitFor(birch, hears, [ashId, true], 'And they hear Ash'),
+  ]);
+  await waitFor(birch, (id) => window.__ctx.net.remotes.get(id).avatar.visible, cedars, 'They see each other, too');
+  const before = await get(ash, () => window.__ctx.net.remotes.all().map((p) => window.__ctx.voice.peers.get(p.id)?.clips[0]?.at ?? 0));
+  await ash.waitForTimeout(3500);
+  check(JSON.stringify(before) === JSON.stringify(await get(ash, () => window.__ctx.net.remotes.all().map((p) => window.__ctx.voice.peers.get(p.id)?.clips[0]?.at ?? 0))), "And nothing they say is kept to be copied");
+  await get(ash, () => window.__ctx.level.director.out.clear());
+  await waitFor(ash, hears, [birchId, true], `Back again, and Ash hears Birch (${(await get(ash, loud, birchId)).toFixed(2)})`);
+
   // ---------- the host leaves ----------
   await ash.context().close();
   pages.splice(pages.indexOf(ash), 1);
   await waitFor(birch, () => window.__ctx.multiplayer.session.isHost && !window.__ctx.level.mirror, null, 'Birch takes over as host and keeps the night going', 20000);
-  const quiet = () => { const d = window.__ctx.level.director; d.nextVisit = d.crawlerTimer = d.outages.timer = d.nextTeammate = d.nextFalseAlarm = 1e6; };
+  const quiet = () => { const d = window.__ctx.level.director; d.nextVisit = d.crawlerTimer = d.outages.timer = d.nextVoice = d.nextFalseAlarm = 1e6; };
   await get(birch, quiet);
   await waitFor(birch, (id) => !window.__ctx.level.own.hammer.some((h) => h.belongs === id), ashId, "Ash's own hammer has gone with them");
   await waitFor(cedar, (id) => window.__ctx.multiplayer.session.hostId === id, birchId, 'Cedar now follows Birch');
@@ -393,22 +415,20 @@ try {
 
   // ---------- night 3: the crawler ----------
   const cedarId = await get(cedar, () => window.__ctx.multiplayer.session.id);
-  await get(birch, (id) => {
+  await get(birch, () => {
     const d = window.__ctx.level.director;
     d.clock.night = 3;
-    const head = d._heads().find(h => h.id === id);
-    head.pos.set(0, 1.2, 9); // out in the yard, where it hunts
-    d.crawler.hunt(head);
-  }, cedarId);
+    d.crawler.raid(window.__way('front-door'));
+  });
   await waitFor(cedar, () => window.__ctx.level.director.clock.night === 3, null, 'Cedar is on night 3 with everyone else');
   await waitFor(cedar, () => window.__ctx.level.director.crawler.root.visible, null, 'Cedar sees the crawler come out of the trees');
-  await waitFor(cedar, () => { const c = window.__ctx.level.director.crawler; return !!c.headBone && ['Stare', 'Walk', 'Run'].includes(c._wanted); }, null, "It's the real crawler model on Cedar's game, staring or coming");
+  await waitFor(cedar, () => { const c = window.__ctx.level.director.crawler; return !!c.headBone && ['Stare', 'Walk', 'Run'].includes(c._wanted); }, null, "It's the real crawler model on Cedar's game, on its way");
   await cedar.waitForTimeout(400);
   const crawlerAt = async (page) => get(page, () => window.__ctx.level.director.crawler.root.position.toArray());
   const [cb, cc] = [await crawlerAt(birch), await crawlerAt(cedar)];
   const crawlerGap = Math.hypot(cb[0] - cc[0], cb[2] - cc[2]);
   check(crawlerGap < 0.8, `The crawler is in the same place for both (${crawlerGap.toFixed(2)} m apart, drawn a moment behind)`);
-  // Everyone inside: it goes for the front door and picks the lock.
+  // It goes for the front door and picks the lock.
   await get(birch, () => window.__ctx.level.director.crawler.hide());
   await standAt(birch, 'back-door');
   await standAt(cedar, 'front-door');
@@ -438,6 +458,35 @@ try {
   await waitFor(cedar, () => { const c = window.__ctx.level.director.crawler, e = window.__way('front-door'); return !c.root.visible || (c.state === 'retreat' && c.root.position.distanceTo(e.outside) > 4); }, null, 'And it runs off into the dark', 20000);
   check(await get(birch, () => window.__way('front-door').model.openness < 0.02 && !window.__way('front-door').model.breached), 'The door held');
   await get(birch, () => { const d = window.__ctx.level.director; d.crawler.hide(); d.crawlerTimer = 1e6; d.clock.night = 1; });
+
+  // ---------- up on the roof ----------
+  // (In a headset you get up there hand over hand. Cedar, at a screen, is held up there.)
+  await get(cedar, () => {
+    const { level, player } = window.__ctx, own = player._updateDesktop, z = level.roof.drops[1].z - 1.1, up = level.roof.top(z).y - 0.3; // over the porch
+    window.__go(player.headPos.clone().set(0.6, 0, z));
+    player._updateDesktop = function (dt) { own.call(this, dt); for (const at of [this.rig.position, this.loco.root, this.headPos, this.loco.head]) at.y += up; };
+  });
+  await waitFor(birch, (id) => { const h = window.__ctx.net.allHeads().find((x) => x.id === id); return h && window.__ctx.level.onRoof(h.pos); }, cedarId, 'Cedar is up on the roof');
+  await get(birch, (id) => { // one that has been in, and is after Cedar
+    const { level } = window.__ctx, h = level.director.attackers[0];
+    h._setOut();
+    h._comeFrom({ x: 0.6, z: level.climbs[0].z - 2.6 }, { x: 0, z: 0 });
+    h.gotIn = true;
+    h.after = id;
+    h._pursue();
+  }, cedarId);
+  await waitFor(cedar, () => {
+    const h = window.__ctx.level.director.attackers[0], { on, limbs } = h.climb;
+    return h._wanted === 'Clamber' && on && h.position.y > 1 && limbs.every((l) => l.air || l.end.getWorldPosition(l.at.clone()).distanceTo(l.at) < 0.06);
+  }, null, 'A Hollow that is after them comes up the back wall, and Cedar sees it holding on with hands and feet');
+  const told = (page) => get(page, () => /climbing up after you/.test(document.querySelector('#banner').textContent));
+  check(await told(cedar) && !await told(birch), 'Cedar is told, and nobody else');
+  await waitFor(cedar, () => { const h = window.__ctx.level.director.attackers[0]; return h.aloft && h._wanted === 'Walk' && h.position.distanceTo(window.__ctx.player.headPos) < 3; }, null, 'It comes over the top at Cedar', 20000);
+  await get(cedar, () => window.__ctx.level.hitMonster(0));
+  await waitFor(cedar, () => window.__ctx.level.director.attackers[0]._wanted === 'Leap', null, "Cedar's hammer drives it off the roof");
+  await waitFor(cedar, () => { const h = window.__ctx.level.director.attackers[0]; return !h.root.visible || (h.state === 'leave' && h.position.y < 0.1); }, null, 'And away', 20000);
+  await get(birch, () => window.__ctx.level.director.attackers[0].hide());
+  await get(cedar, () => { delete window.__ctx.player._updateDesktop; });
 
   // ---------- the power, and being caught ----------
   const lost = () => window.__ctx.level.director.clock.state === 'lost';

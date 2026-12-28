@@ -1,5 +1,5 @@
-// The rules of a night: who comes to which entrance, who is dead until morning and when it's all over,
-// what the big flashlight does to whom, and what breaks down.
+// The rules of a night: who comes to which entrance, who may go for whom and where, who is dead until morning
+// and when it's all over, what the big flashlight does to whom, and what breaks down.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -29,8 +29,8 @@ function director({ night = 1, phase = 'midnight', players = ['me'], open = entr
   Object.assign(d, {
     clock: new RoundClock(1, night), brain: new CreatureBrain(seeded(5)), time: 100, powerOn: true, flicker: 0, endTimer: -1, dayTimer: -1, sunriseT: 0, out: new Set(),
     attackers: [monster(), monster()], stilt: monster({ arrive() {}, driveOff(p, s) { this.off = p; this.offFor = s; }, enrage() { this.enraged = (this.enraged || 0) + 1; } }), crawler: monster({ raid(e) { this.at = e; }, hunt(h) { this.after = h; } }),
-    teammate: { group: { visible: false } }, knowledge: { doors: open.filter((e) => e.kind === 'door') },
-    level: { entrances: open, isInside: (p) => Math.abs(p.x) < 2.8 && Math.abs(p.z) < 2.3, outside: (p) => Math.hypot(Math.max(0, Math.abs(p.x) - 3), Math.max(0, Math.abs(p.z) - 2.5)), breakers: { pos: V(2.5, 1.5, -2.2) }, generator: { pos: V(17, 0, -56) }, setLamps() {}, group: new THREE.Group(),
+    knowledge: { doors: open.filter((e) => e.kind === 'door') },
+    level: { entrances: open, isInside: (p) => Math.abs(p.x) < 2.8 && Math.abs(p.z) < 2.3 && p.y < 2.6, onRoof: (p) => Math.abs(p.x) < 3.5 && Math.abs(p.z) < 3 && p.y > 2.6, outside: (p) => Math.hypot(Math.max(0, Math.abs(p.x) - 3), Math.max(0, Math.abs(p.z) - 2.5)), breakers: { pos: V(2.5, 1.5, -2.2) }, generator: { pos: V(17, 0, -56) }, setLamps() {}, group: new THREE.Group(),
       spiders: { holds: false, out: false, hint: null, leave() { this.left = true; }, phaseBegan: () => null, ...spiders } },
     ctx: {
       world: new CollisionWorld(), player: { id: 'me', banner: (a, b) => said.push([null, a, b]), fadeTo() {} }, scene: { fog: { far: 30 } }, goLobby() { d.wentHome = true; },
@@ -40,7 +40,7 @@ function director({ night = 1, phase = 'midnight', players = ['me'], open = entr
     _applyLook() {},
   });
   d._newNight();
-  d.nextTeammate = d.nextVisit = d.nextFalseAlarm = 1e9;
+  d.nextVoice = d.nextVisit = d.nextFalseAlarm = 1e9;
   while (d.clock.phase.id !== phase) d.clock.skipTo(d.clock.next.id);
   if (!d.ctx.net) d._heads = () => heads;
   return { d, heads, said, heard, open };
@@ -60,15 +60,15 @@ test('they try all there are, not always the same one; weak and neglected ones m
   assert.ok(seen.get(neglected.id) > 1.4 * seen.get(open[1].id) && seen.get(tight.id) < 0.6 * seen.get(open[1].id), JSON.stringify([...seen]));
 });
 
-test('the crawler goes for people outside, else for a door, never a window', () => {
-  const { d, heads } = director({ night: 3 }), doors = new Set();
-  for (let i = 0; i < 200; i++) { d.crawlerTimer = 0; d._crawlerTurn(1); doors.add(d.crawler.at.id); }
-  assert.deepEqual([...doors].sort(), ['back-door', 'front-door']);
-  assert.ok(!d.crawler.after);
-  heads[0].pos.set(9, 0.7, 9);
-  d.crawlerTimer = 0;
-  d._crawlerTurn(1);
-  assert.equal(d.crawler.after, heads[0]);
+test('the crawler goes for a door, never a window, wherever everybody is', () => {
+  for (const at of [V(0, 0.7, 0), V(6, 0.7, 5), V(16, 0.7, -50)]) for (const lights of [true, false]) {
+    const { d, heads } = director({ night: 3 }), doors = new Set();
+    heads[0].pos.copy(at);
+    d.powerOn = lights;
+    for (let i = 0; i < 200; i++) { d.crawlerTimer = 0; d._crawlerTurn(1); doors.add(d.crawler.at.id); }
+    assert.deepEqual([...doors].sort(), ['back-door', 'front-door']);
+    assert.ok(!d.crawler.after, 'and not for whoever is outside');
+  }
   // Not before the third night.
   const early = director({ night: 2 }).d;
   early.crawlerTimer = 0;
@@ -203,6 +203,94 @@ test('it is the generator that breaks down, and starting it brings the lamps bac
   assert.ok(heard.includes('power_off') && heard.includes('power_on'));
 });
 
+test('only what has been in the cabin goes for anybody, and it never follows them down the path', () => {
+  const { d, heads: [me] } = director({ night: 3 }), away = V(16, 0.7, -50);
+  const may = (cr, x, y, z) => { me.pos.set(x, y, z); return d.mayChase(cr, me); };
+  for (const cr of [d.attackers[0], d.crawler]) for (const lights of [true, false]) {
+    d.powerOn = lights;
+    cr.after = undefined;
+    cr.gotIn = false;
+    for (const at of [[0, 0.7, 0], [0, 3, 0], [0, 0.7, 4], [5, 0.7, -5], [16, 0.7, -50]]) assert.equal(may(cr, ...at), false, 'it has not been in');
+    cr.gotIn = true;
+    assert.ok(may(cr, 0, 0.7, 0) && may(cr, 1, 3.2, -2.8), 'nobody is safe from it in there, or up on the roof');
+    assert.equal(may(cr, 0, 0.7, 4.5), lights, 'nor just outside, while the lights are on');
+    assert.equal(may(cr, 0, 0.7, -8.8), lights, 'as far as the trees');
+    for (const at of [[0, 0.7, -9.6], [4, 0.7, -14], [16, 0.7, -50], [12, 0.7, 12]]) assert.equal(may(cr, ...at), false, 'but not into the woods');
+    // One that's after you already takes a step or two more before it lets you go.
+    cr.after = 'me';
+    assert.equal(may(cr, 0, 0.7, -9.6), lights);
+    assert.equal(may(cr, 0, 0.7, -10.8), false);
+  }
+});
+
+test('on their way to the generator nobody is chased from the cabin; hanging about out there in the dark is something else', () => {
+  const { d, heads: [me] } = director({ night: 3 }), hollow = d.attackers[0];
+  hollow.gotIn = true;
+  d.powerOn = false;
+  // Out by the back door, down the path and home again: a walk of 60 m either way, then in by the door.
+  let out = 0;
+  for (let z = 0; z > -60; z -= 1.8 / 72) { me.pos.set(0, 0.7, z); d._lingering(1 / 72); if (d.mayChase(hollow, me)) out = Math.min(out, z); }
+  assert.ok(out > -2.4, 'it lets you go at the door');
+  for (let z = -60; z < -2.6; z += 1.8 / 72) { me.pos.z = z; d._lingering(1 / 72); assert.ok(!d.mayChase(hollow, me), `${z.toFixed(1)}: it lets you come home`); }
+  // But stay near the cabin.
+  me.pos.set(0, 0.7, 6);
+  let safe = 0;
+  for (; safe < 60 && !d.mayChase(hollow, me); safe += 1 / 72) d._lingering(1 / 72);
+  assert.ok(safe > 12 && safe < 25, `${safe.toFixed(0)} s`);
+  me.pos.set(0, 0.7, -13);
+  assert.ok(!d.mayChase(hollow, me), 'and it stays near the cabin even then');
+  me.pos.set(0, 0.7, 0);
+  d._lingering(1 / 72);
+  me.pos.set(0, 0.7, 6);
+  assert.ok(!d.mayChase(hollow, me), 'going in makes a fresh start');
+  // By day it doesn't count.
+  const day = director({ night: 3, phase: 'dusk' });
+  day.heads[0].pos.set(0, 0.7, 6);
+  for (let i = 0; i < 100; i++) day.d._lingering(1);
+  assert.ok(!(day.d.lingered.get('me') > 0));
+});
+
+test('late at night there are voices round the cabin, and nothing there to see', () => {
+  const spots = [], { d, heads, heard, open } = director({ phase: 'midnight', players: ['me', 'birch'] });
+  Object.assign(d.ctx.net, { mimic: (at) => { spots.push(at); return true; } });
+  d.outages.update = () => false;
+  d.nextVoice = 1;
+  let quiet = 0, longest = 0;
+  for (let t = 0; t < 1500; t += 0.1) {
+    d.clock.timeInPhase = 1;
+    const n = spots.length;
+    d.update(0.1);
+    quiet = spots.length > n ? 0 : quiet + 0.1;
+    longest = Math.max(longest, quiet);
+  }
+  assert.ok(spots.length > 45 && spots.length < 110 && longest < 46, `${spots.length} times in 25 minutes, and never quiet for more than ${longest.toFixed(0)} s`);
+  for (let i = 0; i < 400; i++) spots.push(d.voiceSpot());
+  for (const p of spots) {
+    assert.ok(!d.level.isInside(p) && p.y > 0.6 && p.y < 1.5, 'out there, as high up as one of you');
+    const off = d.level.outside(p);
+    assert.ok(off < 9, `${off.toFixed(1)} m from the walls`);
+  }
+  const by = (e) => spots.filter((p) => Math.hypot(p.x - e.center.x, p.z - e.center.z) < 2.2).length;
+  for (const e of open) assert.ok(by(e) > 20, `often right outside: the ${e.name}`);
+  assert.ok(spots.some((p) => d.level.outside(p) > 4), 'and now and then from further out');
+  assert.ok(!heard.includes('voice_outside'));
+  // Not beside somebody who is out there and would see that nobody is.
+  heads[1].pos.set(-1.6, 0.7, 4);
+  for (let i = 0; i < 200; i++) { const p = d.voiceSpot(); assert.ok(Math.hypot(p.x + 1.6, p.z - 4) > 3.5); }
+  // Nobody to copy: it mutters, not so often.
+  d.ctx.net.mimic = () => false;
+  d.nextVoice = 1;
+  for (let t = 0; t < 300; t += 0.1) { d.clock.timeInPhase = 1; d.update(0.1); }
+  const n = heard.filter((x) => x === 'voice_outside').length;
+  assert.ok(n >= 5 && n <= 9, `${n} times in five minutes`);
+  // And at nightfall not at all.
+  const early = director({ phase: 'nightfall' });
+  early.d.nextVoice = 0.1;
+  early.d.outages.update = () => false;
+  for (let i = 0; i < 100; i++) { early.d.clock.timeInPhase = 1; early.d.update(0.1); }
+  assert.ok(!early.heard.includes('voice_outside'));
+});
+
 /** Somebody moves off `way` from where they are, at so many metres a second for so many seconds. */
 function goes(d, head, way, speed, seconds, each = () => false) {
   for (let t = 0; t < seconds; t += 1 / 72) {
@@ -214,7 +302,7 @@ function goes(d, head, way, speed, seconds, each = () => false) {
 }
 
 test('running in the woods while the generator is down sets the Stilt off, and nothing else does', () => {
-  const trip = ({ out = true, speed = 4.5, from = V(4, 0.7, -14), way = V(0.2, 0, -1).normalize(), seconds = 6, phase = 'midnight' } = {}) => {
+  const trip = ({ out = true, speed = 4.5, from = V(4, 0.7, -14), way = V(0.2, 0, -1).normalize(), seconds = 14, phase = 'midnight' } = {}) => {
     const all = director({ phase, players: ['me', 'birch'] });
     if (out) all.d._breakDown();
     all.said.length = 0;
@@ -222,10 +310,12 @@ test('running in the woods while the generator is down sets the Stilt off, and n
     all.after = goes(all.d, all.heads[1], way, speed, seconds, () => all.d.raging);
     return all;
   };
-  const { d, heads, said, after } = trip();
-  assert.ok(after > 0.8 && after < 2, `running for ${after.toFixed(1)} s is enough`);
+  const { d, heads, said, heard, after } = trip();
+  assert.ok(after > 8 && after < 10, `it takes ${after.toFixed(1)} s of running`);
   assert.equal(d.stilt.enraged, 1);
   assert.equal(d.strayed, 'birch');
+  assert.deepEqual(said.shift(), ['birch', '', 'Something in the woods has stopped to listen. Slow down.'], 'and you get wind of it first');
+  assert.ok(heard.includes('stilt_listens'));
   assert.deepEqual(said, [['birch', 'IT HEARD YOU RUN', 'The Stilt is coming for you. Get out of the woods!'], ['me', '', 'Birch ran in the woods, and the Stilt heard it. It is after them.']]);
   assert.ok(d._knows(d.stilt).rage > 4.4 && d._knows(d.stilt).prey === heads[1]);
   assert.ok(!trip({ speed: 1.5 }).d.raging, 'walking on your hands');
@@ -233,6 +323,14 @@ test('running in the woods while the generator is down sets the Stilt off, and n
   assert.ok(!trip({ out: false }).d.raging, 'and so is running, any other time');
   assert.equal(trip({ out: false }).d._knows(d.stilt).rage, 0);
   assert.ok(!trip({ from: V(-3, 0.7, 6), way: V(1, 0, 0), seconds: 1.8 }).d.raging, 'or round the cabin');
+  // Running for a bit and then going quietly for a while is all right, all the way there and back.
+  const mixed = director();
+  mixed.d._breakDown();
+  mixed.said.length = 0;
+  mixed.heads[0].pos.set(4, 0.7, -14);
+  for (let i = 0; i < 6; i++) { goes(mixed.d, mixed.heads[0], V(0, 0, -1), 4.5, 3); goes(mixed.d, mixed.heads[0], V(0, 0, -1), 1.5, 5.5); }
+  assert.ok(!mixed.d.raging, 'runs with walks between them');
+  assert.ok(mixed.said.length <= 1, 'warned once, not every time');
   assert.ok(!trip({ phase: 'day' }).d.raging, 'or by day');
   // Shaking the flashlight, looking about, being put back in the cabin by the unstuck button: none of that is running.
   const still = director();
@@ -252,8 +350,8 @@ test('running in the woods while the generator is down sets the Stilt off, and n
 test('it is after them until they are out of the woods, lights or no lights', () => {
   const { d, heads } = director({ players: ['me', 'birch'] }), [me, birch] = heads;
   d._breakDown();
-  birch.pos.set(14, 0.7, -48);
-  goes(d, birch, V(0, 0, 1), 4.5, 3, () => d.raging);
+  birch.pos.set(14, 0.7, -75);
+  goes(d, birch, V(0, 0, 1), 4.5, 10, () => d.raging);
   assert.ok(d.raging);
   me.pos.set(0, 0.7, -60); // somebody else further out makes no difference
   goes(d, birch, V(0, 0, 1), 1, 3);
@@ -272,6 +370,8 @@ test('it is after them until they are out of the woods, lights or no lights', ()
   // It ends with whoever it was after, too, and with the night.
   d.powerOn = true; d._breakDown();
   goes(d, me, V(1, 0, 0), 4.5, 3, () => d.raging);
+  assert.ok(!d.raging, 'they have all that time again');
+  goes(d, me, V(1, 0, 0), 4.5, 7, () => d.raging);
   assert.ok(d.raging);
   d._caught(me, d.stilt);
   d._stiltTurn(1 / 72);
@@ -301,7 +401,7 @@ test('while those out of the attic have the cabin, the others go for whoever is 
   assert.ok(kinds.length > 60 && looks.length > 40, `${kinds.length} visits, ${looks.length} times it only stood there`);
   assert.deepEqual([...new Set(kinds.map((k) => k.join()))], ['front-window,fakeout'], 'to the window nearest to them, and none of them tries to get in');
   assert.ok(looks.every((p) => heads.some((h) => h.pos === p)));
-  assert.equal(d._knows(d.attackers[0]).powerOn, false, 'the lamps keep nothing off them');
+  assert.equal(d._knows(d.attackers[0]).infested, true, 'and every one of them knows whose house it is');
   // The crawler hunts them too, but it leaves the doors alone.
   d.crawlerTimer = 0;
   d._crawlerTurn(1);
@@ -314,21 +414,32 @@ test('while those out of the attic have the cabin, the others go for whoever is 
   assert.ok(open.some((e) => e.kind === 'door'));
 });
 
-test('meanwhile the generator holds, nothing knocks, and nobody waves you outside', () => {
+test('then nobody is safe from them in the yard or up on the roof, whether they have been in the cabin or not; out in the woods they let you be', () => {
+  const { d, heads: [me] } = director({ night: 5, phase: 'deepnight', spiders: { holds: true, out: true } });
+  const may = (cr, x, y, z) => { me.pos.set(x, y, z); return d.mayChase(cr, me); };
+  for (const cr of [d.attackers[0], d.crawler]) for (const been of [false, true]) {
+    Object.assign(cr, { gotIn: been, after: undefined });
+    for (const at of [[0, 0.7, 4.5], [6, 0.7, -5], [0, 0.7, -8.8], [1, 3.2, -2.8], [0, 3, 0]]) assert.ok(may(cr, ...at), `at ${at}`);
+    assert.equal(may(cr, 0, 0.7, 0), false, 'in there somebody is the spiders\'');
+    for (const at of [[0, 0.7, -9.6], [4, 0.7, -14], [16, 0.7, -50], [12, 0.7, 12]]) assert.equal(may(cr, ...at), false, 'not down the path, nor in the woods');
+  }
+});
+
+test('meanwhile the generator holds, nothing knocks, and what calls out to you does it from the edge of the woods', () => {
   const { d, heard } = director({ night: 5, phase: 'deepnight', spiders: { holds: true, out: true } });
-  d._showTeammate = () => { d.shown = true; };
   d.outages.timer = 0.5;
-  for (let i = 0; i < 100; i++) { d.nextFalseAlarm = d.nextTeammate = 0; d._power(0.1); d._updateTeammate(0.1); }
+  for (let i = 0; i < 100; i++) { d.nextFalseAlarm = 0; d._power(0.1); }
   assert.equal(d.powerOn, true);
   assert.equal(d.flicker, 0);
-  assert.ok(!d.shown);
   assert.deepEqual(heard, []);
+  for (let i = 0; i < 300; i++) { const off = d.level.outside(d.voiceSpot()); assert.ok(off > 5 && off < 16, `${off.toFixed(1)} m from the walls`); }
 });
 
 test('driven out, everybody has a while to find their feet', () => {
   const { d } = director({ night: 5, phase: 'midnight' });
   d.nextVisit = d.crawlerTimer = 1;
   d.driven();
+  assert.ok([...d.attackers, d.crawler].every((cr) => cr.left), 'whatever else was about has gone');
   assert.ok(d.nextVisit >= 18 && d.crawlerTimer >= 35);
   d.nextVisit = d.crawlerTimer = 500;
   d.driven();

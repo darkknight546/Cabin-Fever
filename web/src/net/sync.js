@@ -34,7 +34,7 @@ const CALL_REACH = 3;        // ...and as far as that can be from the one who ca
 // listener is), the current in a lock and somebody shaking a flashlight (it's told of those another way),
 // lids, the trapdoor and the pulley (each headset moves its own, after whoever has it), and all there is to
 // hear at the lake (who's in the water, what's on a line and what's out in the mist it sees for itself).
-export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near',
+export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near', 'wall_grip', 'roof_step',
   'shock_switch', 'shock_buzz', 'shock_spark', 'shock_dead', 'torch_shake',
   'freezer_open', 'freezer_creak', 'freezer_shut', 'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut',
   'rope_pull', 'rope_run', 'tray_down', 'tray_fall', 'spider_scurry', 'spider_tap', 'spider_hiss', 'spider_doll',
@@ -125,9 +125,6 @@ export class GameSync {
 
     this.spoke = new Set();  // players who've said something (so there's a voice to copy)
     this.muted = new Set();  // players whose voice you've muted
-    this.mimicTimer = rand(25, 45);
-    this.teammateWasVisible = false;
-    this.teammateCall = 0;
 
     this._wrapEffects();
     session.on('po', (d, from) => this._onPose(d, from));
@@ -253,7 +250,6 @@ export class GameSync {
     }
     if (this.isHost) {
       this._hostItems(dt);
-      if (this.kind === 'cabin') this._hostMimic(dt);
       if (this.online && this.session.peerCount) {
         this.snapTimer -= dt;
         if (this.snapTimer <= 0) { this.snapTimer = SNAP_EVERY; this._sendSnapshot(now); }
@@ -275,8 +271,6 @@ export class GameSync {
     this.mirror = null;
     this.forceFull = true;
     this.snapCount = 0;
-    this.teammateWasVisible = false;
-    this.mimicTimer = rand(25, 45);
     const t = this.target;
     if (this.isClient) this.epoch = t && t.kind === this.kind ? t.epoch : -1; // -1: not where the host is yet
     else this.epoch = (this.epoch < 0 ? Math.floor(Math.random() * 1e6) : this.epoch) + 1;
@@ -963,17 +957,12 @@ export class GameSync {
     };
   }
 
-  /** Which monster is making this noise (after the last of them: the false teammate), so that it stays with it on every game. */
+  /** Which monster is making this noise, so that it stays with it on every game. */
   _whose({ of, low }) {
-    const d = of && this.level?.director;
-    if (!d) return {};
-    const o = of === d.teammate ? d.creatures.length : d.creatures.indexOf(of);
+    const o = of && this.level?.director ? this.level.director.creatures.indexOf(of) : -1;
     return o < 0 ? {} : { o, l: low ? 1 : 0 };
   }
-  _maker(o) {
-    const d = Number.isInteger(o) ? this.level?.director : null;
-    return !d ? null : o === d.creatures.length ? d.teammate : d.creatures[o] ?? null;
-  }
+  _maker(o) { return (Number.isInteger(o) && this.level?.director?.creatures[o]) || null; }
 
   /** On a client, inside the level's own update: the host makes the shared sounds and messages. */
   _muting() { return this.inLevelUpdate && this.isClient; }
@@ -1044,54 +1033,27 @@ export class GameSync {
 
   // ---------- the creature copies voices ----------
 
+  /** Who has said something, and so could be copied. What the dead say isn't: it only knows what it heard before that. */
   _noteSpeakers() {
     if (!this.voice) return;
-    if (this.voice.localLevel() > 0.3 && !this.voice.muted) this.spoke.add(this.myId);
-    for (const p of this.remotes.all()) if (this.voice.level(p.id) > 0.3) this.spoke.add(p.id);
+    const gone = this.level.director?.out, heard = (id, level) => { if (!gone?.has(id) && level > 0.3) this.spoke.add(id); };
+    this.voice.setCopied('self', !gone?.has(this.myId));
+    heard(this.myId, this.voice.muted ? 0 : this.voice.localLevel());
+    for (const p of this.remotes.all()) heard(p.id, this.voice.level(p.id));
   }
 
   /**
-   * Host, during the night: now and then something outside speaks in one of your voices.
-   * Midnight and deep night every 25 to 60 seconds, and whenever the thing pretending to be a
-   * teammate shows up outside.
-   */
-  _hostMimic(dt) {
-    const d = this.level.director;
-    if (!d || !this.voice || d.clock.state !== 'running') return;
-    const phase = d.clock.phase.id;
-    const night = phase === 'midnight' || phase === 'deepnight';
-    const tm = !!d.teammate?.group.visible;
-    if (tm && !this.teammateWasVisible && night) this.teammateCall = 1.4;
-    this.teammateWasVisible = tm;
-    if (this.teammateCall > 0) {
-      this.teammateCall -= dt;
-      if (this.teammateCall <= 0 && tm) this.mimic(d.teammate.group.position.clone().setY(1.5));
-    }
-    if (!night) return;
-    this.mimicTimer -= dt;
-    if (this.mimicTimer > 0) return;
-    this.mimicTimer = rand(25, 60);
-    this.mimic();
-  }
-
-  /**
-   * Play a copy of someone's voice from `pos` for everyone (host only). Without a spot, it
-   * comes from outside the entrance farthest from the person being copied.
+   * Play a copy of something one of you has said, from there, for everyone (host only). The dead can still be
+   * copied: nobody but the dead hears what they say now, but it remembers.
+   * @param {string} [who]  the player to copy, or else any of them
    * @returns {boolean} whether there was anyone to copy
    */
-  mimic(pos = null, who = null) {
+  mimic(pos, who = null) {
     if (!this.isHost || this.kind !== 'cabin') return false;
     const present = (id) => id === this.myId || this.remotes.get(id)?.present;
     const speakers = who ? [who] : [...this.spoke].filter(present);
     if (!speakers.length) return false;
     const w = speakers[Math.floor(Math.random() * speakers.length)];
-    if (!pos) {
-      const head = this.allHeads().find(h => h.id === w)?.pos || this.ctx.player.headPos;
-      let best = null;
-      for (const e of this.level.entrances) if (!best || e.outside.distanceTo(head) > best.outside.distanceTo(head)) best = e;
-      if (!best) return false;
-      pos = best.outside.clone().addScaledVector(best.normal, rand(2.5, 5)).setY(1.5);
-    }
     const fx = { k: 'm', w, p: packV(pos), pk: Math.round(Math.random() * 1000) / 1000, r: Math.round(rand(0.9, 0.97) * 100) / 100 };
     this._applyFx(fx);
     this._queueFx(fx, null);

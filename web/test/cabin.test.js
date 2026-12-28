@@ -156,17 +156,20 @@ test('at night the woods are all but black, except for the cable to follow; roun
   assert.ok(level.outside(woods) > PS1.EDGE[1]);
 });
 
-test('it gets light towards the end of the night, and at sunrise it stays that way', async () => {
-  const g = await game({ night: 2 }), { director, ctx } = g, { clock } = director, light = () => director.hemi.intensity * PS1.uniforms.uShade.value.x + ctx.scene.background.r + g.level.lamps[0].light.intensity;
+test('once it begins to get light it only gets lighter, the lamps stay on, and then it is day', async () => {
+  const g = await game(), { level, director: d, ctx: { scene } } = g, seen = [];
   g.quiet('deepnight');
-  g.step(1);
-  const dark = light();
-  clock.timeInPhase = clock.duration - 2;
-  let was = 0, falls = 0;
-  g.step(72 * 9, () => { const now = light(); falls = Math.max(falls, was - now); was = now; });
-  assert.equal(clock.state, 'won');
-  assert.ok(was > dark + 0.8, `${dark.toFixed(2)} at night, ${was.toFixed(2)} at sunrise`);
-  assert.ok(falls < 0.01, `it never gets darker again (by ${falls.toFixed(2)})`);
+  g.stand(V(0, 0.65, 1));
+  d.clock.timeInPhase = d.clock.duration * 0.96;
+  let was = null;
+  g.step(72 * 15, () => {
+    const now = { 'how far you can see': scene.fog.far, 'the light of the sky': d.hemi.intensity, 'the light in the woods': PS1.uniforms.uShade.value.y, 'the lamps': level.lamps[0].light.intensity };
+    if (was) for (const k in now) assert.ok(now[k] > was[k] - 1e-6, `${k}: ${was[k]} and then ${now[k]} (${d.clock.phase.id})`);
+    if (seen.at(-1) !== d.clock.phase.id) seen.push(d.clock.phase.id);
+    was = now;
+  });
+  assert.deepEqual(seen, ['deepnight', 'sunrise']);
+  assert.ok(was['the light in the woods'] > 0.9 && was['the lamps'] > 0);
 });
 
 test('nothing in the cabin holds on to your hands', async () => {

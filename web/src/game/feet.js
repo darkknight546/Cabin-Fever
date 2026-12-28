@@ -101,6 +101,7 @@ export class Feet {
     this.feet = legs.map((leg, i) => ({
       ...leg, toe: toesOf(leg), ...walk[i], pos: new THREE.Vector3(), from: new THREE.Vector3(), yaw: 0, fromYaw: 0,
       air: false, u0: 0, step: -1, stepTime: 0.4, aim: new THREE.Vector3(), roll: 0, fromRoll: 0, toes: 0,
+      tilt: new THREE.Quaternion(), fromTilt: new THREE.Quaternion(), // the way the ground lies under it
     }));
     // Where in the walk to set off from standing: one foot halfway through its step, the other just
     // under the body.
@@ -114,7 +115,18 @@ export class Feet {
   }
 
   /** It has been put somewhere new: the feet go with it. */
-  reset() { this.placed = false; }
+  reset() { this.placed = false; this.drop = 0; }
+
+  /** It gets up onto its feet from all fours: they begin at these spots (in the order of its legs), and it steps on from there. */
+  plant(spots, groundAt) {
+    this.feet.forEach((f, i) => {
+      f.pos.set(spots[i].x, groundAt(spots[i].x, spots[i].z), spots[i].z);
+      f.yaw = this.root.rotation.y; f.air = false; f.step = -1; f.roll = f.toes = 0;
+    });
+    this._yaw = this.root.rotation.y;
+    this._turn = 0;
+    this.placed = true;
+  }
 
   /** Where a foot stands when the monster stands still. */
   _rest(f, yaw, out) {
@@ -126,9 +138,10 @@ export class Feet {
    * Every frame, after the clips have posed the model and the monster has moved.
    * @param o {walk: 0..1 where in the walk it is, rate: walks a second, speed: metres a second the
    *           way it faces, moving: 0 standing .. 1 walking, on: should the feet be placed at all,
-   *           groundAt: (x, z) => height}
+   *           groundAt: (x, z) => height, lies: (x, z, quaternion) => how the ground is tilted there (nothing: it's flat)}
    */
-  update(dt, { walk, rate, speed, moving, on, groundAt }) {
+  update(dt, { walk, rate, speed, moving, on, groundAt, lies = null }) {
+    this.lies = lies;
     const yaw = this.root.rotation.y;
     let turned = yaw - this._yaw;
     if (turned > Math.PI) turned -= Math.PI * 2; else if (turned < -Math.PI) turned += Math.PI * 2;
@@ -136,11 +149,11 @@ export class Feet {
     if (!this.placed) {
       this.placed = true;
       this._turn = 0;
-      this.drop = 0;
       for (const f of this.feet) {
         this._rest(f, yaw, f.pos);
         f.pos.y = groundAt(f.pos.x, f.pos.z);
         f.yaw = yaw; f.air = false; f.step = -1; f.roll = f.toes = 0;
+        if (lies) lies(f.pos.x, f.pos.z, f.tilt); else f.tilt.identity();
       }
     } else if (dt > 0) this._turn += (clamp(turned / dt, -5, 5) - this._turn) * (1 - Math.exp(-dt * 10));
     this.weight = clamp(this.weight + (on ? dt / 0.15 : -dt / 0.1), 0, 1);
@@ -195,7 +208,7 @@ export class Feet {
   _lift(f, u) {
     f.air = true;
     f.u0 = u;
-    f.from.copy(f.pos); f.fromYaw = f.yaw; f.fromRoll = f.roll;
+    f.from.copy(f.pos); f.fromYaw = f.yaw; f.fromRoll = f.roll; f.fromTilt.copy(f.tilt);
   }
 
   _land(f, groundAt) {
@@ -213,6 +226,7 @@ export class Feet {
     let d = (yaw - f.fromYaw) % (Math.PI * 2);
     if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2;
     f.yaw = f.fromYaw + d * e;
+    f.tilt.copy(f.fromTilt).slerp(this.lies ? this.lies(to.x, to.z, _t) : _t.identity(), e);
     // The heel leads, the toes trail after it, and come up in time to land.
     f.roll = f.fromRoll * (1 - smoothstep(clamp(k / 0.7, 0, 1))) - heel * smoothstep(clamp((k - 0.5) / 0.45, 0, 1));
     f.toes = smoothstep(clamp(k / 0.35, 0, 1));
@@ -236,7 +250,7 @@ export class Feet {
       // Rolling up onto its toes, the ankle goes up and over them.
       const up = Math.max(0, f.roll), sin = Math.sin(up), cos = Math.cos(up);
       const over = f.ahead * (1 - cos) + f.below * sin;
-      f.aim.set(f.pos.x - Math.sin(f.yaw) * over, f.pos.y + f.ankle + f.ahead * sin - f.below * (1 - cos), f.pos.z - Math.cos(f.yaw) * over);
+      f.aim.set(-Math.sin(f.yaw) * over, f.ankle + f.ahead * sin - f.below * (1 - cos), -Math.cos(f.yaw) * over).applyQuaternion(f.tilt).add(f.pos);
       const long = (f.upper + f.lower) * 0.985, side = Math.hypot(f.aim.x - _a.x, f.aim.z - _a.z);
       const tall = Math.sqrt(Math.max(0, long * long - side * side));
       sink = Math.max(sink, _a.y - f.aim.y - tall);
@@ -260,20 +274,20 @@ export class Feet {
     turnBone(f.knee, bend);
     turnBone(f.hip, swing);
     f.hip.updateWorldMatrix(false, true);
-    this._point(f.foot, f.flat, f.yaw, f.roll);
+    this._point(f, f.foot, f.flat, f.roll);
     if (f.toe.length) {
       f.foot.updateWorldMatrix(false, true);
       const roll = f.roll < 0 || this.tiptoe ? f.roll : f.roll * f.toes;
-      f.toe.forEach((toe, i) => this._point(toe, f.toeFlat[i], f.yaw, roll));
+      f.toe.forEach((toe, i) => this._point(f, toe, f.toeFlat[i], roll));
     }
   }
 
-  /** Hold a foot (or its toes) flat, turned to `yaw` and tipped forward by `roll`. */
-  _point(bone, flat, yaw, roll) {
+  /** Hold a foot (or its toes) flat on the ground, turned the way that foot is and tipped forward by `roll`. */
+  _point({ yaw, tilt }, bone, flat, roll) {
     bone.parent.matrixWorld.decompose(_v, _p, _s);
     bone.matrixWorld.decompose(_v, _q, _s);
     _r.setFromAxisAngle(_u.set(Math.cos(yaw), 0, -Math.sin(yaw)), -roll);
-    _r.multiply(_t.setFromAxisAngle(UP, yaw)).multiply(flat);
+    _r.multiply(_t.setFromAxisAngle(UP, yaw)).multiply(flat).premultiply(tilt);
     bone.quaternion.copy(_p.invert().multiply(_q.slerp(_r, this.weight)));
   }
 }

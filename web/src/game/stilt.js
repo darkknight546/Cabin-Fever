@@ -9,9 +9,10 @@
 // lets you go. The generator starting up right beside it, or a blow from the hammer, drives it off
 // for a while.
 //
-// But when the generator is down it listens. Whoever runs out there then, faster than a jog, sets it off:
-// it howls and comes straight for them, wherever it was, faster than ever and without tiring. Nothing
-// but getting out of the woods ends that. The hammer and the generator only hold it up for a moment.
+// But when the generator is down it listens. Whoever runs out there then, faster than a jog, for longer than
+// a moment here and there, sets it off: it howls and comes straight for them, wherever it was, faster than
+// ever and without tiring. Nothing but getting out of the woods ends that. The hammer and the generator only
+// hold it up for a moment.
 import * as THREE from 'three';
 import { Walker, flat, rand, pick, pickTrunk, nearest } from './creature.js';
 

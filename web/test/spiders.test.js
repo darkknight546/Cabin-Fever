@@ -229,6 +229,56 @@ test('on the roof you are out of the house, also right over them', async () => {
   assert.ok([...spiders.bodies.values()].every((b) => !b.reach && !(b.cover > 0)));
 });
 
+test('the others keep out of the house that night: what was in there goes, and they come for you in the yard, or climb up after you', async () => {
+  const c = await cabin({ night: 4, at: OUTSIDE }), { spiders, director, turns, step, level, player } = c, [hollow] = director.attackers, all = [...director.attackers, director.crawler];
+  let at = OUTSIDE;
+  const stay = () => { player.loco.root.copy(at).y -= 0.6; player.loco.velocity.set(0, 0, 0); }, go = (to) => { at = to; c.stand(at); };
+  // One has got in, and stands at a window looking out at you.
+  turns('nightfall');
+  hollow._comeFrom({ x: 3, z: 1 }, at);
+  hollow.gotIn = true;
+  hollow._pursue();
+  go(V(1.2, 0.6, 14)); // (too far out for it to come)
+  step(72 * 4, stay);
+  assert.ok(level.isInside(hollow.position) && hollow.state === 'hunt', hollow.state);
+  turns('midnight');
+  assert.ok(step(72 * 30, () => { stay(); return !level.isInside(hollow.position); }) < 72 * 30, 'it gets out of there');
+  assert.ok(!hollow.gotIn);
+  for (const cr of all) cr.hide();
+  // Whatever comes by from now on goes for you, in the yard or on the roof, and never sets foot in there.
+  const over = V(1.4, level.roof.top(1.6).y + 0.6, 1.6);
+  for (const [where, spot, reason] of [['in the yard', V(-4, 0.6, 7.4), 'outside the cabin'], ['on the roof', over, 'up on the roof']]) {
+    for (const [who, comes] of [['A Hollow', (cr) => cr.visit(c.way('front-window'), 'fakeout', { speed: 1.6 })], ['The crawler', () => { director.crawlerTimer = 0; }]]) {
+      go(spot);
+      director.clock.state = 'running';
+      director.out.clear();
+      let been = false, climbed = false;
+      comes(hollow);
+      const took = step(72 * 120, () => {
+        stay();
+        director.clock.timeInPhase = 5;
+        been ||= all.some((cr) => cr.root.visible && level.isInside(cr.position));
+        climbed ||= all.some((cr) => cr.state === 'clamber');
+        return director.clock.state === 'lost';
+      }) * DT;
+      assert.equal(director.clock.lostReason, `${who} got you ${reason}.`, `${where}, after ${took.toFixed(0)} s`);
+      assert.ok(!been && climbed === (spot === over), `${who} ${where}: ${been ? 'it was in the house' : 'how it got to you'}`);
+      for (const cr of all) cr.hide();
+      c.quiet();
+    }
+  }
+  assert.ok(spiders.holds);
+  // Out in the woods you are nobody's but the Stilt's.
+  director.clock.state = 'running';
+  director.out.clear();
+  go(V(-4, 0.6, 22));
+  director.stilt.update = () => {};
+  hollow.visit(c.way('front-window'), 'fakeout', { speed: 1.6 });
+  director.crawlerTimer = 0;
+  step(72 * 60, () => { stay(); director.clock.timeInPhase = 5; assert.ok(!all.some((cr) => ['hunt', 'chase'].includes(cr.state)), 'nothing goes for you out there'); });
+  assert.equal(director.clock.state, 'running');
+});
+
 test('from the ceiling they drop onto the floor, not into it; and off somebody out of doors they are gone', async () => {
   const { spiders, turns, run, step } = await cabin({ at: OUTSIDE }), { brood } = spiders;
   turns('midnight');

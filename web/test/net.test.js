@@ -252,7 +252,7 @@ class FakeCabin extends FakeLevel {
     this.power = true;
     this.director = {
       clock: { index: 3, timeInPhase: 1, state: 'running', lostReason: '', night, lengthScale: 1, phase: { id: 'midnight' } },
-      powerOn: true, flicker: 0, endTimer: -1, sunriseT: 0, time: 0, out: new Set(), creatures: [], teammate: null, crawler: { holds: () => this.caught, leansOn: () => false, breaksIn: () => false },
+      powerOn: true, flicker: 0, endTimer: -1, sunriseT: 0, time: 0, out: new Set(), creatures: [], crawler: { holds: () => this.caught, leansOn: () => false, breaksIn: () => false },
       restorePower: does('restorePower'), drowned: does('drowned'), flashed: does('flashed'), resume: does('resume'), living: () => [], _applyLook() {}, _ambience() {},
     };
   }
@@ -674,6 +674,63 @@ test('somebody a monster has got stays there for a moment, crosses for eyes, and
   assert.ok(seen.avatar.visible && !seen.avatar.dead, 'back in the morning');
 });
 
+test('nobody alive hears the dead; they hear each other close by, wherever they are, and see each other too', async () => {
+  const { guest, g, host, step } = await twoInTheCabin(), id = host.session.id, seen = guest.sync.remotes.get(id), poses = [];
+  const now = {}, voice = guest.sync.remotes.voice = {
+    setPeerPosition: (who, { x, y, z }, occluded, dist) => Object.assign(now, { on: true, x, y, z, occluded, dist }),
+    setPeerAudible: (who, on) => { if (!on) now.on = false; }, setCopied: (who, on) => { now.copied = on; }, level: () => 0, removePeer() {},
+  };
+  assert.ok(voice);
+  g.mirror.apply = () => {};
+  guest.player.id = guest.session.id;
+  guest.player.headPos.set(0, 1.6, 0);
+  host.player.headPos.set(12, 1.6, 0);
+  seen.avatar.setPose = (p) => poses.push(p);
+  await step(10);
+  assert.ok(now.on && now.copied && Math.abs(now.dist - 12) < 0.2, 'both of you alive: from where they are');
+  const out = g.director.out;
+  out.add(id);
+  await step(1);
+  assert.deepEqual([now.on, now.copied], [false, false], 'they are dead, and nothing of it is kept to be copied');
+  await step(40);
+  assert.ok(!now.on && !seen.avatar.visible);
+  out.add(guest.session.id);
+  poses.length = 0;
+  await step(2);
+  assert.ok(now.on && !now.copied, 'now you both are');
+  assert.ok(now.dist <= 2 && !now.occluded && now.x > 1.5 && Math.hypot(now.x, now.z) < 2.01, 'beside you, and the way they are');
+  assert.ok(seen.avatar.visible && seen.avatar.dead && poses.length > 0, 'and you see them');
+  assert.ok(Math.abs(poses.at(-1).head.pos.x - 12) < 0.1, 'where they really are');
+  out.delete(id);
+  await step(1);
+  assert.ok(now.on && now.copied && now.dist > 11, 'the living you hear as ever');
+  out.clear();
+});
+
+test('something in the dark copies any of you, the dead too, but only what they said while they were alive', async () => {
+  const { host, guest, h, step } = await twoInTheCabin(), id = guest.session.id, played = [];
+  const talks = new Set(), copied = {};
+  host.sync.voice = {
+    attach() {}, update() {}, muted: false, tone: { now: {} }, localLevel: () => 0, level: (who) => (talks.has(who) ? 0.8 : 0), setCopied: (who, on) => { copied[who] = on; },
+    playMimic: (who, at) => { played.push([who, at.x]); return true; }, setPeerBlocked() {},
+  };
+  const at = new THREE.Vector3(5, 1, 0);
+  assert.equal(host.sync.mimic(at), false, 'nobody has said anything');
+  h.director.out.add(id);
+  talks.add(id);
+  await step(3);
+  assert.equal(host.sync.mimic(at), false, 'the dead do not count');
+  h.director.out.clear();
+  await step(2);
+  h.director.out.add(id);
+  h.director.out.add(host.session.id);
+  await step(2);
+  assert.equal(copied.self, false);
+  assert.equal(host.sync.mimic(at), true, 'but it remembers what they said before');
+  assert.deepEqual(played, [[id, 5]]);
+  assert.equal(guest.sync.mimic(at), false, 'only the host says when');
+});
+
 test("a nail comes out for the one who pulls it at once, and only ever out of a door's boards", async () => {
   const { guest, h, g, step } = await twoInTheCabin();
   for (const level of [h, g]) for (const e of level.entrances) e.boards[0] = level.items[1];
@@ -692,22 +749,20 @@ test("a monster's noise says whose it is, so that it stays with it on every head
   for (const level of [h, g]) {
     const monster = () => ({ root: new THREE.Group(), state: 'away', _wanted: 'Idle', seq: 0, play() {}, animate() {}, _sounds() {} });
     level.director.creatures = [monster(), monster()];
-    level.director.teammate = { group: new THREE.Group(), hand: new THREE.Object3D() };
   }
   g.mirror.creatureBufs = []; // (nothing of them is drawn here)
   g.mirror.update = () => {};
   guest.sync._play = (name, pos, { of, low }) => heard.push([name, of, low]);
-  const { creatures, teammate } = h.director, at = new THREE.Vector3(1, 1, 1);
+  const { creatures } = h.director, at = new THREE.Vector3(1, 1, 1);
   host.ctx.sfx.play('hollow_strike', at, { of: creatures[1] });
   host.ctx.sfx.play('hollow_falls', at, { of: creatures[0], low: true });
-  host.ctx.sfx.play('teammate', at, { of: teammate });
   host.ctx.sfx.play('board_hit', at);
   await step(1);
   await new Promise((r) => setTimeout(r, 250));
   const theirs = g.director;
-  assert.deepEqual(heard.map(([name]) => name), ['hollow_strike', 'hollow_falls', 'teammate', 'board_hit']);
-  assert.deepEqual(heard.map(([, of]) => of), [theirs.creatures[1], theirs.creatures[0], theirs.teammate, null]);
-  assert.deepEqual(heard.map(([,, low]) => low), [false, true, false, false]);
+  assert.deepEqual(heard.map(([name]) => name), ['hollow_strike', 'hollow_falls', 'board_hit']);
+  assert.deepEqual(heard.map(([, of]) => of), [theirs.creatures[1], theirs.creatures[0], null]);
+  assert.deepEqual(heard.map(([,, low]) => low), [false, true, false]);
 });
 
 test("what's packed away isn't there on any headset, and turns up where it is when it's taken out", async () => {

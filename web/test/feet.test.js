@@ -19,10 +19,10 @@ function legs(opts) {
   const walk = [0, 0.5].map((front, i) => ({ front, x: i ? 0.15 : -0.15, z: 0, ankle: ANKLE, ahead: 0.14, below: 0.08, flat: new THREE.Quaternion(), toeFlat: null }));
   const feet = new Feet(root, body, pairs, walk, opts);
   /** One frame: the clips would pose the legs afresh, then the feet are placed. */
-  const step = (dt, speed, rate, phase) => {
+  const step = (dt, speed, rate, phase, ground) => {
     for (const l of pairs) for (const b of [l.hip, l.knee, l.foot]) b.quaternion.identity();
     feet.height = 0;
-    feet.update(dt, { walk: phase, rate, speed, moving: speed > 0 ? 1 : 0, on: true, groundAt: () => 0 });
+    feet.update(dt, { walk: phase, rate, speed, moving: speed > 0 ? 1 : 0, on: true, groundAt: () => 0, ...ground });
     root.updateMatrixWorld(true);
   };
   return { root, feet, step };
@@ -57,6 +57,43 @@ test('walking, a foot on the ground stays on its spot, and the leg reaches it', 
     assert.ok(Math.abs(landings - strides * 2) <= 2, `two steps a stride (${landings} in ${strides.toFixed(1)} strides)`);
     for (const n of down) assert.ok(n / frames > 0.45 && n / frames < 0.72, 'each foot is down about half the time and a bit');
   }
+});
+
+test('up a slope its feet lie on that, and stay where they are put', () => {
+  const { root, feet, step } = legs(), dt = 1 / 72, steep = 0.45, normal = new THREE.Vector3(0, Math.cos(steep), Math.sin(steep)), up = new THREE.Vector3();
+  const ground = { groundAt: (x, z) => -z * Math.tan(steep), lies: (x, z, q) => q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), steep) };
+  const was = feet.feet.map(() => null);
+  let phase = feet.first, flatly = 0;
+  for (let i = 0; i < 20; i++) step(dt, 0, 0, 0, ground);
+  for (let t = 0; t < 6; t += dt) {
+    root.position.z -= 0.9 * dt;
+    root.position.y = ground.groundAt(0, root.position.z);
+    phase = (phase + 0.9 / 1.1 * dt) % 1;
+    step(dt, 0.9, 0.9 / 1.1, phase, ground);
+    feet.feet.forEach((f, i) => {
+      if (!f.air) {
+        if (was[i]) assert.ok(f.pos.distanceTo(was[i]) < 1e-9, 'it does not slide');
+        assert.ok(at(f.foot).distanceTo(f.aim) < 0.02, `the leg reaches it (${at(f.foot).distanceTo(f.aim).toFixed(3)} m off)`);
+        if (f.roll === 0) {
+          flatly++;
+          assert.ok(up.set(0, 1, 0).applyQuaternion(f.foot.getWorldQuaternion(new THREE.Quaternion())).angleTo(normal) < 0.02, 'flat on the slope');
+          assert.ok(Math.abs(at(f.foot).dot(normal) - ANKLE) < 0.02, `its ankle ${at(f.foot).dot(normal).toFixed(3)} m off it`);
+        }
+      }
+      was[i] = f.air ? null : f.pos.clone();
+    });
+  }
+  assert.ok(flatly > 200, `${flatly} frames of it flat down`);
+});
+
+test('getting up onto its feet it goes on from where they had hold', () => {
+  const { root, feet, step } = legs(), spots = [new THREE.Vector3(-0.3, 5, 0.1), new THREE.Vector3(0.25, 5, -0.2)];
+  root.position.y = 2;
+  feet.plant(spots, () => 2);
+  step(1 / 72, 0, 0, 0, { groundAt: () => 2 });
+  feet.feet.forEach((f, i) => assert.ok(f.air || Math.hypot(f.pos.x - spots[i].x, f.pos.z - spots[i].z) < 1e-9, 'there to begin with'));
+  for (let i = 0; i < 150; i++) step(1 / 72, 0, 0, 0, { groundAt: () => 2 });
+  for (const f of feet.feet) assert.ok(!f.air && f.pos.y === 2 && Math.hypot(f.pos.x - at(f.hip).x, f.pos.z - at(f.hip).z) < 0.25, 'and then it stands square');
 });
 
 test('the knees bend forward, never back', () => {

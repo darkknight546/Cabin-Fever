@@ -25,11 +25,15 @@ export const SOUND_FILES = {
   hollow_screech: many('screams', ['screech_1', 'screech_2', 'screech_3']),
   hollow_yelp: many('screams', ['yelp_1', 'yelp_2', 'yelp_3', 'yelp_4']),
   hollow_falls: many('monster', ['body_fall']),
+  // Any of them, on the outside of the cabin's wall and up on its roof
+  wall_grip: many('crawler', ['scrape_1', 'scrape_2', 'scrape_3', 'scrape_4']),
+  roof_step: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']),
   // The Stilt
   stilt_spotted: many('ambience', ['ghost_wail_distant']),
   stilt_near: [...many('ambience', ['tree_creak']), ...many('murmurs', ['ghost_breath', 'horror_breathing'])],
   stilt_hurt: many('murmurs', ['ghost_breath', 'horror_breathing']),
-  stilt_howl: many('monster', ['stilt_howl_1']), // it has heard someone running...
+  stilt_listens: many('ambience', ['tree_creak']), // it has stopped: was that somebody running?
+  stilt_howl: many('monster', ['stilt_howl_1']), // it was...
   stilt_rage: many('monster', ['stilt_howl_2', 'stilt_howl_3']), // ...and it's after them
   creature_step: many('footsteps', ['footstep_1', 'footstep_2', 'footstep_3', 'footstep_4', 'footstep_5', 'footstep_6']),
   // The crawler (from night 3)
@@ -47,7 +51,7 @@ export const SOUND_FILES = {
   // Events
   knock: many('stingers', ['hit_very_bassy_1']),
   door_rattle: many('stingers', ['hit_very_bassy_2']),
-  teammate: many('murmurs', ['demon_voice_1', 'demon_voice_2', 'demon_voice_3', 'demon_voice_4']),
+  voice_outside: many('murmurs', ['demon_voice_1', 'demon_voice_2', 'demon_voice_3', 'demon_voice_4']), // with nobody's to copy
   power_off: many('generator', ['power_down']),
   phase_change: many('stingers', ['hit_high_1', 'hit_high_9']),
   defeat: many('ambience', ['low_rumble']),
@@ -192,7 +196,7 @@ export const LAKE_SOUNDS = Object.keys(SOUND_FILES).slice(Object.keys(SOUND_FILE
 
 // Loaded first, in the background, so the first ones aren't silent.
 const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
-  'stilt_spotted', 'stilt_howl', 'stilt_rage', 'hollow_hurt', 'hollow_screech', 'hollow_yelp', 'hollow_falls', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt',
+  'stilt_spotted', 'stilt_howl', 'stilt_rage', 'hollow_hurt', 'hollow_screech', 'hollow_yelp', 'hollow_falls', 'wall_grip', 'roof_step', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt',
   'crawler_screech', 'crawler_shriek', 'crawler_hiss', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
@@ -205,15 +209,15 @@ const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'crea
 // A monster has only the one throat. What comes out of it, and how much that matters: the next thing it says
 // cuts off the last, but it doesn't start to mutter in the middle of a screech.
 const THROAT = {
-  hollow_near: 1, stilt_near: 1, crawler_near: 1, teammate: 1, spider_doll: 1,
-  hollow_strike: 2, reach: 2, crawler_laugh: 2, crawler_hiss: 2, stilt_spotted: 2,
+  hollow_near: 1, stilt_near: 1, crawler_near: 1, spider_doll: 1,
+  hollow_strike: 2, reach: 2, crawler_laugh: 2, crawler_hiss: 2, stilt_spotted: 2, stilt_listens: 2,
   hollow_hurt: 3, crawler_hurt: 3, stilt_hurt: 3, spider_hiss: 3, hollow_yelp: 4, stilt_rage: 4, stilt_howl: 5, crawler_shriek: 5, hollow_screech: 5, crawler_screech: 5,
 };
 // How far off a monster can still be heard, metres. It's at its full loudness up to a CLOSE one.
 const CLOSE = 5, HEARD = 28;
 const CARRIES = {
   creature_step: 20, crawler_step: 20, hollow_near: 16, crawler_near: 16, stilt_near: 24, spider_tap: 10, spider_doll: 13, spider_hiss: 18,
-  crawler_laugh: 40, stilt_spotted: 45, stilt_rage: 60, stilt_howl: 130, hollow_yelp: 40, hollow_screech: 50, crawler_screech: 50, crawler_shriek: 50,
+  crawler_laugh: 40, stilt_spotted: 45, stilt_listens: 45, stilt_rage: 60, stilt_howl: 130, hollow_yelp: 40, hollow_screech: 50, crawler_screech: 50, crawler_shriek: 50,
 };
 const { max, min, hypot, floor } = Math;
 const smooth = (t) => t * t * (3 - 2 * t);

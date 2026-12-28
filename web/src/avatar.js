@@ -77,8 +77,7 @@ export class PlayerAvatar {
     this.root.name = local ? 'avatar-local' : 'avatar';
     parent.add(this.root);
     this.voice = { level: 0, mood: 'neutral', strength: 0, tone: 0 };
-    this.steady = false; // true: its eyes glow without a flicker, and never blink
-    this.dead = false;   // it has been caught
+    this.dead = false; // it has been caught
     this.bodyYaw = null;
     this.pose = {
       head: { pos: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion() },
@@ -185,7 +184,6 @@ export class PlayerAvatar {
       this.root.updateWorldMatrix(true, true);
       this.bone('Head').attach(between);
       this.eyes = new Eyes(eyesMesh, between, wings);
-      this.eyes.steady = this.steady;
     }
     if (this.layer !== null) this.root.traverse((o) => o.layers.set(this.layer));
   }
