@@ -127,3 +127,22 @@ test('what is left of the church stands in deep water, off the dock, and you can
   const hit = g.ctx.world.sphereCast(V(STEEPLE.x - 5, WATER + 0.3, STEEPLE.z), 0.05, V(1, 0, 0), 10);
   assert.ok(hit, 'it is solid');
 });
+
+test('what the mist hides from you nobody looks at: the Stilt comes on through it, till you can make it out', async () => {
+  const g = await game({ night: 2, seed: 5 }), { level, player, director: { stilt } } = g, yaw = Math.atan2(onDock(12)[0] - onDock(0)[0], onDock(12)[1] - onDock(0)[1]); // (back to the bank)
+  g.quiet('midnight');
+  const seen = (x, y, z) => {
+    stilt.root.visible = true;
+    stilt.root.position.set(x, y, z);
+    stilt.root.updateMatrixWorld(true);
+    return stilt.seen({ heads: [{ id: 'me', pos: player.headPos, dir: player.headDir }], sight: 30, world: g.ctx.world });
+  };
+  const [x, z] = onDock(12.2);
+  g.stand(V(x, DOCK.top + 1.5, z), yaw);
+  assert.ok(player.headDir.dot(V(onDock(0)[0] - x, 0, onDock(0)[1] - z).normalize()) > 0.99, 'you look back along the dock');
+  const along = (d) => { const [sx, sz] = onDock(12.2 - d); return seen(sx, DOCK.top, sz); };
+  assert.deepEqual([2, 2.6, 5, 7, 11].map(along), [true, true, false, false, false]);
+  // The mist is the same for everybody, wherever whoever runs the game is; and in the yard there's none.
+  g.stand(V(0, 1.5, 20), 0);
+  assert.ok(seen(0, 0, 12) && seen(1, 0, 9), 'in the yard');
+});

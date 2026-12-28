@@ -356,6 +356,7 @@ export class Walker {
       _v.copy(top).sub(pos);
       const d = _v.length();
       if (d > ctx.sight || _v.dot(dir) < 0.82 * d) return false; // within about 35 degrees
+      if (this.level.lake?.hides(pos, top)) return false; // (then nobody would know why it stands still)
       return !segmentBlocked(ctx.world, pos, top, canHide) || !segmentBlocked(ctx.world, pos, _w.copy(this.root.position).setY(this.root.position.y + this.kind.hips), canHide);
     });
   }
