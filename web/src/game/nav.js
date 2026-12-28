@@ -128,12 +128,13 @@ function inTheWay(from, aim, to, obstacles, body, skip) {
  * Where to make for on the way to a spot, so as to go round whatever stands in between: tree trunks,
  * rocks, and fallen logs, which are rows of round things. Whatever stands too close together to pass
  * between is gone round as one lump, from end to end, so it never gets caught in the middle of it.
- * Call it every frame: it hugs its way round, and holds on to the side it chose.
+ * Call it every frame: it hugs its way round, and holds on to the side it chose. But only as long as it's on its way
+ * round: once it has turned back, or comes by again, that side may be the far one, or the one with a wall behind it.
  * @param from       {x, z} where it is
  * @param to         {x, z} where it's going
  * @param obstacles  [{x, z, r}] round things near it
  * @param body       how much room it needs either side
- * @param memo       {lump, side}: kept by the caller from frame to frame
+ * @param memo       {lump, side, way, x, z}: kept by the caller from frame to frame
  * @param out        {x, z} to fill in and return
  */
 export function dodge(from, to, obstacles, body, memo, out = { x: 0, z: 0 }) {
@@ -163,9 +164,9 @@ export function dodge(from, to, obstacles, body, memo, out = { x: 0, z: 0 }) {
     // already, unless the other side has become far shorter.
     let side = left - way < way - right ? 1 : -1;
     if (pass === 0) {
-      if (memo.lump?.some((o) => lump.includes(o)) && Math.abs(left + right - way * 2) < 1.2) side = memo.side;
-      memo.lump = lump;
-      memo.side = side;
+      const going = memo.lump?.some((o) => lump.includes(o)) && Math.hypot(from.x - memo.x, from.z - memo.z) < 1 && Math.cos(way - memo.way) > 0.5;
+      if (going && Math.abs(left + right - way * 2) < 1.2) side = memo.side;
+      Object.assign(memo, { lump, side, way, x: from.x, z: from.z });
     }
     const end = side > 0 ? atLeft : atRight, away = Math.hypot(end.x - from.x, end.z - from.z), room = end.r + body + SPARE;
     const far = Math.max(0.6, Math.sqrt(Math.max(0, away * away - room * room)));

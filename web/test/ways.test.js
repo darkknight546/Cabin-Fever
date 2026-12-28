@@ -4,22 +4,24 @@ import assert from 'node:assert/strict';
 import { dodge, FloorMap, Ways } from '../src/game/nav.js';
 import { layoutForest, walkingRound } from '../src/levels/forest-layout.js';
 import { seeded } from '../src/levels/build.js';
+import { game, V } from './whole.js';
 
 /**
  * Walk a point from a to b the way a monster would, steering by dodge(). Returns the closest it came to
- * each thing. near(p): the things round about, if there are too many to look at them all.
+ * each thing. near(p): the things round about, if there are too many to look at them all. memo: from its last walk.
  */
-function walk(from, to, things, body = 0.4, near = () => things) {
-  const p = { ...from }, memo = {}, out = { x: 0, z: 0 }, closest = things.map(() => Infinity);
+function walk(from, to, things, body = 0.4, near = () => things, memo = {}) {
+  const p = { ...from }, out = { x: 0, z: 0 }, closest = things.map(() => Infinity), trail = [];
   let steps = 0, gone = 0;
   while (Math.hypot(to.x - p.x, to.z - p.z) > 0.1 && steps++ < 5000) {
     dodge(p, to, near(p), body, memo, out);
     const d = Math.hypot(out.x - p.x, out.z - p.z), s = Math.min(d, 0.04) / d;
     p.x += (out.x - p.x) * s; p.z += (out.z - p.z) * s;
     gone += Math.min(d, 0.04);
+    trail.push({ ...p });
     things.forEach((o, i) => { closest[i] = Math.min(closest[i], Math.hypot(o.x - p.x, o.z - p.z) - o.r); });
   }
-  return { arrived: steps < 5000, closest, gone, end: p };
+  return { arrived: steps < 5000, closest, gone, end: p, trail };
 }
 
 test('it goes round a trunk in its way, not through it, and not far out of its way', () => {
@@ -28,6 +30,45 @@ test('it goes round a trunk in its way, not through it, and not far out of its w
     assert.ok(arrived);
     assert.ok(closest[0] > 0.35, `room to spare: ${closest[0].toFixed(2)} m`);
     assert.ok(gone < 13, `${gone.toFixed(1)} m for a 12 m walk`);
+  }
+});
+
+test('past something that stands against a wall, and back again: always by the side that is open', () => {
+  const chimney = { x: 0, z: 0, r: 0.45 }; // (and the wall runs along behind it, at x 0.3)
+  for (const x of [-0.35, -0.6]) {
+    const memo = {};
+    for (const z of [3, -3, 3, -3]) {
+      const { arrived, trail } = walk({ x, z: -z }, { x, z }, [chimney], 0.4, undefined, memo);
+      assert.ok(arrived);
+      assert.ok(trail.every((p) => p.x < 0), `on its way to z ${z} it keeps this side of it`);
+    }
+  }
+  // And when it comes by again later on, it has forgotten which side that was.
+  const memo = {};
+  walk({ x: -3, z: -0.3 }, { x: 3, z: -0.3 }, [chimney], 0.4, undefined, memo);
+  walk({ x: 3, z: -4 }, { x: -3, z: -4 }, [chimney], 0.4, undefined, memo);
+  assert.ok(walk({ x: -3, z: 0.3 }, { x: 3, z: 0.3 }, [chimney], 0.4, undefined, memo).trail.every((p) => p.z > 0), 'the shorter way round');
+});
+
+test('after somebody who runs to and fro past the chimney of the cabin, nothing comes through its wall', async () => {
+  const g = await game({ night: 3 }), { level, director } = g, you = { id: null, pos: V(0, 0.65, 0), dir: V(0, 0, -1), me: true };
+  g.quiet('midnight');
+  Object.assign(director, { _heads: () => [you], _caught() {} });
+  level._setDoorOpen(g.way('front-door'), 1); // (it hasn't been locked out)
+  for (const cr of [director.attackers[0], director.crawler]) {
+    const ends = [V(-6.2, 0.65, 5.6), V(-6.2, 0.65, -2.5)], p = cr.position;
+    let turns = 0;
+    you.pos.copy(ends[0]);
+    cr._comeFrom(V(-6.2, 0, -2.5), you.pos);
+    cr.gotIn = true;
+    if (cr === director.crawler) cr._chase(you); else cr._pursue();
+    for (let i = 0; i < 24 * 40; i++) {
+      director.update(1 / 40);
+      if (Math.hypot(p.x - you.pos.x, p.z - you.pos.z) < 1.5) you.pos.copy(ends[++turns % 2]);
+      assert.ok(level.outside(p) > 0.5, `${cr.state} at ${p.x.toFixed(2)}, ${p.z.toFixed(2)}, after ${turns} turns`);
+    }
+    assert.ok(turns >= 4, `it has turned round ${turns} times`);
+    cr.hide();
   }
 });
 
