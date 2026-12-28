@@ -28,7 +28,7 @@ const DEEP = 2.4;             // metres of water that there have to be for somet
 const GRIP = { pull: 3.2, days: 3.4, kick: 1.7, kicks: { day: 3, night: 7 }, back: [13, 24] };
 const DROWNS = 1.6;           // seconds it takes to go black
 const LATE = 3;               // ...and how long you wait for word from whoever runs the game that you're dead
-const BUBBLES = 48;
+const BUBBLES = 48, BUBBLE = 0x9fc4b4;
 const PALE = '#9fd8c4', RED = '#ff5040';
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
@@ -257,17 +257,20 @@ export class Swim {
     this.bits = Array.from({ length: BUBBLES }, () => ({ p: new THREE.Vector3(0, -1e3, 0), v: 0, sway: 0 }));
     this.spots = new Float32Array(BUBBLES * 3).fill(-1e3);
     this.free = 0;
+    // Air, seen from below: a thin skin with what light there is along the top of it.
     const c = document.createElement('canvas'), geo = new THREE.BufferGeometry();
     c.width = c.height = 16;
     const g = c.getContext('2d');
-    g.strokeStyle = '#fff'; g.lineWidth = 2;
-    g.beginPath(); g.arc(8, 8, 5.5, 0, 7); g.stroke();
-    g.fillStyle = 'rgba(255,255,255,0.25)'; g.fill();
-    g.fillStyle = '#fff'; g.fillRect(5, 4, 3, 3);
+    g.beginPath(); g.ellipse(8, 8.5, 6.5, 5.5, 0, 0, 7); g.fillStyle = 'rgba(255,255,255,0.10)'; g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.28)'; g.stroke();
+    g.beginPath(); g.ellipse(8, 8.5, 6.5, 5.5, 0, 3.4, 5.7); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.5; g.stroke();
     const map = new THREE.CanvasTexture(c);
     map.magFilter = THREE.NearestFilter;
     geo.setAttribute('position', new THREE.BufferAttribute(this.spots, 3));
-    this.mesh = new THREE.Points(geo, new THREE.PointsMaterial({ map, color: 0x9fc4b4, size: 0.035, transparent: true, opacity: 0.6, depthWrite: false, fog: false }));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(BUBBLES).map(() => 0.3 + 0.9 * random() ** 2), 1));
+    const mat = new THREE.PointsMaterial({ map, color: BUBBLE, size: 0.034, transparent: true, opacity: 0.6, depthWrite: false, fog: false });
+    mat.onBeforeCompile = (shader) => { shader.vertexShader = `attribute float aSize;\n${shader.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = size * aSize;')}`; };
+    this.mesh = new THREE.Points(geo, mat);
     this.mesh.name = 'bubbles';
     this.mesh.frustumCulled = this.mesh.visible = false;
     this.mesh.renderOrder = 5;
@@ -288,6 +291,7 @@ export class Swim {
 
   _show(dt) {
     if (!this.mesh.visible) return;
+    this.mesh.material.color.setHex(BUBBLE).multiplyScalar(1 - 0.8 * this.level.director.dark);
     let any = false;
     this.bits.forEach((b, i) => {
       if (b.p.y < -100) return;
