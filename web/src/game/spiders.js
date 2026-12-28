@@ -51,6 +51,7 @@ const NESTS = [
 ];
 
 const CARRY = { small: 7, big: 9 }; // metres off that there's something to hear of them
+const CEILING = 2.4;                // how loud all the small ones together are over your head, before they come down
 const HISSES = ['stir', 'rear', 'hurt']; // when a big one lets you hear what it thinks of you
 const TIE = 1.2, HURRY = 6;         // milliseconds a frame spent on the ways through the house, with nobody waiting for them, and once they're awake
 const LOOK_AGAIN = 0.45;            // seconds until the ways to everybody are worked out afresh
@@ -357,10 +358,10 @@ export class Spiders {
 
   // ---------- what there is to hear and feel of them ----------
 
-  /** How much the small ones rustle that are still in their places: more and more of it, until they set off. */
+  /** How much the small ones rustle that are still in their places, 0 to 1: it swells evenly, until they set off. */
   get rustle() {
     const { stage, since } = this;
-    return stage === 'restless' ? 0.6 * min(1, since / WAKES) : stage === 'stir' ? 1 : stage === 'come' ? max(0, 1 - since / 4) : 0;
+    return stage === 'restless' ? 0.1 * 10 ** min(1, since / WAKES) : stage === 'stir' ? 1 : stage === 'come' ? max(0, 1 - since / 4) : 0;
   }
 
   _heard(dt) {
@@ -371,16 +372,17 @@ export class Spiders {
     if (this.ticks <= 0) {
       this.ticks = 0.12;
       // The rustle of all the small ones near you comes from the middle of them, the nearest counting for most.
-      let all = 0, n = 0;
+      let all = 0, about = 0, abed = 0;
       const mid = _v.set(0, 0, 0);
       for (const m of list) {
         const stirs = m.is ? 1 : rustle, d = m.climber.pos.distanceTo(ear);
         if (!stirs || d > CARRY.small) continue;
         const k = stirs / (0.4 + d * d);
-        mid.addScaledVector(m.climber.pos, k); all += k; n += m.is ? 1 / 45 : stirs / 120;
+        mid.addScaledVector(m.climber.pos, k); all += k;
+        if (m.is) about++; else abed++;
       }
       if (all) this.rustles.copy(mid.divideScalar(all));
-      sfx.loop('spider_swarm', min(1, n), 0.5, this.rustles);
+      sfx.loop('spider_swarm', min(1, about / 45) + CEILING * rustle * abed / list.length, 0.5, this.rustles);
       this.close = this.bigs.filter((b) => b.awake).map((b) => ({ b, d: b.doll.pos.distanceTo(ear) })).sort((x, y) => x.d - y.d).slice(0, 2); // the two you hear most of
       const { b: near, d: far } = this.close[0] ?? { b: null, d: CARRY.big };
       if (near) this.shrills.copy(near.doll.head);
@@ -389,7 +391,7 @@ export class Spiders {
     if (this.runs <= 0) {
       this.runs = rand(0.12, 0.4);
       const m = list[floor(random() * list.length)];
-      if ((m.is || random() < 0.5 * rustle) && m.climber.pos.distanceTo(ear) < 4) sfx.play('spider_scurry', m.climber.pos, { volume: 0.5, rate: rand(0.95, 1.25) });
+      if ((m.is || random() < rustle) && m.climber.pos.distanceTo(ear) < 4) sfx.play('spider_scurry', m.climber.pos, { volume: 0.5, rate: rand(0.95, 1.25) });
     }
     for (const { b, d } of this.close ?? []) { // their feet
       b.quiet = (b.quiet ?? 0) - dt;
