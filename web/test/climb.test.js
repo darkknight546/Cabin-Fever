@@ -14,7 +14,7 @@ const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** The cabin in the middle of the night, with nothing about. Only the monsters are run: you are wherever `me` is put. */
 async function night(opts = {}) {
-  const g = await game({ night: 4, seed: 9, ...opts }), { level, director: d, player, told } = g, me = player.headPos;
+  const g = await game({ night: 4, seed: 9, ...opts }), { level, director: d, player, heard } = g, me = player.headPos;
   g.quiet('midnight');
   const at = (x, z, y = 9) => V(x, level.groundAt(x, z, y), z); // (up on the roof, or with y = 1 down on the ground)
   const on = (p) => { const q = level.roof.spot(p, 0, { x: 0, z: 0 }); return q.x === p.x && q.z === p.z ? p.y > level.roof.top(p.z).y - 0.02 : null; }; // on it, or under it, or neither
@@ -28,12 +28,13 @@ async function night(opts = {}) {
     ridge: 0, slope: 1.4,                      // up at the top, and on the way down from there to the front
     /** You're on the roof here, or (y = 1) on the ground. */
     be: (x, z, y = 9) => me.copy(at(x, z, y)).setY(me.y + EYES),
-    /** One of them that has been in the cabin: here, and after you. */
+    /** One of them that has been in the cabin (the crawler has left the front door open behind it): here, and after you. */
     send(kind, x, z, y = 1) {
       for (const c of d.creatures) c.hide();
-      d.clock.state = 'running'; d.powerOn = true; d.climbed = -1e9;
+      d.clock.state = 'running'; d.powerOn = true;
       d.out.clear(); d.lingered.clear();
-      told.length = 0;
+      heard.length = 0;
+      g.way('front-door').model.openness = kind === 'crawler' ? 1 : 0;
       const cr = kind === 'crawler' ? d.crawler : d.attackers[0];
       cr._comeFrom({ x, z }, me);
       cr.root.position.copy(at(x, z, y));
@@ -216,7 +217,7 @@ test('everybody else in the match sees it climb the same wall just as well, and 
 });
 
 test('from the yard and from inside the cabin, it comes and gets you up there', () => {
-  const { level, d, told } = here;
+  const { level, d, heard } = here;
   for (const kind of KINDS) {
     for (const [x, z, where] of [[here.beside(2.5), here.yard, 'the yard'], [1.4, 0.8, 'inside']]) {
       here.be(0.5, here.porch); // out on the porch's roof: the far side of the cabin from where they climb up
@@ -226,7 +227,7 @@ test('from the yard and from inside the cabin, it comes and gets you up there', 
       const did = here.run(cr, 60, () => { if (inside && !out && cr.state === 'climb') out = 'window'; if (inside && !out && !level.isInside(cr.position)) out = 'door'; });
       assert.equal(d.clock.state, 'lost', `${kind} from ${where}: ${did}`);
       assert.equal(d.clock.lostReason, `${kind === 'crawler' ? 'The crawler' : 'A Hollow'} got you up on the roof.`);
-      assert.ok(did.includes('clamber') && told.includes('It is climbing up after you!'), 'you hear that it is coming');
+      assert.ok(did.includes('clamber') && heard.includes('wall_grip'), 'you hear that it is coming');
       if (inside) assert.equal(out, kind === 'crawler' ? 'door' : 'window', 'it goes out the way its kind does');
     }
   }
@@ -238,8 +239,8 @@ test('with one of you up there and one inside, it makes up its mind', () => {
   for (const kind of KINDS) {
     for (const [x, z] of [[here.beside(1), 1.5], [1.2, here.behind(2.2)], [-here.beside(1.5), 2], [0, here.yard]]) {
       const cr = here.send(kind, x, z);
-      let after = cr.after, turns = -1;
-      const did = here.run(cr, 40, () => { if (cr.after !== after) { turns++; after = cr.after; } return d.out.size > 0; });
+      let after = null, turns = -1;
+      const did = here.run(cr, 40, () => { if (cr.after && cr.after !== after) { turns++; after = cr.after; } return d.out.size > 0; });
       assert.ok(d.out.size === 1 && turns <= 1, `${kind} from ${x}, ${z}: ${turns} times, ${did.length > 12 ? 'on and on' : did}`);
       cr.hide();
     }
@@ -329,6 +330,7 @@ test('there is one of them to a stretch of wall: the next takes another, and wit
     cr.gotIn = true;
     if (cr === third) cr._chase(d.living()[0]); else { cr.strikeEvery = 2; cr._pursue(); }
   }
+  here.way('front-door').model.openness = 1;
   let most = 0;
   here.run(first, 8, () => {
     const on = all.map((c) => c.wall).filter(Boolean);

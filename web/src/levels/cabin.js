@@ -20,6 +20,7 @@ import { Fishing } from '../game/rod.js';
 import { Swim } from '../game/swim.js';
 import { Spiders } from '../game/spiders.js';
 import { Director } from '../game/director.js';
+import { knows, learned } from '../game/lessons.js';
 import { loadProp } from '../models.js';
 import { FloorMap, Storeys, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
@@ -102,6 +103,15 @@ const WALLS = {
   back: { along: 'x', fixed: -HALF_Z, normal: new THREE.Vector3(0, 0, -1), from: -HALF_X, to: HALF_X },
   left: { along: 'z', fixed: -HALF_X, normal: new THREE.Vector3(-1, 0, 0), from: -HALF_Z, to: HALF_Z },
   right: { along: 'z', fixed: HALF_X, normal: new THREE.Vector3(1, 0, 0), from: -HALF_Z, to: HALF_Z },
+};
+
+/** What there is to learn on a night (see teach). xr: in a headset, and not on a keyboard. */
+const LESSONS = {
+  boards: () => 'There are planks in the orange crates out in the woods. Hold one up to a window, let go, and hit the nail at each end. Press B for your hammer.',
+  generator: (xr) => `Follow the wire from behind the cabin to the generator and pull its lever all the way down. Press ${xr ? 'B' : 'T'} for your flashlight and shake it. Do not run out there.`,
+  lock: () => 'When you hear scraping at a lock, flick the little switch beside that door, or throw the bolt home again.',
+  shove: () => 'Put both hands on the door and shove it shut. Then throw the bolt.',
+  dead: () => 'Until sunrise you can go about and look on. Only others who are dead can hear you.',
 };
 
 const FLASH = new THREE.Color(0xf2f6ff), SPARK = new THREE.Color(0xa9c6ff);
@@ -363,6 +373,7 @@ export class CabinLevel extends Level {
       y0, y1: y0 + ph, reach: w - 0.03,
       boltT: 0, moved: 0, creak: 0, jiggle: 0, refused: 0, near: false, labelText: '', ajar: false,
       shove: 0, // how hard your own hands are pushing it shut against something (see SHOVE)
+      strained: 0, // (for a moment after they were, seconds)
       picked: 0, pickedTo: 0, jerk: 0, // how far the crawler has got with the bolt: 0 it's home, 1 it's drawn back
       lock: pivot.position.clone().addScaledVector(e.along, dir * LOCK.along).addScaledVector(e.normal, pd / 2).setY(LOCK.y),
     };
@@ -466,6 +477,7 @@ export class CabinLevel extends Level {
   workBolt(e, local = true) {
     const d = e.door;
     if (!e.model.locked || !(d.picked > 0)) return this.toggleLock(e, local);
+    if (local) learned('lock');
     d.picked = 0;
     this.ctx.sfx.play('door_lock', d.knob.getWorldPosition(_k));
     if (!this.mirror) this.director.crawler.shutOut(e);
@@ -523,6 +535,7 @@ export class CabinLevel extends Level {
       const d = e.door, m = e.model, leaning = crawler.leansOn(e);
       let near = false;
       const knob = d.knob.getWorldPosition(_k).clone();
+      d.strained = d.shove > 0 ? 0.5 : Math.max(0, d.strained - dt);
       d.shove = 0;
       if (e.desktopHeld && !player.watching) {
         if (leaning) d.shove = SHOVE.keys;
@@ -615,6 +628,7 @@ export class CabinLevel extends Level {
     else if (d.swung && m.openness < 0.012) {
       d.swung = false;
       for (const h of player.hands) if (h.loco.through === d.collider) player.buzz(h, 1, 120);
+      if (d.strained > 0) learned('shove'); // (whatever pushed at it from out there)
     }
   }
 
@@ -922,6 +936,7 @@ export class CabinLevel extends Level {
   _yourself(dt) {
     const { player, sfx } = this.ctx, { clock, out } = this.director;
     const dead = clock.state === 'running' && out.has(player.id);
+    this._lesson();
     if (dead !== player.watching) {
       player.setWatching(dead, dead ? this._letsBy() : []);
       this.passing = clock.state === 'lost' ? 0 : DARK; // (the defeat screen has it from here)
@@ -934,10 +949,8 @@ export class CabinLevel extends Level {
     }
     if (!(this.passing > 0) || (this.passing -= dt) > 0) return;
     if (!dead || !this.isInside(player.headPos)) player.teleport(this.spawn);
-    this.forYou(() => {
-      player.fadeTo(0, 1);
-      if (dead) player.banner('YOU ARE DEAD', 'You can go about and look on, but only the dead can hear you. You are back at sunrise, if somebody lives.', '#ff8a70');
-    });
+    this.forYou(() => player.fadeTo(0, 1));
+    if (dead) this.teach('dead'); else learned('dead');
   }
 
   /** You've drowned at night. (A guest's game asks the host's.) */
@@ -1098,7 +1111,6 @@ export class CabinLevel extends Level {
       if (b) b.shake = 0.3;
     } else if (res.type === 'reach') {
       by?.say('reach');
-      this.ctx.player.banner('', `Something is reaching in the ${e.name}!`, '#ff8a70');
     }
     // Feel it through your hands if you're touching that entrance.
     for (const h of this.ctx.player.hands) {
@@ -1286,6 +1298,7 @@ export class CabinLevel extends Level {
       const { entrance: e, index: i } = board.slot, nail = board.nailAt(blow.point, blow.normal);
       if (nail >= 0 && !(board.home & (1 << nail))) {
         this._nail(e, i, nail);
+        learned('boards');
         this.nailed = this.director.time;
         player.buzz(hand, 1, 60);
         return;
@@ -1308,9 +1321,19 @@ export class CabinLevel extends Level {
   }
 
   /** A word for you alone (the others don't see it). */
-  tell(text) {
-    const say = ['', text, '#ffd9a0'];
-    if (this.ctx.net) this.ctx.net.bannerFor(null, ...say); else this.ctx.player.banner(...say);
+  tell(text) { this.forYou(() => this.ctx.player.banner('', text, '#ffd9a0')); }
+
+  /**
+   * How something is done, a line in front of you alone: only until you've done it once (lessons.js), and as soon as there's
+   * anything to be seen. That's all the game ever says to you. What goes on out there you hear and see for yourself.
+   */
+  teach(lesson) { if (Object.hasOwn(LESSONS, lesson) && !knows(lesson)) this.lesson = lesson; }
+
+  _lesson() {
+    const { player, renderer } = this.ctx;
+    if (!this.lesson || player.fade.material.opacity > 0.5) return;
+    this.tell(LESSONS[this.lesson](!!renderer?.xr?.isPresenting));
+    this.lesson = null;
   }
 
   /** Something that's for this headset alone: nobody else sees or hears it. */
@@ -1346,7 +1369,7 @@ export class CabinLevel extends Level {
           if (d < bestD) { best = [e, i]; bestD = d; }
         }
       });
-      if (best) { this._nail(...best, best[0].model.nailOut(best[1])); return; }
+      if (best) { this._nail(...best, best[0].model.nailOut(best[1])); learned('boards'); return; }
     }
     if (held === this.flashlight && held.sillBy(head)) { player._desktopGrab(); return; } // onto the sill
     if (head.distanceTo(this.flashlight.object.position) < 1.7) { this.flashlight.pull(); return; }

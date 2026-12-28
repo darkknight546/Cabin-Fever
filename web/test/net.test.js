@@ -826,26 +826,40 @@ test('what a guest puts somewhere between two frames stays there, though the hos
   assert.deepEqual(h.news, [['_clampLamp', h.entrances[0]]]);
 });
 
+test('who is told how something is done, the host says; whether they need to be, their own game', async () => {
+  const { host, guest, h, g, step } = await twoInTheCabin(), taught = [];
+  h.teach = (lesson) => taught.push(['host', lesson]);
+  g.teach = (lesson) => taught.push(['guest', lesson]);
+  h.update = () => {
+    h.update = () => {};
+    h.ctx.net.teach(guest.session.id, 'lock');
+    h.ctx.net.teach(host.session.id, 'shove');
+  };
+  await step(2);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.deepEqual(taught, [['host', 'shove'], ['guest', 'lock']]);
+});
+
 test("what's said to one headset alone goes no further, and gets through on a guest's too", async () => {
   const { host, guest, h, g, step } = await twoInTheCabin();
   const said = (game) => game.log.filter((e) => e[0] === 'banner').map((e) => e[1]);
   h.update = () => {
     h.update = () => {};
-    h.ctx.net.privately(() => { h.ctx.player.banner('YOU ARE DEAD'); h.ctx.sfx.play('defeat_soft'); });
+    h.ctx.net.privately(() => { h.ctx.player.banner('FOR YOU ALONE'); h.ctx.sfx.play('defeat_soft'); });
     h.ctx.player.banner('EVERYONE');
   };
   await step(2);
   await new Promise((r) => setTimeout(r, 250));
-  assert.deepEqual(said(host), ['YOU ARE DEAD', 'EVERYONE']);
+  assert.deepEqual(said(host), ['FOR YOU ALONE', 'EVERYONE']);
   assert.deepEqual(said(guest), ['EVERYONE']);
   assert.ok(!guest.log.some((e) => e[1] === 'defeat_soft'));
   // On a guest the level's own messages are kept back (the host sends those), but not the private ones.
   guest.sync.inLevelUpdate = true;
   g.ctx.player.banner('FROM ITS OWN NIGHT');
-  g.ctx.net.privately(() => g.ctx.player.banner('YOU ARE DEAD'));
+  g.ctx.net.privately(() => g.ctx.player.banner('FOR YOU ALONE'));
   guest.sync.inLevelUpdate = false;
-  assert.deepEqual(said(guest), ['EVERYONE', 'YOU ARE DEAD']);
-  assert.deepEqual(said(host), ['YOU ARE DEAD', 'EVERYONE']);
+  assert.deepEqual(said(guest), ['EVERYONE', 'FOR YOU ALONE']);
+  assert.deepEqual(said(host), ['FOR YOU ALONE', 'EVERYONE']);
 });
 
 test('a monster glides from one place to the next, but is put where a clip that carries it ends', () => {

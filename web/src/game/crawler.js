@@ -13,8 +13,9 @@
 // runs for its life. Once it has been in, it's after you, lights or no lights, until it gets light. Out of
 // doors it runs you down, and it crawls up on the roof after you (climber.js), but who it may go for out
 // there is up to the director (mayChase): it won't follow you down the path to the generator. With nobody
-// left it goes back in, crouches as far from the doors as it can get and stares at whoever is nearest. One
-// good hit with the hammer drives it off for a while. The big flashlight doesn't bother it.
+// left it goes back in, crouches as far from the doors as it can get and stares at whoever is nearest. But
+// once it's outside with every door shut on it, it starts all over: till it's in once more it goes for nobody.
+// One good hit with the hammer drives it off for a while. The big flashlight doesn't bother it.
 //
 // On a night that the spiders have the cabin (spiders.js) it comes out of the woods after somebody who's outside
 // instead: hunt. Then it stops when it's near enough for you to see it looking at you, and comes.
@@ -113,6 +114,8 @@ const yank = (c, d) => { d.rattle = Math.max(d.rattle, 0.5); c.sfx.play('lock_tu
 const pat = (c, d) => c.sfx.play('door_pat', d.lock, { volume: 0.9, rate: rand(0.75, 0.9) });
 const slap = (c, d) => { d.rattle = Math.max(d.rattle, 0.6); c.sfx.play('door_slap', d.lock); };
 const hiss = (c) => c.say('crawler_hiss', { rate: rand(0.95, 1.05) });
+/** Is this door open far enough for it to come straight in? */
+const standsOpen = ({ model: m }) => m.openness > EASED && !m.boardCount;
 const knock = (c) => c.say('crawler_knock', { low: true, volume: 1.1, rate: rand(0.75, 0.9) });
 const CUES = {
   RearUp: [[0.55, pat], [0.76, pat], [1.5, pat]],
@@ -148,7 +151,7 @@ export class Crawler extends Climber {
     super(level, sfx, CRAWLER);
     this.doors = level.entrances.filter((e) => e.kind === 'door');
     this.entrance = null;    // the door it's at, or making for
-    this.gotIn = false;      // it has been inside: now it hunts until it gets light
+    this.gotIn = false;      // it has been inside: now it hunts, until it gets light or it's locked out again
     this.burstT = -1;        // 0..1 through BurstIn, -1 when it isn't in it
     this.burstFrom = 0;      // how far open the door was when that began
     this.clipT = 0;          // seconds into the clip it's in (less than nothing: it hasn't quite begun)
@@ -385,7 +388,7 @@ export class Crawler extends Climber {
   /** Locked out: after so many times it has had enough of this door, and in the end of both. */
   _lockedOut() {
     if (++this.tries % TRIES) return;
-    if (this.tries < TRIES * 2 || this.gotIn) this.next = this.doors.find((d) => d !== this.entrance); else this.giveUp = true;
+    if (this.tries < TRIES * 2) this.next = this.doors.find((d) => d !== this.entrance); else this.giveUp = true;
   }
 
   /** It takes its hands off the lock: the bolt drops back where it was. */
@@ -396,17 +399,18 @@ export class Crawler extends Climber {
   /**
    * @param ctx {heads, sight, world, ears (see creature.js), isInside(p), mayChase(this, head): may it go for
    *   them?, ways, doors, den: where in there it's furthest from the doors, clawAt(e) -> true once nothing
-   *   is nailed across it, pickingAt(e): it has begun on that lock, unlocked(e): and got it,
-   *   moveDoor(e, open), shoveOn(e): how hard everyone in there is pushing back, shoved(e): they've shut it
-   *   in its face, gotIn(e), caught(head), speed: how fast it chases tonight, strikeEvery, picks: times it
+   *   is nailed across it, pickingAt(e): it has begun on that lock, unlocked(e): and got it, easing(e): and
+   *   now it's opening it, moveDoor(e, open), shoveOn(e): how hard everyone in there is pushing back,
+   *   caught(head), speed: how fast it chases tonight, strikeEvery, picks: times it
    *   goes through PickLock to pick a lock tonight, onRoof(p), wayUp(this): the wall it could climb to get up
-   *   there, climbing(this): and up it goes, infested: it won't go in there tonight, the spiders have it (spiders.js)}
+   *   there, infested: it won't go in there tonight, the spiders have it (spiders.js)}
    */
   update(dt, ctx) {
     this.animate(dt, ctx.heads);
     this._sounds(dt, ctx);
     if (!this.busy) return;
     this._cues(dt);
+    if (this.gotIn && !ctx.isInside(this.root.position) && !ctx.doors.some(standsOpen)) { this.gotIn = false; hiss(this); } // locked out
     const heads = ctx.heads, p = this.root.position, prey = heads.filter((h) => ctx.mayChase(this, h));
     const outside = prey.filter((h) => !ctx.isInside(h.pos)), inside = prey.filter((h) => ctx.isInside(h.pos));
     const target = prey.find((h) => h.id === this.after) || null;
@@ -532,13 +536,14 @@ export class Crawler extends Climber {
     this._afresh();
   }
 
-  /** Whoever it was after has got inside, or gone: someone else out here (or up there with it), or in after them by the nearest door. */
+  /** Whoever it was after has got inside, or gone: someone else out here (or up there with it), or in after them by the nearest door that stands open, or else the nearest. */
   _lost(ctx, outside, inside) {
     const p = this.root.position, { aloft } = this, here = outside.filter((h) => ctx.onRoof(h.pos) === aloft), next = nearest(here.length ? here : outside, p);
     if (next) { this.after = next.id; this.chaseTime = 0; return; }
     if (ctx.infested) { this._flee(); return; }
+    const open = ctx.doors.filter(standsOpen);
     this.after = undefined;
-    this._toDoor(nearestOf(ctx.doors, nearest(inside, p)?.pos || p));
+    this._toDoor(nearestOf(open.length ? open : ctx.doors, nearest(inside, p)?.pos || p));
   }
 
   /** Skittering: it surges and eases off, surges again (a smooth swell, the same pace on average). True once there. */
@@ -581,7 +586,7 @@ export class Crawler extends Climber {
     if (m.openness > 0.8 && !m.boardCount) { this._goIn(); return; } // it's standing wide open
     if (!this._run(dt, this._spot(e, 0.6, _v), ctx.speed * COMES, ctx, { stop: true, reach: 0.12 })) return;
     this.steer.face(this._spot(e, 0, _v));
-    if (m.openness > EASED && !m.boardCount) { this.state = 'barge'; return; } // or half open
+    if (standsOpen(e)) { this.state = 'barge'; return; } // or half open
     this.say('crawler_laugh', { volume: 0.9 });
     if (!m.boardCount) { this.state = 'square'; return; }
     this.state = 'claw';
@@ -663,7 +668,7 @@ export class Crawler extends Climber {
     if (next) { this._toDoor(next); return; }
     if (m.boardCount) { this._toDoor(e); return; } // somebody has put one up
     const wild = this.shoved > 0;
-    if (!m.locked && !wild) { this._startEasing(); return; }
+    if (!m.locked && !wild) { this._startEasing(ctx); return; }
     this.state = wild ? 'frenzy' : 'pick';
     this.clicked = this.enough = false;
     this.raked = 0;
@@ -689,13 +694,13 @@ export class Crawler extends Climber {
     this.steer.halt(dt);
     if (m.boardCount) { this._letGo(); this._toDoor(e); return; }
     if (this.clicked) { // that was the last one: its hands come back, and then the door
-      if (m.locked) this.shutOut(e); else if (wild ? (this.timer -= dt) <= 0 : round >= ctx.picks) this._startEasing();
+      if (m.locked) this.shutOut(e); else if (wild ? (this.timer -= dt) <= 0 : round >= ctx.picks) this._startEasing(ctx);
       return;
     }
     if (!m.locked) {
       this._letGo();
       this.unbolted = true;
-      if (!wild || round >= FRENZY) this._startEasing();
+      if (!wild || round >= FRENZY) this._startEasing(ctx);
       return;
     }
     if (this.unbolted) { // it has just been bolted, right under its hands
@@ -713,7 +718,7 @@ export class Crawler extends Climber {
     ctx.unlocked(e);
   }
 
-  _startEasing() {
+  _startEasing(ctx) {
     this.state = 'ease';
     this.wait = 0.7;                 // seconds: a moment, after the click
     this.stood = this.kept = 0;      // ...it has looked in at you, and been kept out with the door shut
@@ -721,6 +726,7 @@ export class Crawler extends Climber {
     this.heave = -rand(...HEAVE.every);
     this.reached = this.entrance.model.openness;
     this.play('EaseDoor', true);
+    ctx.easing(this.entrance);
   }
 
   /** Easing it open, slowly, a little way, against whoever is pushing at it from in there. Then in it comes. */
@@ -729,12 +735,11 @@ export class Crawler extends Climber {
     this.steer.halt(dt);
     if (m.boardCount) { this._toDoor(e); return; }
     if (m.locked) { this.shutOut(e); return; }
-    if (m.openness > EASED + 0.05) { this._burst(ctx); return; } // somebody has opened it the rest of the way for it
+    if (m.openness > EASED + 0.05) { this._burst(); return; } // somebody has opened it the rest of the way for it
     this.reached = Math.max(this.reached, m.openness);
     if ((this.reached > 0.03 && m.openness < 0.012) || this.kept > KEPT) { // shoved shut in its face, or held shut
       this.shoved++;
       this._clip('shut', 'Shut');
-      ctx.shoved(e);
       return;
     }
     if (this.wait > 0) {
@@ -747,7 +752,7 @@ export class Crawler extends Climber {
       this.stood = 0;
       if (m.openness > 0) ctx.moveDoor(e, m.openness + net * GIVES * dt);
     } else if (this._further(dt * GENTLY * Math.min(1, net), ctx)) this.stood = 0;
-    else if ((this.stood += dt) >= LOOKS_IN) this._burst(ctx);
+    else if ((this.stood += dt) >= LOOKS_IN) this._burst();
   }
 
   /** How hard it's pushing at the door: steadily, but it throws itself at it every so often if somebody won't let it in. */
@@ -775,13 +780,12 @@ export class Crawler extends Climber {
   /** Is it throwing this door open, whoever has hold of it? */
   breaksIn(e) { return this.state === 'burst' && this._doorHere() === e; }
 
-  _burst(ctx) {
+  _burst() {
     const e = this.entrance;
     this.state = 'burst';
     this.steer.reset();
     this.play('BurstIn', true);
     this.say('crawler_laugh', { volume: 1.2 });
-    ctx.gotIn(e);
   }
 
   /** Through: it stands where BurstIn put it down. */
@@ -831,7 +835,7 @@ export class Crawler extends Climber {
   /** After whoever is nearest: in here with it first, else out after them. */
   _hunting(dt, ctx, outside, inside) {
     const p = this.root.position, within = ctx.isInside(p);
-    if (within && !this.gotIn) { this.gotIn = true; ctx.gotIn(nearestOf(ctx.doors, p)); return; }
+    if (within && !this.gotIn) { this.gotIn = true; this.say('crawler_laugh', { volume: 1.2 }); return; }
     if (!within && outside.length) { this._chase(nearest(outside, p)); return; } // it's out after someone
     if (!within && this.noWay) { this._lost(ctx, outside, inside); return; }
     const target = nearest(inside.length ? inside : outside, p);
@@ -866,7 +870,8 @@ export class Crawler extends Climber {
       this._afresh();
     }
     const e = this.exit;
-    if (!this._run(dt, e.inside, speed, ctx, { stop: true, reach: 0.15 })) return;
+    if (!this._keepTo(dt, e.inside, speed, ctx)) return;
+    this.steer.halt(dt);
     this.steer.face(e.center);
     if (e.model.boardCount) { this._claws(dt, ctx.strikeEvery, () => ctx.clawAt(e)); return; }
     this.exit = null;

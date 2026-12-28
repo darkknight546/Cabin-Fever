@@ -77,7 +77,7 @@ test('what a guest has on the line everyone sees: the float, the fish, and it in
   assert.ok(theirs.mode === 'on' && theirs.fish === same && !same.hooked);
   a.play();
   assert.equal(rod.mode, 'up');
-  a.step(90);
+  a.step(200); // (once it has been wound right up)
   assert.ok(theirs.mode === 'up' && same.hooked && theirs.bend.length() > 0.02);
   assert.ok(same.object.position.distanceTo(fish.object.position) < 0.25 && same.object.position.y > WATER + 0.2, 'there it hangs, on both');
   assert.ok(host.heard.includes('fish_wet') && host.heard.includes('fish_flop'));
@@ -199,9 +199,11 @@ test('everyone hears you go in, and come up; and drowned at night you are dead o
   guest.level.swim.air = 0.001;
   host.step(72 * 4, () => { velocity.set(0, 0, 0); if (!host.director.out.size) root.y = WATER - 0.6 - 0.5; });
   assert.ok(host.director.out.has(guestId) && guest.director.out.has(guestId), 'dead');
-  assert.ok(ctx.player.watching && host.told.some((s) => /The lake got Birch/.test(s)), host.told.join(' | '));
-  host.step(60);
+  assert.ok(ctx.player.watching);
+  host.step(200);
   assert.ok(!host.level.swim.others.has(guestId));
+  const about = (g) => g.told.filter((s) => !/^There are planks/.test(s)).join(' | ');
+  assert.ok(!about(host) && /^Pull the water back.*Until sunrise you can go about and look on/.test(about(guest)), `${about(host)} / ${about(guest)}`);
 });
 
 test('what there is to hear at the lake every headset works out for itself', () => {

@@ -195,10 +195,10 @@ export class GameSync {
     return p?.present ? p.latest?.torch ?? 0 : 0;
   }
 
-  /** A message for one player only (you, or someone else). */
-  bannerFor(id, title, sub = '', color) {
-    if (!id || id === this.myId || id === 'me' || !this.isHost) this._banner(title, sub, color);
-    else this._queueFx({ k: 'b', a: title || '', s: sub || '', c: color }, null, id);
+  /** One player should know how to do this now (you, or someone else). Whether they do already, their own game knows (CabinLevel.teach). */
+  teach(id, lesson) {
+    if (!id || id === this.myId || id === 'me' || !this.isHost) this.level.teach(lesson);
+    else this._queueFx({ k: 't', a: lesson }, null, id);
   }
 
   /** Something for this headset alone: what it plays, says or fades isn't sent to anyone, nor kept back on a guest's. */
@@ -1011,7 +1011,8 @@ export class GameSync {
         this._play(text(fx.n, 40), Array.isArray(fx.p) ? unpackV(fx.p) : null,
           { volume: Math.min(3, num(fx.v, 1)), rate: Math.min(3, Math.max(0.25, num(fx.r, 1))), of: this._maker(fx.o), low: !!fx.l });
         break;
-      case 'b': this._banner(text(fx.a, 40), text(fx.s), typeof fx.c === 'string' ? text(fx.c, 12) : undefined); break;
+      case 'b': this._banner(text(fx.a, 40), text(fx.s, 240), typeof fx.c === 'string' ? text(fx.c, 12) : undefined); break;
+      case 't': this.level.teach?.(text(fx.a, 20)); break;
       case 'f': this._fade(Math.min(1, Math.max(0, num(fx.o, 0))), num(fx.d, 0.6), num(fx.c, 0)); break;
       case 'm': this._playMimic(fx); break;
       case 'z': this._feelStrike(fx.e); break;

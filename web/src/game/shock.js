@@ -11,6 +11,7 @@ import { textPanel, paintedPanel } from '../levels/common.js';
 import { box, xform, between } from '../levels/build.js';
 import { IN_X, IN_Z } from '../levels/cabin-build.js';
 import { glowTexture } from './flashlight.js';
+import { learned } from './lessons.js';
 
 export const RECHARGE = 10;       // seconds till it can go off again
 const CURRENT = 1.5, FIZZLE = 0.3; // seconds of current, through the crawler and with nothing in its way
@@ -159,7 +160,7 @@ export class ShockSwitch {
     this.thrown = 1;
     if (level.power && this.ready) {
       if (h) player.buzz(h, 1, 160);
-      if (!level.fireSwitch(e)) level.tell(e.model.openness > 0.02 ? 'The bolt touches nothing with the door open. Shut it first.' : 'Nothing had hold of the lock. Wait until you hear it there.');
+      if (level.fireSwitch(e)) learned('lock'); else level.tell(e.model.openness > 0.02 ? 'The bolt touches nothing with the door open. Shut it first.' : 'Nothing had hold of the lock. Wait until you hear it there.');
       return;
     }
     sfx.play('shock_dead', this.pos);

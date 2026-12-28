@@ -40,7 +40,6 @@ export class Multiplayer {
     this.code = cleanRoomCode(this._get('cf-room')) || this._newCode();
     this.name = this._get('cf-name') || this._set('cf-name', `${NAMES[Math.floor(Math.random() * NAMES.length)]} ${10 + Math.floor(Math.random() * 90)}`);
     this.board = null;
-    this.known = new Map(); // players we've announced: id -> name
     this.hudTimer = 0;
 
     const relay = params.get('relay'); // own relay instead of the public ones (testing)
@@ -141,7 +140,6 @@ export class Multiplayer {
     this.opening = null;
     const old = s.room;
     this.code = this._newCode();
-    this.known = new Map();
     this._flash(`Room ${old} was already in use, so your room is now ${this.code}.`);
     this.board?._say(`Room ${old} was taken. Your new code: ${this.code}`);
     this.joinRoom(this.code, { open: true });
@@ -238,15 +236,7 @@ export class Multiplayer {
   }
 
   _peersChanged() {
-    if (this._codeTaken()) return;
-    const here = new Map(this.session.activePeers().map(p => [p.id, p.name]));
-    for (const [id, name] of here) if (!this.known.has(id)) this.sync._banner('', `${name} is here`);
-    for (const [id, name] of this.known) {
-      if (!this.session.peers.has(id)) this.sync._banner('', `${name} left`);
-      else if (!here.has(id)) here.set(id, name); // still connected, just quiet for a moment
-    }
-    this.known = here;
-    this._refresh();
+    if (!this._codeTaken()) this._refresh();
   }
 
   _bindMenu() {

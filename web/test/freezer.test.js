@@ -198,7 +198,7 @@ test('everyone else sees the lid move', async () => {
   const pose = ({ level }) => unpackPose(packPose({ t: 1, lv: 'cabin:1', head: still, left: still, right: still, voice: 0, workings: level.workings.flatMap((w, i) => (w.mine === null ? [] : [[i, w.mine]])) })).workings;
   const i = a.level.workings.indexOf(a.fz);
   assert.deepEqual(pose(a), [], 'nobody is at it');
-  b.ctx.net = { working: (k) => pose(a).find(([n]) => n === k)?.[1] ?? null, leverPull: () => 0, doorShove: () => 0, torchOf: () => 0, remotes: { touchedBy: () => null }, allHeads: () => [{ id: b.player.id, pos: b.player.headPos, dir: b.player.headDir, me: true }], privately: (fn) => fn(), bannerFor() {} };
+  b.ctx.net = { working: (k) => pose(a).find(([n]) => n === k)?.[1] ?? null, leverPull: () => 0, doorShove: () => 0, torchOf: () => 0, remotes: { touchedBy: () => null }, allHeads: () => [{ id: b.player.id, pos: b.player.headPos, dir: b.player.headDir, me: true }], privately: (fn) => fn() };
   a.reach('right', a.arc(0.04, 0.73), 24);
   a.squeeze('right');
   a.step(60, (k) => { a.palm('right', a.arc(1.3 * k / 60 + 0.04, 0.73)); b.step(1); });
