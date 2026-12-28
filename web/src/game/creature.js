@@ -21,6 +21,7 @@ const _say = new THREE.Vector3(), _from = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _to = { x: 0, z: 0 };
 const canHide = (c) => c.blocksSight; // a railing or a window bar hides nothing
+const STRIDE = 0.6; // metres up or down that they take in one step
 
 export const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const rand = (a, b) => a + Math.random() * (b - a);
@@ -84,7 +85,7 @@ function fleshOf(model) {
 
 export class Walker {
   /**
-   * @param {object} level  {group, world, forest, addCollider, groundAt(x, z)}
+   * @param {object} level  {group, world, forest, addCollider, groundAt(x, z, y)}
    * @param {object} kind   what sort of monster (HOLLOW, STILT):
    *   name: which model it is (models.js), and which sounds it makes
    *   gaits: {Walk: metres a second its walk clip was made for, Run: ...}
@@ -115,6 +116,7 @@ export class Walker {
     this.state = 'away';
     this.timer = 0;
     this.seq = 0;                    // counts clip starts, so other players' games restart one-shots too
+    this.after = undefined;          // the id of whoever it's after (null: you, playing alone)
     this.steer = new Steer(this.root, kind.steer);
     this.gauge = new SpeedGauge();
     this.actions = {};
@@ -210,7 +212,7 @@ export class Walker {
       this.feet.height = this.body.position.y;
       this.feet.update(dt, {
         walk: this.blend.phase, rate: this.blend.rate, speed, moving: this.blend.moving(speed),
-        on: this.afoot, groundAt: (x, z) => this.level.groundAt(x, z),
+        on: this.afoot, groundAt: (x, z) => this.level.groundAt(x, z, this.root.position.y + STRIDE),
       });
     }
     this._landings();
@@ -338,7 +340,7 @@ export class Walker {
       _v.copy(top).sub(pos);
       const d = _v.length();
       if (d > ctx.sight || _v.dot(dir) < 0.82 * d) return false; // within about 35 degrees
-      return !segmentBlocked(ctx.world, pos, top, canHide) || !segmentBlocked(ctx.world, pos, _w.copy(this.root.position).setY(this.kind.hips), canHide);
+      return !segmentBlocked(ctx.world, pos, top, canHide) || !segmentBlocked(ctx.world, pos, _w.copy(this.root.position).setY(this.root.position.y + this.kind.hips), canHide);
     });
   }
 
@@ -381,7 +383,7 @@ export class Walker {
     this._afresh();
   }
 
-  _afresh() { this._way = null; this._memo.lump = null; this.noWay = this.hidden = false; this.frozenFor = 0; }
+  _afresh() { this._way = null; this._memo.lump = null; this.noWay = this.hidden = this.stays = false; this.frozenFor = 0; }
 
   /** Far enough out in the dark that it can stop being there. */
   _lostToSight(ctx) {
@@ -483,6 +485,12 @@ export class Walker {
     return this.hidden;
   }
 
+  /** Over to a spot and there it stays: true while it's there (it's for the caller to say how it stands). */
+  _keepTo(dt, spot, speed, ctx) {
+    if (!(this.stays && flat(this.root.position, spot) < 0.5)) this.stays = this._travel(dt, spot, speed, ctx, { reach: 0.15 });
+    return this.stays;
+  }
+
   /** Slow to a stand where it is. */
   _stand(dt, quick = false) {
     this.steer.halt(dt, quick);
@@ -493,6 +501,6 @@ export class Walker {
   _settle(dt) {
     this.steer.update(dt);
     const p = this.root.position;
-    p.y += (this.level.groundAt(p.x, p.z) - p.y) * (1 - Math.exp(-dt * 12));
+    p.y += (this.level.groundAt(p.x, p.z, p.y + STRIDE) - p.y) * (1 - Math.exp(-dt * 12));
   }
 }

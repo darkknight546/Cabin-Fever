@@ -25,7 +25,8 @@ export const SOUND_FILES = {
   stilt_spotted: many('ambience', ['ghost_wail_distant']),
   stilt_near: [...many('ambience', ['tree_creak']), ...many('murmurs', ['ghost_breath', 'horror_breathing'])],
   stilt_hurt: many('murmurs', ['ghost_breath', 'horror_breathing']),
-  stilt_howl: many('monster', ['stilt_howl_1']), // it has heard someone running...
+  stilt_listens: many('ambience', ['tree_creak']), // it has stopped: was that somebody running?
+  stilt_howl: many('monster', ['stilt_howl_1']), // it was...
   stilt_rage: many('monster', ['stilt_howl_2', 'stilt_howl_3']), // ...and it's after them
   creature_step: many('footsteps', ['footstep_1', 'footstep_2', 'footstep_3', 'footstep_4', 'footstep_5', 'footstep_6']),
   // The crawler (from night 3)
@@ -132,14 +133,14 @@ const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'crea
 // cuts off the last, but it doesn't start to mutter in the middle of a screech.
 const THROAT = {
   hollow_near: 1, stilt_near: 1, crawler_near: 1, teammate: 1,
-  hollow_strike: 2, reach: 2, crawler_laugh: 2, crawler_hiss: 2, stilt_spotted: 2,
+  hollow_strike: 2, reach: 2, crawler_laugh: 2, crawler_hiss: 2, stilt_spotted: 2, stilt_listens: 2,
   hollow_hurt: 3, crawler_hurt: 3, stilt_hurt: 3, hollow_yelp: 4, stilt_rage: 4, stilt_howl: 5, crawler_shriek: 5, hollow_screech: 5, crawler_screech: 5,
 };
 // How far off a monster can still be heard, metres. It's at its full loudness up to a CLOSE one.
 const CLOSE = 5, HEARD = 28;
 const CARRIES = {
   creature_step: 20, crawler_step: 20, hollow_near: 16, crawler_near: 16, stilt_near: 24,
-  crawler_laugh: 40, stilt_spotted: 45, stilt_rage: 60, stilt_howl: 130, hollow_yelp: 40, hollow_screech: 50, crawler_screech: 50, crawler_shriek: 50,
+  crawler_laugh: 40, stilt_spotted: 45, stilt_listens: 45, stilt_rage: 60, stilt_howl: 130, hollow_yelp: 40, hollow_screech: 50, crawler_screech: 50, crawler_shriek: 50,
 };
 const { max, min, hypot, floor } = Math;
 const smooth = (t) => t * t * (3 - 2 * t);

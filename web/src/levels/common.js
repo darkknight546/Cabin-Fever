@@ -139,7 +139,7 @@ export class Level {
     return mesh;
   }
 
-  /** How high the ground is here. */
+  /** How high the ground is at (x, z). y: about how high you are, for a place with one floor above another. */
   groundAt() { return 0; }
 
   /** Just before each frame is drawn, from where your head is: draw the woods you can see. */

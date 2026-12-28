@@ -1,6 +1,6 @@
 // What the monsters do, run without any drawing: they come and go on foot, keep still while you look
-// at them, leave you alone while there are lights and walls between you, and once one has been let in
-// it's after everybody until it gets light. The Hollows only ever come by the windows, the crawler by the
+// at them, leave you alone until one has been let in, and then it's after everybody it may go for (the
+// director's rule) until it gets light. The Hollows only ever come by the windows, the crawler by the
 // doors: there you can push back, shut them in its face, and send a current through it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,6 +11,7 @@ import { Walker } from '../src/game/creature.js';
 import { Hollow, HOLLOW, REELS } from '../src/game/hollow.js';
 import { Stilt } from '../src/game/stilt.js';
 import { Crawler, CRAWLER, easedOpen, easedFor } from '../src/game/crawler.js';
+import { Director } from '../src/game/director.js';
 import { Entrance } from '../src/game/barricade.js';
 import { FloorMap, Ways, inBox } from '../src/game/nav.js';
 import { ANIMS, CREATURE_STATES } from '../src/net/cabin-sync.js';
@@ -39,11 +40,13 @@ function night() {
   const doorway = (id, n) => opening(id, 'door', 2, n, { inside: n.clone().multiplyScalar(2.2), door: { lock: n.clone().multiplyScalar(3.1).add(V(-n.z * 0.37, 1.22, n.x * 0.37)), picked: 0, rattle: 0 } });
   const e = opening('left-window', 'window', 3, V(-1, 0, 0), { inside: V(-1.7, 0, 0) }), doors = [doorway('back-door', V(0, 0, -1)), doorway('front-door', V(0, 0, 1))];
   const isInside = (p) => Math.abs(p.x) < 3 && Math.abs(p.z) < 3;
-  const level = { world, forest, group: new THREE.Group(), entrances: [e, ...doors], addCollider: (c) => world.add(c), groundAt: () => 0, isInside, forceDoor: (d, open) => { d.model.openness = open; } };
+  const level = { world, forest, group: new THREE.Group(), entrances: [e, ...doors], addCollider: (c) => world.add(c), groundAt: () => 0, isInside, onRoof: () => false, outside: (p) => Math.hypot(Math.max(0, Math.abs(p.x) - 3), Math.max(0, Math.abs(p.z) - 3)), forceDoor: (d, open) => { d.model.openness = open; } };
   const heard = [], sfx = { play: (name, at) => { heard.push(name); heard.at = at?.clone?.(); } };
   const me = { id: 'me', pos: V(0, 0.7, 0), dir: V(0, 0, -1) };
+  const rule = Object.assign(Object.create(Director.prototype), { level, lingered: new Map() }); // who may go for whom
   const ctx = {
-    heads: [me], sight: 26, world, ears: me.pos, powerOn: true, prey: null, isInside, doors,
+    heads: [me], sight: 26, world, ears: me.pos, powerOn: true, prey: null, isInside, doors, den: e.inside,
+    mayChase: (cr, h) => { rule.powerOn = ctx.powerOn; return rule.mayChase(cr, h); },
     run: 3.6, rage: 0, pace: 1.6, speed: 3.2, strikeEvery: 2, picks: 2,
     strike: () => { e.model.breached = true; }, clawAt: (d) => { d.model.removeBoard(d.model.slots.findIndex((x) => x.state !== 'empty')); return !d.model.boardCount; },
     wayOut: () => e, windowNear: () => e,
@@ -268,7 +271,7 @@ test('a Hollow walks in from out of sight and breaks in, and then it is after yo
   assert.equal(ctx.dead, me, 'it comes for you, and the lights are on');
 });
 
-test('one that has not been in leaves you alone outside until the lights are out', () => {
+test('one that has not been in leaves you alone outside, lights or no lights', () => {
   const { level, sfx, ctx, me, e } = night(), hollow = new Hollow(level, sfx);
   me.pos.set(-6, 0.7, 4);
   me.dir.set(1, 0, 0);
@@ -276,49 +279,76 @@ test('one that has not been in leaves you alone outside until the lights are out
   ctx.strike = () => {}; // it's well nailed up
   hollow._comeFrom({ x: -4, z: 0 }, e.center);
   Object.assign(hollow, { state: 'attack', entrance: e, visitKind: 'attack', timer: 60, attackSeconds: 60, strikeEvery: 2, strikeWait: 1, hits: 0 });
-  run(hollow, ctx, 15);
-  assert.equal(hollow.state, 'attack', 'you are close by, and it has only eyes for the window');
-  assert.ok(!ctx.dead);
-  ctx.powerOn = false;
-  run(hollow, ctx, 20, () => ctx.dead);
-  assert.equal(ctx.dead, me, 'in the dark it goes for you');
+  for (const lights of [true, false]) {
+    ctx.powerOn = lights;
+    run(hollow, ctx, 15);
+    assert.equal(hollow.state, 'attack', 'you are close by, and it has only eyes for the window');
+    assert.ok(!ctx.dead);
+  }
 });
 
 test('a Hollow never goes near a door, not even one that stands wide open', () => {
   const { level, sfx, ctx, me, e, doors } = night(), hollow = new Hollow(level, sfx);
   for (const d of doors) d.model.openness = 1;
-  ctx.powerOn = false; // in the dark it goes for anyone it meets outside
   me.pos.set(0, 0.7, 6);
-  hollow._comeFrom({ x: 3, z: 16 }, me.pos);
-  Object.assign(hollow, { state: 'approach', entrance: e, visitKind: 'attack', attackSeconds: 60, strikeEvery: 2, speed: 1.8 });
-  let after = false, near = Infinity;
+  hollow._comeFrom({ x: 6, z: 10 }, me.pos);
+  hollow.gotIn = true; // it was in there with you, and followed you out
+  hollow._pursue();
+  let near = Infinity;
+  run(hollow, ctx, 1.5);
+  assert.equal(hollow.state, 'hunt', 'it goes after you');
+  me.pos.set(0, 0.7, 1.5); // you run in by the front door
   run(hollow, ctx, 90, () => {
-    if (hollow.state === 'hunt' && !after) { after = true; me.pos.set(0, 0.7, 1.5); } // you run in by the front door
-    if (!after) return false;
     assert.ok(hollow.state !== 'climb' || hollow.sill.entrance === e, 'in by the window');
     for (const d of doors) near = Math.min(near, Math.hypot(hollow.root.position.x - d.center.x, hollow.root.position.z - d.center.z));
-    return hollow.gotIn;
+    return ctx.isInside(hollow.root.position);
   });
-  assert.ok(after && hollow.gotIn, `it went after you (${after}), and got in by the window (${hollow.state})`);
+  assert.ok(ctx.isInside(hollow.root.position), `it got in by the window (${hollow.state})`);
   assert.ok(near > 1, `${near.toFixed(1)} m from a door at the nearest`);
 });
 
-test('when the lights come back it goes, unless it has been in', () => {
-  for (const been of [false, true]) {
-    const { level, sfx, ctx, me } = night(), hollow = new Hollow(level, sfx);
+test('it never follows you down the path: it goes back in, looks out at you, and there it is when you come home', () => {
+  for (const Kind of [Hollow, Crawler]) for (const lights of [true, false]) {
+    const { level, sfx, ctx, me, e, doors } = night(), cr = new Kind(level, sfx), p = cr.root.position, out = V(0, 0.7, -7);
+    const furthest = (seconds) => { let far = 0; run(cr, ctx, seconds, () => { far = Math.max(far, level.outside(p)); return false; }, { fastest: 5 }); return far; };
+    for (const d of doors) d.model.openness = 1;
+    ctx.powerOn = lights;
+    inside(cr, ctx, 0, 0);
+    // You make for the generator by the back door, as fast as you can go.
+    me.pos.set(0, 0.7, -2);
+    me.dir.set(0, 0, -1);
+    let away = 0;
+    run(cr, ctx, 14, () => { me.pos.z -= 4 * DT; away = Math.max(away, level.outside(p)); }, { fastest: 5 });
+    assert.ok(!ctx.dead);
+    assert.ok(lights ? away < 8.5 : !away, `${Kind.name}: it goes ${away.toFixed(1)} m from the cabin (lights ${lights})`);
+    // It's in there, and stays there, while you're gone.
+    furthest(40);
+    assert.ok(ctx.isInside(p), `${Kind.name}: back inside (${cr.state})`);
+    assert.equal(furthest(30), 0);
+    if (Kind === Hollow) assert.ok(Math.hypot(p.x - e.inside.x, p.z - e.inside.z) < 0.6, 'at the window');
+    const turned = Math.atan2(p.x - me.pos.x, p.z - me.pos.z) - cr.root.rotation.y;
+    assert.ok(Math.cos(turned) > 0.95, 'looking out towards you');
+    // Home again, up the path and in: it's still after you.
+    me.pos.copy(out);
     ctx.powerOn = false;
-    me.pos.set(0, 0.7, 9);
-    hollow._comeFrom({ x: 0, z: 20 }, me.pos);
-    hollow.gotIn = been;
-    hollow._pursue();
-    run(hollow, ctx, 1);
-    assert.equal(hollow.state, 'hunt');
-    ctx.powerOn = true; // someone has got to the generator
-    run(hollow, ctx, 0.5);
-    assert.equal(hollow.state, been ? 'hunt' : 'leave');
-    if (been) continue;
-    run(hollow, ctx, 60, () => !hollow.busy);
-    assert.equal(hollow.state, 'away', 'and is gone');
+    assert.equal(furthest(5), 0, 'it lets you come');
+    me.pos.set(1.5, 0.7, -1.5);
+    run(cr, ctx, 20, () => ctx.dead);
+    assert.equal(ctx.dead, me, `${Kind.name} (${cr.state})`);
+  }
+});
+
+test('the lights go out while it is after you in the yard: it lets you go', () => {
+  for (const Kind of [Hollow, Crawler]) {
+    const { level, sfx, ctx, me, doors } = night(), cr = new Kind(level, sfx), p = cr.root.position;
+    for (const d of doors) d.model.openness = 1;
+    me.pos.set(0, 0.7, 5);
+    inside(cr, ctx, -1.5, -1.5);
+    run(cr, ctx, 40, () => level.outside(p) > 0 && !['climb', 'burst'].includes(cr.state) && apart(cr, me) < 3);
+    assert.ok(level.outside(p) > 0 && !ctx.dead, 'out it came');
+    ctx.powerOn = false;
+    run(cr, ctx, 40, () => ctx.isInside(p) && cr.state !== 'climb');
+    assert.ok(!ctx.dead && ctx.isInside(p), `${Kind.name}: ${cr.state}`);
   }
 });
 
@@ -483,8 +513,9 @@ test('a game that takes over the night goes on with it, reeling or running', () 
   }
 });
 
-test('the crawler is nowhere near when it sets out, and lets you see it before it comes', () => {
+test('sent after somebody, the crawler is nowhere near when it sets out, and lets you see it before it comes', () => {
   const { level, sfx, ctx, me } = night(), crawler = new Crawler(level, sfx);
+  ctx.mayChase = () => true;
   me.pos.set(0, 0.7, 9);
   crawler.hunt(me);
   run(crawler, ctx, 1, () => crawler.root.visible);
@@ -711,13 +742,18 @@ test('what is nailed across a door it has to claw off first', () => {
   assert.ok(boards <= 1);
 });
 
-test('somebody outside is easier: it leaves the door for them', () => {
-  const n = night(), { ctx, me, doors: [, front] } = n;
-  front.model.locked = true;
-  const { states } = raid(n, front, 90, (c) => { if (c.state === 'pick' && front.door.picked > 0.4) me.pos.set(3, 0.7, 7); return false; });
-  assert.deepEqual(states.slice(0, 5), ['toDoor', 'square', 'rear', 'pick', 'chase']);
-  assert.equal(front.door.picked, 0, 'the bolt drops back where it was');
-  assert.equal(ctx.dead, me);
+test('it pays no heed to somebody outside, right beside it; one that has been in leaves the door for them', () => {
+  for (const been of [false, true]) {
+    const n = night(), { ctx, me, doors: [, front] } = n;
+    front.model.locked = true;
+    const { crawler, states } = raid(n, front, 60, (c) => {
+      if (c.state === 'pick' && front.door.picked > 0.4 && me.pos.z < 3) { me.pos.set(3, 0.7, 6); c.gotIn = been; }
+      return c.state === 'burst';
+    });
+    assert.deepEqual(states.slice(0, 5), ['toDoor', 'square', 'rear', 'pick', been ? 'chase' : 'ease']);
+    if (been) assert.equal(front.door.picked, 0, 'the bolt drops back where it was');
+    assert.equal(ctx.dead, been ? me : undefined, crawler.state);
+  }
 });
 
 test('the bolt drawn back, and thrown again before its hands are off the lock', () => {

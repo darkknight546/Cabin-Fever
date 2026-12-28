@@ -104,7 +104,7 @@ export class Grabbable {
       p.addScaledVector(v, dt / n);
       held = this._bump(level.world) || held;
     }
-    const ground = level.groundAt(p.x, p.z) + this.restHeight;
+    const ground = level.groundAt(p.x, p.z, p.y) + this.restHeight;
     if (p.y < ground) { p.y = ground; if (v.y < 0) v.y = 0; held = true; }
     if (held) v.multiplyScalar(Math.exp(-9 * dt)); // scraping along
     if ((held && tipped < 0.06 && v.length() < 0.35) || this.falling > 4) {

@@ -22,12 +22,16 @@ export const CHIMNEY = { x: -OUT_X - 0.3, z: 1.35, top: 4.7 };
 const IN_Z = HALF_Z - R, IN_X = HALF_X - R;     // inner faces
 const EAVE = 0.45, RAKE = 0.35;                 // roof overhangs
 const ROOF_T = 0.16;
+/** The cabin's roof: how far it reaches from the middle, and how thick it is, straight up. */
+export const ROOF = { x: OUT_X + RAKE, z: OUT_Z + EAVE, thick: ROOF_T / Math.cos(PITCH) };
 export const SILL = 0.27;      // how far a window's inner sill comes into the room, from the middle of the wall
 /** The front porch: deck extent and height, the railing posts, the gap in the railing by the step. */
 export const PORCH = (() => {
   const z0 = OUT_Z, z1 = OUT_Z + 1.75, x0 = -OUT_X - 0.25, x1 = OUT_X + 0.25;
   return { z0, z1, x0, x1, top: 0.07, postZ: z1 - 0.15, posts: [x0 + 0.12, -0.38, 1.98, x1 - 0.12], stepX: 0.8 };
 })();
+/** Its tin roof: from this high against the wall (`in`) down to this high at its front edge (`out`). */
+export const PORCH_ROOF = { x: PORCH.x1 + 0.15, z0: PORCH.z0, z1: PORCH.z1 + 0.25, in: 2.3, out: 2.02, thick: 0.055 };
 
 /** The materials the batch uses, by key. */
 export function cabinMaterials() {
@@ -163,11 +167,20 @@ export function buildWall(b, level, wall, ops) {
 
 // ---------- roof ----------
 
-const underY = (z) => H + 0.02 + (OUT_Z - Math.abs(z)) * Math.tan(PITCH);
+/** The underside of the cabin's roof, and of the porch's. */
+export const underY = (z) => H + 0.02 + (OUT_Z - Math.abs(z)) * Math.tan(PITCH);
+export const porchUnderY = (z) => PORCH_ROOF.in + (PORCH_ROOF.out - PORCH_ROOF.in) * (z - PORCH_ROOF.z0) / (PORCH_ROOF.z1 - PORCH_ROOF.z0);
+
+/** How high the roof is that somebody at (x, z), this high up, is on top of: the cabin's, or the porch's. null: neither. */
+export function roofUnder(x, z, y) {
+  if (Math.abs(x) < ROOF.x && Math.abs(z) < ROOF.z && y > underY(z)) return underY(z) + ROOF.thick;
+  const { z0, z1, thick } = PORCH_ROOF;
+  return Math.abs(x) < PORCH_ROOF.x && z > z0 && z < z1 && y > porchUnderY(z) ? porchUnderY(z) + thick : null;
+}
 
 export function buildRoof(b, level) {
   const S = solids(b, level);
-  const run = OUT_Z + EAVE, slope = run / Math.cos(PITCH), len = 2 * (OUT_X + RAKE);
+  const run = ROOF.z, slope = run / Math.cos(PITCH), len = 2 * ROOF.x;
   for (const s of [-1, 1]) {
     const rot = [s * PITCH, 0, 0];
     const zc = s * run / 2, nrm = new THREE.Vector3(0, Math.cos(PITCH), s * Math.sin(PITCH));
@@ -233,8 +246,7 @@ export function buildPorch(b, level) {
   level.addCollider(new BoxCollider(new THREE.Vector3(0, top / 2, (z0 + z1) / 2), new THREE.Vector3((x1 - x0) / 2, top / 2, (z1 - z0) / 2)));
   b.add('trim', box(x1 - x0, top + 0.005, 0.05, 0.6), xform([0, (top + 0.005) / 2, z1 - 0.025]), 0.45);
   // Posts, a beam, and the tin roof sloping off the wall.
-  const roofIn = 2.3, roofOut = 2.02, zEdge = z1 + 0.25;
-  const roofY = (z) => roofIn + (roofOut - roofIn) * (z - z0) / (zEdge - z0);
+  const { in: roofIn, out: roofOut, z1: zEdge } = PORCH_ROOF, roofY = porchUnderY;
   for (const x of posts) {
     const h = roofY(postZ) - 0.12 - top;
     const l = log(0.07, h, { tile: 1, radial: 8, caps: false });

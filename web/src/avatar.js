@@ -335,7 +335,7 @@ export class PlayerAvatar {
   /** Ground height under a point in avatar space, in avatar space. */
   _groundY(p) {
     const w = _w.copy(p).applyMatrix4(this.root.matrixWorld);
-    const g = PlayerAvatar.groundAt(w.x, w.z);
+    const g = PlayerAvatar.groundAt(w.x, w.z, w.y);
     const e = this.root.matrixWorld.elements;
     const sy = Math.hypot(e[4], e[5], e[6]) || 1;
     return p.y - (w.y - g) / sy;

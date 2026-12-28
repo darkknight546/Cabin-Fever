@@ -28,7 +28,7 @@ import { Stove } from './stove.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
   H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, CHIMNEY,
-  cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps,
+  cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps, roofUnder,
 } from './cabin-build.js';
 
 const FLOOR = 0.05;     // top of the cabin floor
@@ -761,14 +761,19 @@ export class CabinLevel extends Level {
 
   get power() { return this.director.powerOn; }
 
-  /** Inside the cabin's four walls? (Or no more than `spare` metres into them.) */
-  isInside(p, spare = 0) { return Math.abs(p.x) < IN_X + spare && Math.abs(p.z) < IN_Z + spare; }
+  /** Inside the cabin's four walls? (Or no more than `spare` metres into them.) Up on its roof isn't. */
+  isInside(p, spare = 0) { return Math.abs(p.x) < IN_X + spare && Math.abs(p.z) < IN_Z + spare && !this.onRoof(p); }
+
+  /** Up on the roof, the cabin's or the porch's? */
+  onRoof(p) { return roofUnder(p.x, p.z, p.y) !== null; }
 
   /** Metres from here to the outside of the cabin's walls (nothing in there, or on its roof). */
   outside(p) { return Math.hypot(Math.max(0, Math.abs(p.x) - HALF_X), Math.max(0, Math.abs(p.z) - HALF_Z)); }
 
-  /** Height of what you'd stand on at (x, z): the cabin floor, the porch, or the ground. */
-  groundAt(x, z) {
+  /** Height of what you'd stand on at (x, z): the roof (that high up: y), the cabin floor, the porch, or the ground. */
+  groundAt(x, z, y = 1) {
+    const roof = roofUnder(x, z, y);
+    if (roof !== null) return roof;
     if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return FLOOR;
     if (x > PORCH.x0 && x < PORCH.x1 && z > PORCH.z0 && z < PORCH.z1) return PORCH.top;
     return 0;
