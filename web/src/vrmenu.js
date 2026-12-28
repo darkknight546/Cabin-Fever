@@ -28,7 +28,7 @@ export class VRMenu {
     this.board = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1, 0.02), new THREE.MeshBasicMaterial({ color: 0x14110e, fog: false }));
     this.group.add(this.board);
     this.title = textPanel(0.56, 0.09, { px: 512, bg: null, font: '46px Georgia, serif' });
-    this.hint = textPanel(0.56, 3.5 * LINE, { px: 640, bg: null, fg: '#d8c8a8', font: '25px system-ui, sans-serif' });
+    this.hint = textPanel(0.56, 3.5 * LINE, { px: 640, bg: null, fg: '#d8c8a8', font: '25px system-ui, sans-serif', line: LINE });
     this.title.material.fog = this.hint.material.fog = false;
     this.group.add(this.title, this.hint);
     this.buttons = [];
@@ -100,7 +100,7 @@ export class VRMenu {
     this.board.scale.y = height;
     const top = height / 2;
     this.title.position.set(0, top - 0.065, 0.012);
-    this.hint.position.set(0, top - 0.105 - says / 2, 0.012);
+    this.hint.position.set(0, top - 0.097 - says / 2, 0.012);
     shown.forEach((b, i) => b.mesh.position.set(0, top - 0.17 - says - i * gap, 0.03));
     if (this._voice) {
       this._label(this.mic, this._voice.micText());

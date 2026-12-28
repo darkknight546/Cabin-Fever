@@ -145,7 +145,7 @@ export class Player {
     const lines = [];
     if (title) lines.push({ text: title, font: 'bold 72px Georgia, serif' });
     if (sub) lines.push(...wrapped(sub).map((text) => ({ text, font: '30px system-ui, sans-serif' })));
-    this.bannerPanel.set(lines, { fg: color });
+    this.bannerPanel.set(lines, { fg: color, line: title ? Infinity : 0.088 }); // (without one it's a sentence or two, close together)
     this.bannerPanel.material.opacity = 1;
     this.bannerTime = 4 + Math.max(0.5, sub.length / 40);
     this.ctx.onBanner?.(title, sub);

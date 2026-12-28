@@ -98,7 +98,7 @@ const browser = await chromium.launch({
 /** All there is to read in front of you while you play: how something is done, and why what you've just tried didn't work. */
 const HOW = [/^There are planks/, /^Follow the wire/, /^When you hear scraping/, /^Put both hands on the door/, /^Until sunrise you can go about/, /^Feed the attic every day/, /^F: cast/, /^When the float goes/, /^Hold F to reel/, /^Stop reeling/, /^E: take it/,
   /^WASD: swim/, /^Hold Space to kick/, /^Hit the ends/, /^That one is in/, /^That is .* on the keyboard for your own/, /^Nothing had hold/, /^The bolt touches/, /^No power/, /^The breakers are fine/, /^You have /];
-const said = [];
+const shown = [];
 
 const pages = [];
 async function player(name, query = '', savedRoom = '') {
@@ -111,7 +111,7 @@ async function player(name, query = '', savedRoom = '') {
   await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, body: '', contentType: 'text/css' }));
   const page = await context.newPage();
   page.on('pageerror', (err) => console.log(`  [${name} page error] ${err.message}`));
-  page.on('console', (msg) => { if (/^\[said\] /.test(msg.text())) said.push(`${name}: ${msg.text().slice(7)}`); });
+  page.on('console', (msg) => { if (/^\[shown\] /.test(msg.text())) shown.push(`${name}: ${msg.text().slice(8)}`); });
   page.on('console', (msg) => { if (msg.type() === 'error' && !/avatar\.js|Failed to load resource/.test(msg.text())) console.log(`  [${name}] ${msg.text()}`); });
   await page.goto(base + query);
   await page.evaluate((n) => { localStorage.setItem('cf-name', n); }, name);
@@ -127,7 +127,7 @@ async function player(name, query = '', savedRoom = '') {
     renderer.render = (...a) => { if (draws) render.apply(renderer, a); };
     ctx.multiplayer.setName(n);
     const { onBanner } = ctx;
-    ctx.onBanner = (...text) => { console.log(`[said] ${text.filter(Boolean).join(' ')}`); onBanner(...text); };
+    ctx.onBanner = (...text) => { console.log(`[shown] ${text.filter(Boolean).join(' ')}`); onBanner(...text); };
     window.__way = (id) => ctx.level.entrances.find((e) => e.id === id);                      // a door or window
     window.__go = (pos) => { ctx.player.loco.teleport(pos.clone()); ctx.player.rig.position.copy(pos); }; // there, with whatever you're holding
     window.__hold = (it) => { it.heldBy = 'desktop'; it.resting = true; ctx.player.desktopHeld = it; };   // in your hands
@@ -394,6 +394,7 @@ try {
   await waitFor(ash, hears, [birchId, true], 'Ash hears Birch');
   await get(ash, (ids) => { for (const id of ids) window.__ctx.level.director.out.add(id); }, [birchId, cedars]);
   await Promise.all([birch, cedar].map((page) => waitFor(page, () => window.__ctx.player.watching, null, 'Birch and Cedar are both dead')));
+  await Promise.all([birch, cedar].map((page) => waitFor(page, () => /Until sunrise you can go about/.test(document.querySelector('#banner').textContent), null, 'And are told what they can do till sunrise')));
   await Promise.all([
     waitFor(ash, hears, [birchId, false], 'Ash, alive, hears no more of Birch'), waitFor(ash, hears, [cedars, false], 'Nor of Cedar'),
     waitFor(birch, hears, [cedars, true], 'Birch and Cedar still hear each other'), waitFor(cedar, hears, [birchId, true], 'Both ways'),
@@ -521,7 +522,6 @@ try {
   await waitFor(birch, (id) => window.__ctx.level.director.out.has(id), cedarId, 'With the lights on it gets hold of Cedar', 40000);
   await get(birch, () => window.__ctx.level.director.attackers[0].hide());
   await waitFor(cedar, () => window.__ctx.player.watching, null, "Cedar is dead, and Cedar's own game knows");
-  await waitFor(cedar, () => /Until sunrise you can go about/.test(document.querySelector('#banner').textContent), null, 'And says what Cedar can do until morning');
   await cedar.waitForTimeout(500);
   check(!await get(birch, lost) && !await get(cedar, lost) && !await get(birch, () => window.__ctx.player.watching), 'Birch is alive, so the night goes on');
   await waitFor(birch, (id) => { const r = window.__ctx.net.remotes.get(id); return r.present && !r.avatar.visible; }, cedarId, "Birch doesn't see Cedar any more");
@@ -639,8 +639,9 @@ try {
   await get(birch, () => window.__ctx.goLobby());
   await waitFor(cedar, () => !window.__ctx.level.director, null, 'Birch goes back to camp and Cedar comes along');
 
-  const others = said.filter((s) => !HOW.some((how) => how.test(s.slice(s.indexOf(': ') + 2))));
-  check(said.length > 5 && !others.length, `In all that time there was nothing to read but how something is done (${said.length} lines${others.map((s) => ` | ${s}`).join('')})`);
+  const others = shown.filter((s) => !HOW.some((how) => how.test(s.slice(s.indexOf(': ') + 2))));
+  check(shown.length > 5 && !others.length, `In all that time there was nothing to read but how something is done (${shown.length} lines${others.map((s) => ` | ${s}`).join('')})`);
+  check(shown.filter((s) => /^Cedar: Until sunrise/.test(s)).length === 1, 'Cedar has died three times, and was told only once what the dead can do');
 } finally {
   await browser.close();
   await relay.close();

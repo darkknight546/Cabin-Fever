@@ -128,6 +128,21 @@ test('what is left of the church stands in deep water, off the dock, and you can
   assert.ok(hit, 'it is solid');
 });
 
+test('for somebody out in the water the Stilt waits on the bank, and there it stands still', async () => {
+  const g = await game({ night: 2, seed: 5 }), { director } = g, { stilt } = director, p = stilt.root.position, [x, z] = onDock(20, 14), [bx, bz] = onDock(-6, 9), you = V(x, WATER + 0.1, z);
+  g.quiet('midnight');
+  director._heads = () => [{ id: 'me', pos: you, dir: V(0, 0, -1), me: true }];
+  stilt._comeFrom(V(bx, 0, bz), you);
+  stilt._roam();
+  const run = (seconds) => { for (let i = 0; i < seconds * 40; i++) director.update(1 / 40); };
+  run(26);
+  const at = p.clone(), { seq } = stilt;
+  run(8);
+  assert.ok(p.distanceTo(at) < 0.1 && hypot(p.x - x, p.z - z) < 20, `it has come as near as it can, and stays there (${p.distanceTo(at).toFixed(2)} m on)`);
+  assert.ok(fromBank(p.x, p.z) < 0 && fromBank(p.x, p.z) > -3, `right by the water (${fromBank(p.x, p.z).toFixed(1)})`);
+  assert.equal(stilt.seq, seq, 'its clip runs on, and does not start over every frame');
+});
+
 test('what the mist hides from you nobody looks at: the Stilt comes on through it, till you can make it out', async () => {
   const g = await game({ night: 2, seed: 5 }), { level, player, director: { stilt } } = g, yaw = Math.atan2(onDock(12)[0] - onDock(0)[0], onDock(12)[1] - onDock(0)[1]); // (back to the bank)
   g.quiet('midnight');
