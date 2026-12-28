@@ -11,8 +11,9 @@
 // player shows in their eyes for a third, when the host leaves the next player carries the night on, a
 // guest can lock the crawler out, shove the door shut on it, send the current through it and get the
 // generator going, being caught puts only that player out: the night is lost for everyone once
-// everyone is dead, until someone tries it again; and a guest can feed what lives in the attic, which
-// on a day that nobody does comes down at midnight, on everyone's game at once.
+// everyone is dead, until someone tries it again; a guest can go fishing, and everyone sees what comes
+// up; and a guest can feed what lives in the attic, which on a day that nobody does comes down at
+// midnight, on everyone's game at once.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -486,9 +487,61 @@ try {
   const fresh = () => { const c = window.__ctx.level.director?.clock; return c?.state === 'running' && c.phase.id === 'day' && c.night === 1 && window.__ctx.level.group.visible && !window.__ctx.player.watching && !document.body.classList.contains('defeated'); };
   await waitFor(birch, fresh, null, 'Cedar presses Try again, and Birch is back at the start of that day');
   await waitFor(cedar, fresh, null, 'And so is Cedar');
+  await get(birch, quiet);
+
+  // ---------- the lake ----------
+  // Cedar takes a fishing rod out of a crate, and goes out on the dock with it.
+  const rods = () => window.__ctx.level.crates.list.map((c) => !!c.rod);
+  const [rodsB, rodsC] = await Promise.all([get(birch, rods), get(cedar, rods)]), crate = rodsC.indexOf(true);
+  check(rodsB.filter(Boolean).length === 4 && rodsB.join() === rodsC.join(), 'There is a fishing rod in every second crate, and in the same ones for both');
+  await get(cedar, (k) => window.__go(window.__ctx.level.crates.list[k].edge[0].clone().setY(0)), crate);
+  await waitFor(cedar, (k) => window.__ctx.level.crates.list[k].edge[0].distanceTo(window.__ctx.player.headPos) < 2, crate, 'Cedar goes to one of them');
+  await get(cedar, (k) => window.__ctx.level.openCrate(k), crate);
+  await waitFor(birch, (k) => { const c = window.__ctx.level.crates.list[k]; return c.isOpen && c.rod.object.visible; }, crate, 'Cedar opens it, and Birch sees the rod in it');
+  await get(cedar, async (k) => {
+    const { DOCK, DOCK_YAW, onDock } = await import('/src/levels/lake-layout.js'), { level, player } = window.__ctx, { rod } = level.crates.list[k], [x, z] = onDock(12);
+    window.__hold(window.__rod = rod);
+    window.__go(player.headPos.clone().set(x, DOCK.top, z));
+    player.yaw = DOCK_YAW; player.pitch = -0.1;
+  }, crate);
+  await waitFor(birch, ([k, id]) => { const { rod } = window.__ctx.level.crates.list[k], head = window.__ctx.net.remotes.get(id).headPos; window.__rod = rod; return rod.heldBy === 'remote' && rod.object.position.distanceTo(head) < 1 && window.__ctx.level.lake.inMist < 1 && head.z > 40; }, [crate, cedarId], 'Birch sees Cedar out on the dock with it');
+  await get(birch, async () => { const { DOCK, onDock } = await import('/src/levels/lake-layout.js'), { player } = window.__ctx, [x, z] = onDock(8.5, -0.5); window.__go(player.headPos.clone().set(x, DOCK.top, z)); });
+  await get(cedar, () => window.__ctx.level.desktopUse(window.__ctx.player));
+  await waitFor(birch, () => window.__rod.mode === 'out' && !window.__rod.flying && window.__rod.line.visible, null, 'Cedar casts, and Birch, who has come along, sees the float on the water');
+  // Something bites at once. Cedar pulls up, and reels it in, letting it run whenever it pulls too hard.
+  await get(cedar, () => new Promise((done) => {
+    const { level, player } = window.__ctx, rod = window.__rod, began = performance.now();
+    rod.wait = 0.2;
+    const timer = setInterval(() => {
+      if (rod.mode === 'out' && rod.bite > 0) level.desktopUse(player);
+      if (rod.mode === 'on' && rod.strain < 0.45) player.keys.add('KeyF'); else player.keys.delete('KeyF');
+      if (rod.mode === 'up' || rod.mode === 'in' || performance.now() - began > 60000) { clearInterval(timer); player.keys.delete('KeyF'); done(); }
+    }, 30);
+  }));
+  const catchOf = () => { const { level } = window.__ctx, { fish } = window.__rod; return fish && [level.items.indexOf(fish), fish.look, level.fish.all.filter((f) => f.caught).length]; };
+  await waitFor(cedar, () => window.__rod.mode === 'up' && window.__rod.fish?.object.visible, null, 'Cedar has something on the hook');
+  await waitFor(birch, () => window.__rod.mode === 'up' && window.__rod.fish?.object.visible, null, 'And Birch sees it hanging there');
+  const [hungB, hungC] = await Promise.all([get(birch, catchOf), get(cedar, catchOf)]);
+  check(hungB?.[2] === 1 && hungB.join() === hungC?.join(), `The same one for both (${JSON.stringify([hungB, hungC])})`);
+  await shot(cedar, 'cedar-fish');
+  await get(cedar, () => window.__ctx.level.fishing.desktopTake(window.__ctx.player));
+  await waitFor(birch, (i) => { const f = window.__ctx.level.items[i]; return window.__rod.mode === 'in' && !window.__rod.fish && f.caught && f.heldBy === 'remote'; }, hungB?.[0], 'Cedar takes it off the hook');
+  await get(cedar, async () => {
+    const { onDock } = await import('/src/levels/lake-layout.js'), { player, level } = window.__ctx, fish = player.desktopHeld, [x, z] = onDock(18);
+    fish.object.position.set(x, 0, z);
+    player.desktopHeld = fish.heldBy = null;
+    level.onRelease(fish, fish.velocity.clone().set(0, 0, 0));
+  });
+  await waitFor(cedar, () => window.__ctx.level.fish.all.every((f) => !f.caught && !f.object.visible), null, 'Back in the water, it goes back where it came from');
+  // Then Cedar falls in, and stays under for too long. By day the lake gives you back.
+  await get(cedar, async () => { const { onDock } = await import('/src/levels/lake-layout.js'), { player } = window.__ctx, [x, z] = onDock(8, 5); window.__go(player.headPos.clone().set(x, -3.2, z)); player.yaw = player.pitch = 0; });
+  await waitFor(cedar, () => window.__ctx.level.swim.under, null, 'Cedar is in the lake, and under');
+  await waitFor(birch, (id) => window.__ctx.net.remotes.get(id).headPos.y < -0.5, cedarId, 'Birch sees where');
+  await get(cedar, () => { window.__ctx.level.swim.air = 0.01; });
+  await waitFor(cedar, () => !window.__ctx.level.swim.under && window.__ctx.level.swim.air > 0.5 && window.__ctx.player.headPos.y > 0.5, null, 'Cedar drowns, and wakes up on the bank');
+  check(!await get(cedar, () => window.__ctx.player.watching) && !await get(birch, (id) => window.__ctx.level.director.out.has(id), cedarId), 'And is alive, by day');
 
   // ---------- the attic ----------
-  await get(birch, quiet);
   await Promise.all([birch, cedar].map((page) => page.waitForFunction(() => window.__ctx.level.pulley.parts, null, { timeout: 30000 })));
   await Promise.all([birch, cedar].map((page) => get(page, async () => { const { spiders } = window.__ctx.level; await spiders.dolls?.loaded; for (let i = 0; i < 20 && !spiders.ready; i++) spiders.prepare(1e9); }))); // (all their ways through the house, straight away)
   // Day 3 of the long game: Birch lays a fish on the tray, and Cedar pulls it up.
