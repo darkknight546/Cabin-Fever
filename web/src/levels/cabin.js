@@ -159,7 +159,7 @@ export class CabinLevel extends Level {
     // What there is to move by hand besides the doors, for the others to see it move (net/README.md): add new ones at the end.
     this.workings = [this.stove, this.freezer, this.attic.hatch, this.pulley];
     this.lake = new Lake(this, b);
-    this.unseen = new Unseen(this.group, [IN_X, IN_Z]);
+    this.unseen = new Unseen(this.group, [IN_X, IN_Z], this.lake.group);
     b.build(this.group, mats);
     paperProps(this.group);
     this.porchLamp = porch.lantern;

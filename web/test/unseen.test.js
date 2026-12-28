@@ -21,8 +21,7 @@ function world() {
     /** What's drawn from there. */
     from(at, fogFar = DAY) {
       root.updateMatrixWorld(true);
-      unseen.wait = 0;
-      unseen.draw(new THREE.Vector3(...at), fogFar);
+      for (let i = 0; i < 12; i++) unseen.draw(new THREE.Vector3(...at), fogFar);
       return (m) => m.layers.mask === 1;
     },
   };
@@ -36,6 +35,19 @@ test('specks far off are left out, but not a light', () => {
   assert.ok(drawn(nail), 'and it is there again once you come near');
 });
 
+test('it looks again once in a while, and at once if you are suddenly somewhere else', () => {
+  const w = world(), nail = w.ball(0.03, [0, 1, 20]), { unseen } = w, eye = new THREE.Vector3(0, 1.7, 45), drawn = () => nail.layers.mask === 1;
+  unseen.draw(eye, DAY); // (it's told where everything is by then, though nothing has been drawn yet)
+  assert.ok(!drawn());
+  let frames = 0;
+  for (; !drawn() && frames < 200; frames++) unseen.draw(eye.setZ(eye.z - 0.12), DAY);
+  assert.ok(eye.z < 30.2 && eye.z > 28, `coming closer it shows at ${(eye.z - 20).toFixed(1)} m`);
+  unseen.draw(eye.setZ(60), DAY);
+  assert.ok(!drawn());
+  unseen.draw(eye.setZ(22), DAY);
+  assert.ok(drawn());
+});
+
 test('what the fog hides is left out, but not a light, nor what begins this side of it', () => {
   const w = world(), tree = w.ball(2, [40, 2, 0]), cliff = w.ball(30, [50, 0, 0]), light = w.ball(0.1, [40, 2, 0], w.lamp);
   const drawn = w.from([-4, 1.7, 0], NIGHT);
@@ -45,11 +57,16 @@ test('what the fog hides is left out, but not a light, nor what begins this side
 
 test('what the mist hides is left out', () => {
   const w = world(), boat = w.ball(1, [-48, 0, 59]);
+  const lake = new THREE.Group(), dock = new THREE.Mesh(boat.geometry, boat.material);
+  dock.position.copy(boat.position);
+  w.root.add(lake.add(dock));
+  w.unseen.lake = lake;
   const { uMist, uMistAt, uMistTo } = PS1.uniforms;
   uMistAt.value.set(-48, 0, 59); uMistTo.value.set(1 / 40, 0, 0, 0, 1 / 9, 0, 0, 0, 1 / 30);
   try {
     uMist.value = 0.8;
     assert.ok(!w.from([-48, 1.7, 40])(boat));
+    assert.ok(w.from([-48, 1.7, 40])(dock), 'but not what is on the lake: that has a light on it');
     assert.ok(w.from([-48, 1.7, 56])(boat));
     uMist.value = 0;
     assert.ok(w.from([-48, 1.7, 40])(boat));
