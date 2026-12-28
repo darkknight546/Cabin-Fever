@@ -62,7 +62,8 @@ async function night(opts = {}) {
 
 /** What goes wrong with how it's held on a wall, on its way onto and off that, and up on the roof: to be asked every frame, once it's been moved. */
 function grips(cr, level) {
-  const { x: X, z: Z, eave, pitch } = level.climbs[0], held = new Map(), v = V(0, 0, 0), worst = { short: 0, slips: 0, wall: -9, sinks: 0, jerk: 0 }, holds = [], trunk = [];
+  const { x: X, z: Z, eave, pitch } = level.climbs[0], held = new Map(), v = V(0, 0, 0), worst = { short: 0, slips: 0, wall: -9, sinks: 0, jerk: 0, floats: 0 }, holds = [], trunk = [];
+  let loose = 0;
   const note = (k, x) => { if (x > worst[k]) worst[k] = x; };
   return {
     worst, holds,
@@ -82,6 +83,7 @@ function grips(cr, level) {
           }
           held.set(l, { air: l.air, at: l.at.clone() });
         }
+        note('floats', loose = cr.climb.limbs.every((l) => l.air) ? loose + DT : 0);
         // None of the rest of it is in the wall, nor in the roof where that sticks out over it.
         for (const b of cr.climb.spine) {
           b.getWorldPosition(v);
@@ -106,6 +108,7 @@ const well = ({ worst, holds }, who) => {
   assert.ok(worst.wall < 0, `${who}: its back is ${worst.wall.toFixed(3)} m into the wall`);
   assert.ok(worst.sinks < 0.02, `${who}: a hand or foot goes ${worst.sinks.toFixed(3)} m into the roof`);
   assert.ok(worst.jerk < 70, `${who}: its body jerks (${worst.jerk.toFixed(0)} m/s2)`);
+  assert.ok(worst.floats < 0.2, `${who}: nothing of it has hold of anything for ${worst.floats.toFixed(2)} s`);
 };
 
 const here = await night();

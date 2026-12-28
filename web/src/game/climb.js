@@ -22,6 +22,10 @@ const LEANS = 0.95;       // radians out from straight up that it goes to get ro
 const FULL = 0.985;       // how much of an arm's length it reaches at the most
 const HANGS = 0.85;       // how far its hair hangs straight down, whichever way up it is
 const ARMS_WAY = 0.62;    // metres out that a hand goes on its way from under the edge to on top of it
+// From standing up onto the wall. The left hand goes first, the other so many seconds after; a foot goes once its leg would have to
+// be this many times as long, or at the latest by then. How long each of them takes, and how many metres up the track that is. What
+// it has got hold of then it keeps for at least so many metres.
+const ONTO = { after: 0.07, tiptoe: 1.03, latest: 0.45, arm: { takes: 0.32, on: 0.05 }, leg: { takes: 0.34, on: 0.15 }, keeps: 0.25 };
 const FINE = 0.02;        // metres along the track: how closely it's worked out what can be reached from there
 const ON = 0.6;           // metres that it's known for past its end: others see it let go of the roof a moment after it has crawled on
 
@@ -279,14 +283,17 @@ export class Climb {
   /** For every hand and foot: from where to where it's in the air, and what it takes hold of next. */
   _plan() {
     const { how, track, way, s: s0 } = this, end = track.end;
+    this.t = 0;
     for (const l of this.limbs) {
       l.moves = [];
       let last = -1;
       l.end.updateWorldMatrix(true, false);
       l.end.matrixWorld.decompose(l.spot, l.held, _s); // (as it was drawn last: that's where it stays until its turn comes, or as long as it reaches)
-      const first = Math.min(s0 + l.phase * how.stride, this._until(l, s0));
+      const turn = s0 + l.phase * how.stride, on = s0 + (l.arm ? ONTO.arm : ONTO.leg).on, stood = !!how.upright;
+      const first = stood ? s0 : Math.min(turn, this._until(l, s0)), next = stood && turn > on + ONTO.keeps ? turn : turn + how.stride;
+      l.left = l.arm ? (l.side < 0 ? 0 : ONTO.after) : null; // (from standing: when it goes)
       for (let n = 0; ; n++) {
-        const turn = s0 + (n + l.phase) * how.stride, from = n ? turn : first, to = from + how.stride * how.swing, off = turn + how.stride;
+        const off = next + n * how.stride, from = n ? off - how.stride : first, to = stood && !n ? on : from + how.stride * how.swing;
         if (from > end) break;
         const u = l.side * (l.u + 0.03 * Math.sin(n * 2.4 + l.phase * 9 + l.side)), m = this._hold(l, to, Math.min(off, end + 0.1), last, u);
         last = m.i;
@@ -322,6 +329,16 @@ export class Climb {
     });
     at.u = was.x * cos + was.z * sin;
     return at;
+  }
+
+  /**
+   * From standing, the first thing that each of them takes hold of goes by the clock: its hands reach for the wall,
+   * and a foot stays on the ground for as long as it can. How much of the way there it has gone (0 to 1), or null
+   * while it's still on the ground.
+   */
+  _onto(l) {
+    if (l.left === null && (this.t > ONTO.latest || l.upper.getWorldPosition(_a).distanceTo(l.spot) > l.long * ONTO.tiptoe)) l.left = this.t;
+    return l.left === null ? null : clamp((this.t - l.left) / (l.arm ? ONTO.arm : ONTO.leg).takes, 0, 1);
   }
 
   /** How far along it can go before this one is too far from where it stands now. */
@@ -374,6 +391,7 @@ export class Climb {
     this.k = clamp(this.k + (this.on ? dt / how.grips : -dt / how.lets), 0, 1);
     if (this.k <= 0) return;
     if (this.on) {
+      this.t += dt;
       this.s = this.track.find(way.outAt(root.position.z), root.position.y, this.s);
       const { o, y, a, winds, bend } = this._shape(this.s);
       this.bend = bend;
@@ -429,9 +447,9 @@ export class Climb {
       way.place(h.o + Math.sin(h.a) * l.up, h.y + Math.cos(h.a) * l.up, x, u, at);
       way.turn(h.a, q).multiply(_r.setFromAxisAngle(Y, -l.side * l.splay)).multiply(l.flat);
     };
-    if (!m) { l.at.copy(l.spot); l.turn.copy(l.held); l.air = false; return; }
+    const u = !m ? null : !n && this.how.upright ? this._onto(l) : m.to > m.from ? clamp((s - m.from) / (m.to - m.from), 0, 1) : 1, was = l.moves[n - 1];
+    if (u === null) { l.at.copy(l.spot); l.turn.copy(l.held); l.air = false; return; }
     put(m, l.at, l.turn);
-    const u = m.to > m.from ? clamp((s - m.from) / (m.to - m.from), 0, 1) : 1, was = l.moves[n - 1];
     if (u >= 1) { if (l.air) this.onGrip?.(l, l.at, m.hold); l.air = false; return; }
     l.air = true;
     // Through the air from the last one: away from that, and down onto this from the front. Round the edge, if that's between them.
