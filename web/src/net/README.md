@@ -28,6 +28,12 @@ the microphone and connections to other players.
   crates, who is dead, creatures and the fake teammate (`sync.js`, `cabin-sync.js`). It also sends its
   sounds (one that comes from a creature follows that creature on every headset), banners, fades and
   haptic hits. Footsteps and murmurs are worked out on each headset, from where that player is.
+- **What lives in the attic** (`game/spiders.js`) is in every headset. The host says whether they have been fed, what
+  they are all at (asleep, stirring, coming down, holding the house, going home) and for how long, where each of the
+  eight big ones is, and how much the small ones are all over whom (`sp` in the snapshot). The 180 small ones aren't
+  sent: each headset lets its own run about, after the same people, so they aren't in the same places for everyone.
+  Every sound they make is worked out on each headset too. A guest's hammer on a big one is a monster hit like any other (`hm`, counted on
+  after the creatures), and a swing through the small ones is `level.swat` (`sw`).
 - **The lake** is every headset's own: your breath, what you hear and what gets you by the ankle, and the things out in the
   mist, which only you see. Fishing runs on the headset of whoever holds the rod. The others move that rod's float, line
   and catch after what its game says, and make their own sounds of it (all of `LAKE_SOUNDS`). But the fish are the
@@ -67,7 +73,7 @@ the microphone and connections to other players.
   `level.onLockToggled(entrance, on)` when you work a bolt; on a guest's headset these are sent
   to the host (`dm`, `lk`). What else your hands do goes the same way: `level.fireFlash` (`fl`),
   `fireSwitch` (`zp`), `openCrate` (`ct`), `summon` for your hammer or flashlight (`sm`), a nail in (`n`)
-  or out (`pr`), a monster hit (`hm`), a player hit (`hp`), the generator started (`b`), the knock of
+  or out (`pr`), a monster hit (`hm`), a swing through the small spiders (`sw`), a player hit (`hp`), the generator started (`b`), the knock of
   something that landed or was struck (`kn`), a fish on your hook (`hookFish`, `fh`) and drowning at night (`drown`, `dr`).
 - On clients, `level.mirror` (a `CabinMirror`) replaces the cabin's own update.
 - A level can set `roomBoardSpot` (a `Vector3`) to place the room board. Otherwise it stands

@@ -10,8 +10,9 @@
 // the creature can replay a player's voice, a late joiner gets the night as it is, a hammer on another
 // player shows in their eyes for a third, when the host leaves the next player carries the night on, a
 // guest can lock the crawler out, shove the door shut on it, send the current through it and get the
-// generator going, and being caught puts only that player out: the night is lost for everyone once
-// everyone is dead, until someone tries it again.
+// generator going, being caught puts only that player out: the night is lost for everyone once
+// everyone is dead, until someone tries it again; and a guest can feed what lives in the attic, which
+// on a day that nobody does comes down at midnight, on everyone's game at once.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -485,6 +486,44 @@ try {
   const fresh = () => { const c = window.__ctx.level.director?.clock; return c?.state === 'running' && c.phase.id === 'day' && c.night === 1 && window.__ctx.level.group.visible && !window.__ctx.player.watching && !document.body.classList.contains('defeated'); };
   await waitFor(birch, fresh, null, 'Cedar presses Try again, and Birch is back at the start of that day');
   await waitFor(cedar, fresh, null, 'And so is Cedar');
+
+  // ---------- the attic ----------
+  await get(birch, quiet);
+  await Promise.all([birch, cedar].map((page) => page.waitForFunction(() => window.__ctx.level.pulley.parts, null, { timeout: 30000 })));
+  await Promise.all([birch, cedar].map((page) => get(page, async () => { const { spiders } = window.__ctx.level; await spiders.dolls?.loaded; for (let i = 0; i < 20 && !spiders.ready; i++) spiders.prepare(1e9); }))); // (all their ways through the house, straight away)
+  // Day 3 of the long game: Birch lays a fish on the tray, and Cedar pulls it up.
+  await get(cedar, () => { window.__ctx.level.director.clock.lengthScale = 1; });
+  await get(birch, () => {
+    const L = window.__ctx.level, { clock } = L.director, fish = L.fish.land(0, 3);
+    clock.lengthScale = 1; clock.night = 3;
+    clock.skipTo('day');
+    fish.object.position.set(0, 0.75, -0.05);
+    L.fish.putDown(fish);
+  });
+  await waitFor(cedar, () => window.__ctx.level.pulley.load?.caught, null, 'Birch lays a fish on the tray in the middle of the cabin, and Cedar sees it there');
+  await get(cedar, () => { const { player, level } = window.__ctx, at = level.pulley.middle; window.__go(at.clone().setY(0).add(at.clone().set(1, 0, 0.6))); });
+  await cedar.waitForTimeout(400);
+  await get(cedar, () => window.__ctx.level.desktopUse(window.__ctx.player));
+  await waitFor(birch, () => window.__ctx.level.pulley.open > 1, null, 'Cedar pulls the rope, and up it goes for Birch too');
+  await Promise.all([[birch, 'Up there it is taken, and they have been fed'], [cedar, 'For Cedar as well']].map(([page, what]) => waitFor(page, () => window.__ctx.level.spiders.fed && !window.__ctx.level.fish.all.some((f) => f.caught), null, what, 30000)));
+  await waitFor(cedar, () => window.__ctx.level.pulley.taken === null && window.__ctx.level.pulley.open === 0, null, 'The tray comes back, with nothing on it', 40000);
+  // The next night nobody has fed them. Birch is outside, Cedar isn't.
+  await get(birch, () => { const L = window.__ctx.level, { clock } = L.director; clock.night = 4; L.spiders.fed = false; clock.skipTo('nightfall'); clock.timeInPhase = clock.duration - 1.5; window.__go(L.pulley.middle.clone().set(1.2, 0, 7.6)); });
+  await get(cedar, () => window.__go(window.__ctx.level.pulley.middle.clone().set(0.9, 0, 1.3)));
+  await waitFor(cedar, () => /COMING DOWN/.test(document.querySelector('#banner').textContent) && window.__ctx.level.spiders.holds, null, 'Midnight: Cedar is told that they are coming down');
+  await waitFor(cedar, () => window.__ctx.level.attic.hatch.open > 2.5 && window.__ctx.level.spiders.brood.list.filter((m) => m.climber.pos.y < 2.5).length > 20, null, 'The trapdoor flies open, and they pour into the cabin', 20000);
+  await Promise.all([
+    waitFor(birch, (id) => window.__ctx.level.director.out.has(id), cedarId, 'They get Cedar', 40000),
+    waitFor(cedar, () => window.__ctx.player.watching, null, "Cedar is dead, on Cedar's own game too", 40000),
+  ]);
+  check(await get(birch, () => { const d = window.__ctx.level.director; return d.clock.state === 'running' && !d.out.has(window.__ctx.player.id); }), 'And let Birch be, out there');
+  const theirs = (page) => get(page, () => window.__ctx.level.spiders.bigs.map((b) => b.doll.pos.toArray()));
+  const [pb, pc] = await Promise.all([theirs(birch), theirs(cedar)]), apart = pb.map((p, i) => Math.hypot(...p.map((v, k) => v - pc[i][k])));
+  check(Math.max(...apart) < 1.2, `The big ones are in the same places for both (${Math.max(...apart).toFixed(2)} m apart at the most, drawn a moment behind)`);
+  await shot(cedar, 'cedar-spiders');
+  await get(birch, () => { const { clock } = window.__ctx.level.director; clock.skipTo('deepnight'); clock.timeInPhase = clock.duration - 0.2; });
+  await waitFor(cedar, () => window.__ctx.level.spiders.stage === 'home' && !window.__ctx.player.watching, null, 'The sun comes up: they go home, and Cedar is back');
+  await waitFor(cedar, () => window.__ctx.level.spiders.stage === 'asleep', null, 'And sleep', 20000);
 
   // Back to camp together (a moment later: one change of place at a time).
   await birch.waitForTimeout(1600);

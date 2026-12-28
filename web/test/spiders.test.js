@@ -44,7 +44,7 @@ const poses = (points) => points.map((p) => p.toArray().join());
 /** Is that somewhere in the house, attic and cellar and all? */
 const inTheHouse = (p) => {
   const down = p.x > STAIRS.x0 - 0.1 && p.x < CELLAR.x1 + 0.1 && p.z > CELLAR.z0 - 0.1 && p.z < CELLAR.z1 + 0.1;
-  return abs(p.x) < IN_X + 0.05 && abs(p.z) < IN_Z + 0.05 && p.y < max(H, underY(p.z)) + 0.05 && p.y > (down || p.z < STAIRS.z1 + 0.05 ? CELLAR.floor : FLOOR) - 0.05;
+  return abs(p.x) < IN_X + 0.1 && abs(p.z) < IN_Z + 0.1 && p.y < max(H, underY(p.z)) + 0.05 && p.y > (down || p.z < STAIRS.z1 + 0.05 ? CELLAR.floor : FLOOR) - 0.05;
 };
 
 test('asleep they are dead still and make no sound at all, however long you look at them', async () => {

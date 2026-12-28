@@ -259,8 +259,7 @@ export class Spider {
   resume() {
     this.buf.clear();
     if (!this.awake) return;
-    _v.copy(this.climber.ahead);
-    this.climber.put(_u.copy(this.climber.pos), _v);
+    this.climber.carryOn();
     if (this.state !== 'stir' && this.state !== 'home') this._to('go');
   }
 }

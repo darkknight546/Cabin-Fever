@@ -364,9 +364,14 @@ export class Climber {
     this.pos.copy(pos);
     this.net.shell.settle(this.pos, this.high, this.up, this.high * 2);
     this.ahead.copy(ahead);
+    this.straighten();
+    this.carryOn();
+  }
+
+  /** On from wherever it is, however it got there. */
+  carryOn() {
     this.spot = this.net.spotBy(this.pos);
     this.afresh();
-    this.straighten();
   }
 
   /** It's going somewhere else now. */
@@ -433,7 +438,7 @@ export class Climber {
     _q.copy(pos);
     if (!net.shell.settle(_q, high, _soft, high * 2)) return;
     _q.sub(pos);
-    const off = _q.length(), most = 2 * abs(far) + 1.5 * dt;
+    const off = _q.length(), most = abs(far) + 1.2 * dt;
     pos.addScaledVector(_q, off > most ? most / off : 1);
     turnTo(up, _soft, this.turns[1] * dt);
     this.straighten();
