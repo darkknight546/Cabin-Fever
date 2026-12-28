@@ -94,7 +94,7 @@ void main() {
   float wisp = 0.72 + 0.28 * sin( vAt.x * 1.1 + uTime * 0.37 + 2.0 * sin( vAt.y * 0.9 - uTime * 0.23 ) ) * sin( vAt.z * 1.3 - uTime * 0.29 + vAt.y * 1.7 );
   float k = clamp( vMood.x * exp( - far / vMood.z ) * edge * low * high * wisp, 0.0, 1.0 );
   vec3 skin = pow( texel.rgb, vec3( 1.0 / 2.2 ) );
-  vec3 shape = mix( uFog * 0.12, uFog * 1.35 + vec3( 0.10, 0.125, 0.11 ) * ( 0.35 + 1.3 * dot( skin, vec3( 0.34 ) ) ), vMood.y );
+  vec3 shape = mix( uFog * 0.12, uFog * 1.35 + vec3( 0.17, 0.215, 0.19 ) * ( 0.35 + 1.3 * dot( skin, vec3( 0.34 ) ) ), vMood.y );
   vec3 color = mix( uFog, shape, k );
   // Near enough to see it for what it is.
   color = mix( color, skin * uLit * ( 0.62 + 0.38 * out_.y ), exp( - uThick * far ) * min( 1.0, vMood.x * 1.6 ) );
@@ -210,6 +210,8 @@ export class Haunts {
     loadShape('drowned_arm', (g) => { if (!level.gone) this.arms.forEach((c, i) => { c.mesh.geometry = i ? g.clone() : mirrored(g); }); });
     this.brow = new Copies(this.group, 'head at the dock', 1, plain(true));
     loadShape('drowned_head', (g) => { if (!level.gone) this.brow.mesh.geometry = g.clone(); });
+    this.trunk = new Copies(this.group, 'shoulders at the dock', 1, plain(true));
+    loadShape('drowned_trunk', (g) => { if (!level.gone) this.trunk.mesh.geometry = g.clone(); });
     this._mist();
     _e.set(STEEPLE.lean[0], STEEPLE.yaw, STEEPLE.lean[1]);
     this.steeple = new THREE.Matrix4().compose(new THREE.Vector3(STEEPLE.x, WATER, STEEPLE.z), new THREE.Quaternion().setFromEuler(_e), new THREE.Vector3(1, 1, 1));
@@ -618,12 +620,13 @@ export class Haunts {
       const end = s > DOCK.end.from && random() < 0.35, side = random() < 0.5 ? -1 : 1, hs = end ? DOCK.to : clamp(s + rand(-2.4, 2), 1, DOCK.to - 0.4), hw = end ? clamp(w + rand(-1.5, 1.5), -1.9, 1.6) : side * (hs > DOCK.end.from ? DOCK.end.half : DOCK.half);
       const [x, z] = onDock(hs, hw), p = { x, z, end, side }, far = this._far(p);
       if (end ? abs(hw - LADDER.w) < 0.75 : abs(hs - DOCK.end.from) < 0.5) continue; // (not on the ladder, or round a corner)
+      if (this.lake.clutter.some((c) => hypot(c.s - hs, c.w - hw) < 0.55)) continue; // (nor through a post)
       if (far > 0.9 && far < 3 && this._aside(p) > 0.85 && (!best || abs(this._aside(p) - 1.5) < abs(this._aside(best) - 1.5))) best = p;
     }
     if (!best) return;
     // Which way is in, from that edge.
     const turn = best.end ? DOCK_YAW + PI : DOCK_YAW + (best.side > 0 ? -PI / 2 : PI / 2), ax = cos(turn), az = -sin(turn), last = rand(9, 14), loud = this.atNight ? 0.9 : 0.6;
-    this.hands = [-1, 1].map((h) => ({ x: best.x + ax * h * 0.2, z: best.z + az * h * 0.2, turn: turn - h * rand(0.02, 0.22), side: h, out: 0, late: h > 0 ? 0.8 : 0, was: false }));
+    this.hands = [-1, 1].map((h) => ({ x: best.x + ax * h * 0.24, z: best.z + az * h * 0.24, turn: turn - h * rand(0.02, 0.22), side: h, out: 0, late: h > 0 ? 0.8 : 0, was: false }));
     let seen = 0, away = false, hurry = 0.7;
     this._sfx('lake_splash', best, 0.25);
     for (let t = 0; t < 20; t += this.dt) {
@@ -764,11 +767,12 @@ export class Haunts {
       if (this.crane) { const h = this.crane; _e.set(-h.nod, h.turn, h.roll || 0); shapes.head.put(_m.compose(_a.set(h.x, h.y - 0.02, h.z), _q.setFromEuler(_e), _s.setScalar(1.35)), [h.k * much, h.pale, 12, 0]); }
       // The church is always there, more or less.
       const seen = 0.5 + 0.5 * sin(this.time * 0.047 + 1) * sin(this.time * 0.031);
-      shapes.steeple.put(this.steeple, [much * lerp(0.35, 1.05, seen), dark > 0.5 ? 0.75 : 0, STEEPLE.reach, 0.02]);
+      shapes.steeple.put(this.steeple, [much * lerp(0.35, 1.05, seen), dark > 0.5 ? 0.5 : 0, STEEPLE.reach, 0.02]);
     }
     for (const c of Object.values(shapes)) c.show();
     for (const c of this.arms) c.clear();
     this.brow.clear();
+    this.trunk.clear();
     for (const h of this.hands) if (h.out > 0) {
       const u = min(1, h.out * 1.35), over = max(0, (h.out - 0.55) / 0.45), back = 0.05 * (1 - over) - 0.03; // up past the edge first, and then down flat on the boards
       _e.set(-0.9 * (1 - over), h.turn, 0);
@@ -777,11 +781,15 @@ export class Haunts {
     if (this.peep?.out > 0) {
       // Its hair first, and then it looks up at you.
       const p = this.peep, u = p.out * p.out * (3 - 2 * p.out), y = lerp(WATER - 0.3, DOCK.top - 0.05, u), up = atan2(eye.y - y - 0.15, max(0.4, this._far(p)));
+      _a.set(p.x - sin(p.turn) * 0.22, y, p.z - cos(p.turn) * 0.22);
       _e.set(lerp(0.4, -min(0.75, up * 0.8), smooth(u, 0.55, 1)), p.turn + clamp(near(this._to(p.x, p.z), p.turn), -0.7, 0.7), 0.2 * u);
-      this.brow.add(_m.compose(_a.set(p.x - sin(p.turn) * 0.2, y, p.z - cos(p.turn) * 0.2), _q.setFromEuler(_e), _s.setScalar(1.08)), 1.1);
+      this.brow.add(_m.compose(_a, _q.setFromEuler(_e), _s.setScalar(1.08)), 1.1);
+      _e.set(0.06, p.turn, 0.05 * u);
+      this.trunk.add(_m.compose(_a, _q.setFromEuler(_e), _s), 1.1);
     }
     for (const c of this.arms) c.show();
     this.brow.show();
+    this.trunk.show();
   }
 
   /** The drifts go by on what little wind there is, always round about you. */

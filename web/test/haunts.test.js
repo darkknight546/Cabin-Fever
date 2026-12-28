@@ -48,7 +48,9 @@ test('everything that can happen out there happens, by day and by night, and is 
           }
         }
         for (const p of h.hands) {
-          assert.ok(abs(toDock(p.x, p.z)[1]) < DOCK.end.half + 0.3 && hypot(p.x - g.at.x, p.z - g.at.z) < 3.4, 'on the edge of the boards');
+          const [s, w] = toDock(p.x, p.z);
+          assert.ok(abs(w) < DOCK.end.half + 0.3 && hypot(p.x - g.at.x, p.z - g.at.z) < 3.4, 'on the edge of the boards');
+          assert.ok(g.level.lake.clutter.every((c) => hypot(c.s - s, c.w - w) > 0.25), 'and not through a post or a coil of rope');
         }
         return !h.act;
       });

@@ -180,7 +180,7 @@ export class Lake {
     const posts = [];
     for (const s of [-1.2, 1.6, 4.3, 7.0]) for (const w of [-1, 1]) posts.push(post(s, w * (half + 0.09), rnd() < 0.55 ? 0.62 + rnd() * 0.3 : top - 0.02));
     for (const s of [end.from + 0.2, to - 0.2]) for (const w of [-1, 1]) posts.push(post(s, w * (end.half + 0.08), s > 11 && w < 0 ? 1.95 : 0.6 + rnd() * 0.25));
-    this.posts = posts;
+    this.clutter = posts.slice(); // {s, w}: what stands or lies about on the dock (haunts.js: nobody climbs up there)
     // Crossed planks between them, under the water.
     for (let i = 2; i + 1 < posts.length; i += 2) {
       const [p, q] = [posts[i], posts[i + 1]];
@@ -230,7 +230,9 @@ export class Lake {
     b.add('tin', new THREE.CylinderGeometry(0.145, 0.11, 0.25, 10, 1, true).scale(-1, 1, 1), D.clone().multiply(xform([bw, top + 0.135, -bs])), 0.35);
     b.add('paint', new THREE.CircleGeometry(0.135, 10).rotateX(-PI / 2), D.clone().multiply(xform([bw, top + 0.17, -bs])), 0x150707);
     level.solidPost([0, 0, 0], [0, 0.26, 0], 0.115, 0.15, { matrix: D.clone().multiply(xform([bw, top, -bs])), thin: true });
-    for (let i = 0; i < 4; i++) b.add('rope', new THREE.TorusGeometry(0.17 - i * 0.012, 0.017, 5, 14).rotateX(PI / 2), D.clone().multiply(xform([-(half - 0.28) + rnd() * 0.03, top + 0.018 + i * 0.028, -7.45 + rnd() * 0.03])), 0.75);
+    const coil = { s: 7.45, w: -(half - 0.28) };
+    for (let i = 0; i < 4; i++) b.add('rope', new THREE.TorusGeometry(0.17 - i * 0.012, 0.017, 5, 14).rotateX(PI / 2), D.clone().multiply(xform([coil.w + rnd() * 0.03, top + 0.018 + i * 0.028, -coil.s + rnd() * 0.03])), 0.75);
+    this.clutter.push({ s: bs, w: bw }, coil);
 
     // The rowing boat, hanging by its rope beside the walkway.
     const B = D.clone().multiply(xform([-2.15, -1.02, -5.4], [0.5, 0.32, 0.2]));

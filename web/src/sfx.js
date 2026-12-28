@@ -224,6 +224,23 @@ export function carried(name, metres) {
   return { gain: 1 - smooth(k), edge: 900 + 17000 * (1 - k) ** 2.5 };
 }
 
+/**
+ * Last of all, on the way to your ears: holds the loudest moments (screams, under water) just short of crackling.
+ * Everything else goes through as it is. A compressor adds make-up gain of its own, 1.7 dB with these numbers: that's
+ * taken off again.
+ */
+function ceiling(c) {
+  const n = c.createDynamicsCompressor(), level = c.createGain();
+  n.threshold.value = -3;
+  n.knee.value = 0;
+  n.ratio.value = 20;
+  n.attack.value = 0.002;
+  n.release.value = 0.2;
+  level.gain.value = 0.82;
+  n.connect(level).connect(c.destination);
+  return n;
+}
+
 export class Sfx {
   constructor(listenerObject) {
     this.listener = listenerObject; // the camera
@@ -243,11 +260,11 @@ export class Sfx {
     try {
       this.ctx = new AudioContext();
       // Everything up here goes through `master`, and that through a filter that does nothing till you're under water.
-      const air = this.master = this.ctx.createGain(), dull = this.ctx.createBiquadFilter(), water = this.ctx.createGain();
+      const out = ceiling(this.ctx), air = this.master = this.ctx.createGain(), dull = this.ctx.createBiquadFilter(), water = this.ctx.createGain();
       dull.type = 'lowpass';
       dull.Q.value = 0.4;
-      air.connect(dull).connect(this.ctx.destination);
-      water.connect(this.ctx.destination);
+      air.connect(dull).connect(out);
+      water.connect(out);
       this.deep = { air, dull, water };
       this._soak(0.01);
       await this.ctx.resume();
