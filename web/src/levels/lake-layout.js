@@ -85,6 +85,9 @@ export function hasDock(x, z, pad = 0) {
   return s > DOCK.from - pad && s < DOCK.to + pad && Math.abs(w) < (s > DOCK.end.from - pad ? DOCK.end.half : DOCK.half) + pad;
 }
 
+/** Where its sign stands, to the right of where you step onto it: [x, z]. */
+export const DOCK_SIGN = onDock(DOCK.from - 1.1, 1.75);
+
 /** The ladder at the end of it, to get out of the water by: how far to the right, half how wide, how far down it goes. */
 export const LADDER = { w: 0.75, half: 0.24, down: -1.5, step: 0.29 };
 /** How high a keyboard player's feet are on it, this far out from the dock (null: that's not on the ladder). */

@@ -11,7 +11,7 @@ import * as PS1 from '../ps1.js';
 import { Level, tex, textPanel, paintedPanel } from './common.js';
 import { BoxCollider } from '../collision.js';
 import { Entrance } from '../game/barricade.js';
-import { Board, Hammer, BOARD_SIZE } from '../game/items.js';
+import { Board, Hammer, Planks, BOARD_SIZE } from '../game/items.js';
 import { Flashlight } from '../game/flashlight.js';
 import { ShockSwitch } from '../game/shock.js';
 import { Torch, STROKE } from '../game/torch.js';
@@ -26,6 +26,7 @@ import { buildForest } from './forest.js';
 import { Generator, buildWire, WOODS } from './generator.js';
 import { Crates } from './crates.js';
 import { Lake } from './lake.js';
+import { Unseen } from './unseen.js';
 import { WATER, overLake, fromBank, toBank, onLadder, roundTheLake, dryLand } from './lake-layout.js';
 import { Dead } from './dead.js';
 import { Remains } from './remains.js';
@@ -158,6 +159,7 @@ export class CabinLevel extends Level {
     // What there is to move by hand besides the doors, for the others to see it move (net/README.md): add new ones at the end.
     this.workings = [this.stove, this.freezer, this.attic.hatch, this.pulley];
     this.lake = new Lake(this, b);
+    this.unseen = new Unseen(this.group, [IN_X, IN_Z]);
     b.build(this.group, mats);
     paperProps(this.group);
     this.porchLamp = porch.lantern;
@@ -754,6 +756,7 @@ export class CabinLevel extends Level {
     }
     // Still more in the crates out in the woods.
     this.crates = new Crates(this, this.seed, this.items);
+    this.planks = new Planks(this.group, this.items.filter((it) => it instanceof Board));
     // Each player's own hammer and small flashlight, put away until they call for them from their inventory.
     const each = (Kind) => Array.from({ length: PLAYERS }, () => new Kind(this.group));
     this.own = { hammer: each(Hammer), torch: each(Torch) };
@@ -1538,6 +1541,8 @@ export class CabinLevel extends Level {
     this.crates.draw(eye, fogFar);
     this.fishing.draw(eye, fogFar);
     this.dead.draw(eye, dir, fogFar);
+    this.planks.draw();
+    this.unseen.draw(eye, fogFar);
   }
 
   statusLines() { return this.director.statusLines(); }

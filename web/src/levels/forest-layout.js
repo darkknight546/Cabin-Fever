@@ -141,6 +141,7 @@ const DEAD = ['dead_tree_a', 'dead_tree_b'];
  *   reserve     [[x, z, radius], ...] already taken by the level's own things
  *   paths       [{points: [[x, z], ...], width}] kept clear enough to walk
  *   more        {kind: [thing, ...]} put in by hand besides (`drowned` ones stand in the lake, where nobody walks)
+ *   felled      [[x, z, radius], ...] where the trees have been cut down again, to see something behind them
  * }
  * Returns {radius, cliffs, kinds: {name: [{x, y, z, yaw, sx, sy, tiltX, tiltZ, shade: [r, g, b]}, ...]}}
  */
@@ -253,6 +254,13 @@ export function layoutForest(o = {}) {
     it.sz = it.sx * (0.6 + rnd() * 0.6);
   });
 
+  // Only their stumps are left of these. (Last of all: the rest of the woods is as it was.)
+  for (const [x, z, r] of o.felled || []) for (const kind of new Set([...PINES, ...DEAD, 'dead_birch'])) {
+    const down = (kinds[kind] || []).filter((t) => t.y < 0.5 && Math.hypot(t.x - x, t.z - z) < r);
+    if (!down.length) continue;
+    kinds[kind] = kinds[kind].filter((t) => !down.includes(t));
+    kinds.stump.push(...down);
+  }
   for (const [kind, list] of Object.entries(o.more || {})) kinds[kind] = [...kinds[kind] || [], ...list];
 
   return { radius, seed, cliffs, kinds };
