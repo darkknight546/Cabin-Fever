@@ -87,7 +87,7 @@ export function needles({ kinds }) {
 export function placeDead(layout, seed) {
   const rnd = seeded(seed + 0.23), { kinds } = layout, hung = [], pick = (list) => list[Math.floor(rnd() * list.length)];
   const pines = needles(layout);
-  const trees = Object.keys(LIMBS).flatMap((kind) => (kinds[kind] || []).filter((t) => t.y < 0.5).map((tree) => ({ kind, tree, out: hypot(tree.x, tree.z), trail: distanceToPath(TRAIL, tree.x, tree.z) })));
+  const trees = Object.keys(LIMBS).flatMap((kind) => (kinds[kind] || []).filter((t) => t.y < 0.5 && !t.drowned).map((tree) => ({ kind, tree, out: hypot(tree.x, tree.z), trail: distanceToPath(TRAIL, tree.x, tree.z) })));
   // The ones by the trail come first, so that none of those is left out for being near another.
   trees.sort((a, b) => (b.trail < BY_TRAIL) - (a.trail < BY_TRAIL) || a.out - b.out);
   for (const { kind, tree, out, trail } of trees) {

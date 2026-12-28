@@ -15,6 +15,9 @@ import { ClockSync, SampleBuffer, lerpV, slerpQ } from './interp.js';
 import { cabinSnapshot, CabinMirror } from './cabin-sync.js';
 import { wallBetween } from './occlusion.js';
 import { cleanNight } from '../game/round.js';
+import { KINDS, LOOKS } from '../game/fish.js';
+import { LAKE, WATER } from '../levels/lake-layout.js';
+import { LAKE_SOUNDS } from '../sfx.js';
 
 const POSE_EVERY = 1 / 20;   // seconds between your pose updates
 const SNAP_EVERY = 1 / 10;   // seconds between the host's world snapshots
@@ -28,9 +31,14 @@ const CALL_REACH = 3;        // ...and as far as that can be from the one who ca
 
 // Sounds each headset works out for itself and never sends: your own grabs, your own hand on something
 // that has no power, the defeat screen, creature footsteps and murmurs (worked out from where each
-// listener is), the current in a lock and somebody shaking a flashlight (it's told of those another way).
+// listener is), the current in a lock and somebody shaking a flashlight (it's told of those another way),
+// lids, the trapdoor and the pulley (each headset moves its own, after whoever has it), and all there is to
+// hear at the lake (who's in the water, what's on a line and what's out in the mist it sees for itself).
 export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near', 'wall_grip', 'roof_step',
-  'shock_switch', 'shock_buzz', 'shock_spark', 'shock_dead', 'torch_shake']);
+  'shock_switch', 'shock_buzz', 'shock_spark', 'shock_dead', 'torch_shake',
+  'freezer_open', 'freezer_creak', 'freezer_shut', 'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut',
+  'rope_pull', 'rope_run', 'tray_down', 'tray_fall', 'spider_scurry', 'spider_tap', 'spider_hiss', 'spider_doll',
+  ...LAKE_SOUNDS]);
 // Sounds your own headset plays straight away for what your own hands did; the host sends them
 // to everyone else.
 export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed', 'nail_out', 'nail_pry',
@@ -39,6 +47,7 @@ export const PREDICTED = new Set(['board_place', 'nail_hit', 'board_nailed', 'na
 // Of those, the ones that nothing else comes of: a guest tells the host of the noise itself.
 const NOISES = ['hammer_knock', 'nail_pry'];
 const DOOR_SEND_MS = 70; // a door you're swinging is sent to the host this often
+const LEFT = 0, RIGHT = 1, FACE = 2, HOOK = 3; // what holds a thing of yours: a hand, a keyboard player's head, or the line of your fishing rod
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -65,7 +74,10 @@ function levelOpts(level) {
 }
 
 /** Level options from the network, cleaned. */
-const cleanOpts = (o) => ({ ls: cleanLength(o?.ls), n: cleanNight(o?.n), s: cleanSeed(o?.s) });
+const cleanOpts = (o) => {
+  const ls = cleanLength(o?.ls);
+  return { ls, n: cleanNight(o?.n, ls), s: cleanSeed(o?.s) };
+};
 
 /** A night's length from the network: 1 = full night, 0.5 = short. */
 export const cleanLength = (ls) => (typeof ls === 'number' && ls >= 0.1 && ls <= 3 ? ls : 1);
@@ -163,10 +175,18 @@ export class GameSync {
     return most;
   }
 
-  /** How far open another player has the stove's door in their hand just now (null: nobody has). */
-  stoveDoor() {
-    for (const p of this.remotes.all()) if (p.present && Number.isFinite(p.latest?.stove)) return p.latest.stove;
-    return null;
+  /** How far another player has one of the cabin's workings (level.workings) moved just now, the furthest if it's two (null: nobody has it). */
+  working(i) {
+    let most = null;
+    for (const p of this.remotes.all()) if (p.present) for (const [k, far] of p.latest?.workings ?? []) if (k === i) most = Math.max(most ?? 0, far);
+    return most;
+  }
+
+  /** The fishing rods that other players have a line out with, and what each of their games says about it (`mine` in game/rod.js). */
+  rodsOut() {
+    const { rods = [] } = this.level?.fishing ?? {}, out = [];
+    for (const p of this.remotes.all()) if (p.present) for (const r of p.latest?.rods ?? []) if (rods[r.rod] && this._item(this.level.items.indexOf(rods[r.rod])).owner === p.id) out.push(r);
+    return out;
   }
 
   /** How much is left in another player's own flashlight, 0 to 1 (their game keeps count of it). */
@@ -286,6 +306,17 @@ export class GameSync {
     // Hitting a monster: you feel it at once; the host's is the one that flinches.
     const hitMonster = level.hitMonster.bind(level);
     level.hitMonster = (i) => { if (this.isClient) this.request({ hm: i }); else hitMonster(i); };
+    const swat = level.swat.bind(level);
+    level.swat = (p) => { swat(p); if (this.isClient) this.request({ sw: packV(p) }); };
+    // What's on your hook: a guest goes on reeling while the host says which of the fish that is (see _hooked below).
+    // And whoever drowns is dead once the host says so.
+    const hookFish = level.hookFish.bind(level), drown = level.drown.bind(level);
+    level.hookFish = (kind, look) => {
+      if (!this.isClient) return hookFish(kind, look);
+      this.request({ fh: [kind, look] });
+      return null;
+    };
+    level.drown = () => { if (this.isClient) this.request({ dr: 1 }); else drown(); };
     const nail = level._nail.bind(level);
     level._nail = (e, i, n) => {
       nail(e, i, n);
@@ -486,7 +517,7 @@ export class GameSync {
     const held = [];
     for (const [it, a] of this.heldPrev) {
       const i = this.level.items.indexOf(it);
-      if (i < 0) continue;
+      if (i < 0 || a === HOOK) continue; // (what's on a line goes with the rod)
       // Where the item sits relative to the hand (or head) holding it.
       this._localAnchor(a, _m).invert();
       _m2.compose(it.object.position, it.object.quaternion, ONE);
@@ -501,19 +532,20 @@ export class GameSync {
     this.session.send('po', packPose({
       t: now, lv: this.levelKey, head, left: hand(p.left), right: hand(p.right),
       voice: this.voice?.localLevel() || 0, ...this.voice?.tone.now, vr: !!this.ctx.renderer?.xr?.isPresenting,
-      held, doors: this.mirror?.localDoors, torch: torch?.power, lever: this.level.generator?.lever.mine, stove: this.level.stove?.mine,
+      held, doors: this.mirror?.localDoors, torch: torch?.power, lever: this.level.generator?.lever.mine,
+      workings: this.level.workings?.flatMap((w, i) => (w.mine === null ? [] : [[i, w.mine]])), rods: this.level.fishing?.mine,
     }));
   }
 
   _localAnchor(a, out) {
     const p = this.ctx.player;
-    if (a === 0) return out.compose(p.left.shown, p.left.quat, ONE);
-    if (a === 1) return out.compose(p.right.shown, p.right.quat, ONE);
+    if (a === LEFT) return out.compose(p.left.shown, p.left.quat, ONE);
+    if (a === RIGHT) return out.compose(p.right.shown, p.right.quat, ONE);
     return out.compose(p.headPos, p.camera.getWorldQuaternion(_q), ONE);
   }
 
   _remoteAnchor(pose, a, out) {
-    const src = a === 0 ? pose.left : a === 1 ? pose.right : pose.head;
+    const src = a === LEFT ? pose.left : a === RIGHT ? pose.right : pose.head;
     _v.set(src.pos.x, src.pos.y, src.pos.z);
     _q.set(src.quat.x, src.quat.y, src.quat.z, src.quat.w);
     return out.compose(_v, _q, ONE);
@@ -523,21 +555,22 @@ export class GameSync {
 
   _item(i) {
     return this.items[i] || (this.items[i] = {
-      owner: '', buf: new SampleBuffer(16), simUntil: 0, grabAt: 0, sent: '',
+      owner: '', buf: new SampleBuffer(16), simUntil: 0, grabAt: 0, from: '', sent: '',
       shakeSeq: 0, lastShake: 0, shakeSeen: null, away: 0,
     });
   }
 
   _isLocallyHeld(it) {
-    return it.heldBy === 'left' || it.heldBy === 'right' || it.heldBy === 'desktop';
+    return it.heldBy === 'left' || it.heldBy === 'right' || it.heldBy === 'desktop' || it.heldBy === 'line';
   }
 
   _localHeld() {
     const p = this.ctx.player;
     const out = new Map();
-    if (p.left.held) out.set(p.left.held, 0);
-    if (p.right.held) out.set(p.right.held, 1);
-    if (p.desktopHeld) out.set(p.desktopHeld, 2);
+    if (p.left.held) out.set(p.left.held, LEFT);
+    if (p.right.held) out.set(p.right.held, RIGHT);
+    if (p.desktopHeld) out.set(p.desktopHeld, FACE);
+    for (const { fish } of this.level.fishing?.rods ?? []) if (fish?.heldBy === 'line') out.set(fish, HOOK);
     return out;
   }
 
@@ -551,6 +584,7 @@ export class GameSync {
       if (i < 0) continue;
       const st = this._item(i);
       st.grabAt = now;
+      st.from = st.owner; // (whose it was: you can take a fish off somebody else's hook)
       st.simUntil = 0;
       st.buf.clear();
       if (this.isClient) this.request({ g: i });
@@ -684,10 +718,14 @@ export class GameSync {
         st.shakeSeen = shake;
       }
       const mine = this._isLocallyHeld(it);
-      if (owner === this.myId) continue; // ours (or ours until the host hears we let go)
+      if (mine && !shown) { this._loseItem(it); it.heldBy = null; continue; } // nothing is left of it
+      if (owner === this.myId) { // ours (or ours until the host hears we let go)
+        if (!mine && it.kind === 'fish') this._hooked(it, i, st, now);
+        continue;
+      }
       if (owner) {
-        if (mine) this._loseItem(it);
-        else it.heldBy = 'remote';
+        if (!mine) it.heldBy = 'remote';
+        else if (owner !== st.from || now - st.grabAt > GRAB_RETRY_MS) this._loseItem(it); // (else the host hasn't heard yet that we took it from them)
         continue;
       }
       if (mine) {
@@ -703,6 +741,16 @@ export class GameSync {
         st.buf.push(t, to);
       }
     }
+  }
+
+  /** A guest's game: the host has given us this fish, and it's in none of our hands. It's what has just taken the hook, then. */
+  _hooked(it, i, st, now) {
+    if (now < st.simUntil + GRAB_RETRY_MS) return; // (we've just let go of it, and the host will hear of that)
+    if (this.level.fishing.gotIt(it)) return;
+    // The line broke before we knew which one it was: back it goes.
+    st.simUntil = now;
+    it.object.position.set(LAKE.x, WATER - 1, LAKE.z);
+    this.request({ r: [i, ...packPQ(it.object.position, it.object.quaternion), 0, 0, 0] });
   }
 
   // ---------- the host's world snapshot ----------
@@ -753,6 +801,7 @@ export class GameSync {
     try {
       if (Array.isArray(d.r)) this._hostRelease(d.r, from);
       if (alive && Number.isInteger(d.g)) this._hostGrab(d.g, from);
+      if (cabin && Array.isArray(d.fh)) this._hostHook(d.fh, from);
       if (cabin && Array.isArray(d.n)) this._hostNail(d.n);
       if (cabin && Array.isArray(d.pr)) this._hostPry(d.pr);
       if (Array.isArray(d.kn)) this.ctx.sfx.play(NOISES[d.kn[4]] ?? NOISES[0], unpackV(d.kn), { volume: Math.min(1, num(d.kn[3], 50) / 100) });
@@ -769,6 +818,8 @@ export class GameSync {
     try {
       if (cabin && d.b) level.director.restorePower();
       if (cabin && Number.isInteger(d.hm)) level.hitMonster(d.hm);
+      if (cabin && Array.isArray(d.sw)) level.swat(unpackV(d.sw));
+      if (cabin && d.dr) level.director.drowned(from);
       if (cabin && Array.isArray(d.sm)) this._hostSummon(d.sm, from);
       if (flash) level.director.flashed(lamp.slot.entrance);
       if (d.sk) this.ctx.skipPhase?.();
@@ -781,7 +832,7 @@ export class GameSync {
     const it = this.level.items[i];
     if (!it || (it.slot && !it.clamps) || !it.object.visible || (it.belongs && it.belongs !== from)) return;
     const st = this._item(i);
-    if (it.heldBy && !(it.heldBy === 'remote' && st.owner === from)) return; // someone has it
+    if (it.heldBy && !it.hooked && !(it.heldBy === 'remote' && st.owner === from)) return; // someone has it (but what hangs from a hook anybody can take)
     if (it.slot) it.unclamp();
     st.owner = from;
     st.away = 0;
@@ -805,6 +856,16 @@ export class GameSync {
     if (e && it.clamps && e.kind === 'window') { this.level._clampLamp(e); return; }
     if (e && it.kind === 'board' && !it.broken && e.model.slots[slot[1]]?.state === 'empty' && this.level._placeBoard(it, e, slot[1])) return;
     this.level.onRelease(it, vel, false);
+  }
+
+  /** Something has taken a guest's hook: [which of the kinds of fish, which look of that]. It's one of ours, and theirs from now on. */
+  _hostHook([kind, look], from) {
+    if (!Number.isInteger(kind) || !KINDS[kind] || !Number.isInteger(look) || look < 0 || look >= LOOKS) return;
+    const it = this.level.hookFish(kind, look), st = it && this._item(this.level.items.indexOf(it));
+    if (!it) return;
+    st.owner = from;
+    st.away = 0;
+    it.heldBy = 'remote';
   }
 
   /** A guest swung doors with their hands: [[entrance, openness x 1000], ...]. */

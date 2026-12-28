@@ -40,7 +40,7 @@ function night() {
   const doorway = (id, n) => opening(id, 'door', 2, n, { inside: n.clone().multiplyScalar(2.2), door: { lock: n.clone().multiplyScalar(3.1).add(V(-n.z * 0.37, 1.22, n.x * 0.37)), picked: 0, rattle: 0 } });
   const e = opening('left-window', 'window', 3, V(-1, 0, 0), { inside: V(-1.7, 0, 0) }), doors = [doorway('back-door', V(0, 0, -1)), doorway('front-door', V(0, 0, 1))];
   const isInside = (p) => Math.abs(p.x) < 3 && Math.abs(p.z) < 3;
-  const level = { world, forest, group: new THREE.Group(), entrances: [e, ...doors], addCollider: (c) => world.add(c), groundAt: () => 0, isInside, onRoof: () => false, outside: (p) => Math.hypot(Math.max(0, Math.abs(p.x) - 3), Math.max(0, Math.abs(p.z) - 3)), forceDoor: (d, open) => { d.model.openness = open; } };
+  const level = { world, forest, group: new THREE.Group(), entrances: [e, ...doors], addCollider: (c) => world.add(c), groundAt: () => 0, isInside, onRoof: () => false, spiders: { holds: false }, outside: (p) => Math.hypot(Math.max(0, Math.abs(p.x) - 3), Math.max(0, Math.abs(p.z) - 3)), forceDoor: (d, open) => { d.model.openness = open; } };
   const heard = [], sfx = { play: (name, at) => { heard.push(name); heard.at = at?.clone?.(); } };
   const me = { id: 'me', pos: V(0, 0.7, 0), dir: V(0, 0, -1) };
   const rule = Object.assign(Object.create(Director.prototype), { level, lingered: new Map() }); // who may go for whom

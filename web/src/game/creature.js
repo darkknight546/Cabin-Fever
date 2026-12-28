@@ -85,7 +85,7 @@ function fleshOf(model) {
 
 export class Walker {
   /**
-   * @param {object} level  {group, world, forest, addCollider, groundAt(x, z, y)}
+   * @param {object} level  {group, world, forest, addCollider, groundAt(x, z, y, walking)}
    * @param {object} kind   what sort of monster (HOLLOW, STILT):
    *   name: which model it is (models.js), and which sounds it makes
    *   gaits: {Walk: metres a second its walk clip was made for, Run: ...}
@@ -452,7 +452,11 @@ export class Walker {
    * there; noWay says there's no way through just now (a door in between is shut).
    */
   _travel(dt, goal, speed, ctx, opts = {}) {
-    const p = this.root.position;
+    const p = this.root.position, land = ctx.ways.land(goal);
+    if (land !== goal) { // it won't go in after you: it waits on the bank
+      if (this._travel(dt, land, speed, ctx, { reach: 0.5 })) { this._stand(dt); this.steer.face(goal); }
+      return false;
+    }
     let next = this._way?.[0];
     const inDoorway = next?.door || next?.through;
     this._wayAge = (this._wayAge ?? 0) + dt;
@@ -517,6 +521,6 @@ export class Walker {
   _settle(dt) {
     this.steer.update(dt);
     const p = this.root.position;
-    p.y += (this.level.groundAt(p.x, p.z, p.y + STRIDE) - p.y) * (1 - Math.exp(-dt * 12));
+    p.y += (this.level.groundAt(p.x, p.z, p.y + STRIDE, true) - p.y) * (1 - Math.exp(-dt * 12));
   }
 }

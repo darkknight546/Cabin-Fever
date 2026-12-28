@@ -21,6 +21,10 @@
 // so you scrape to a stop within a metre or so instead of gliding on for ever. In the air nothing
 // slows you, so a run on your hands keeps its speed.
 //
+// In water (`water` says where its surface is) nearly all of your weight is gone, but not quite: you sink, slowly,
+// unless your arms keep you up. A hand that goes through it fast pushes you the other way, best with the
+// flat of it, so you swim the way you'd really swim: pull hard, reach out again gently. It's slow.
+//
 // You have a body: your head, and an upright torso under it. Its bottom is what comes to rest on the
 // ground, so lying there your eyes are a torso's length up and your arms have the rest of their
 // reach to push off with. It never tips over, and no part of it goes through anything.
@@ -56,6 +60,13 @@ export const defaultSettings = () => ({
   freshTouchAfter: 0.15, // seconds off every surface before a touch counts as a new one (taps, buzzes)
   groundFriction: 8,     // sliding with no hand down slows you this much on the flat (m/s each second)...
   groundDrag: 2,         // ...and faster slides a bit more (this much of your speed each second)
+  floats: 0.7,           // with this much of you under water it carries you as far as it's going to...
+  lift: 0.962,           // ...which is this much of your weight
+  waterDrag: [1.2, 0.5], // it slows you this much (m/s each second) for every m/s, and for every m/s squared
+  strokeFrom: 0.45,      // a hand slower through the water than this does nothing (m/s)
+  strokePush: 0.78,      // ...and a faster one pushes you this much, for its speed over that times its speed
+  strokeEdge: 0.42,      // how much of that is left with your hand edge on
+  maxSwimSpeed: 1.7,
   skinWidth: 0.005,
   maxDeltaTime: 1 / 30,
 });
@@ -98,6 +109,11 @@ export class ArmLocomotion {
     this._headInit = false;
     this._spheres = [];   // where each of the spheres that make up your body is, from your eyes
     this.passes = [];     // hitboxes that don't stop you (doors, once you're out for the night)
+    this.water = null;    // the water you're in or over, if any: { y: how high it stands, heavy: how much of its lift is gone, 0 to 1, pull: metres a second each second that something is dragging you down }
+    this.soaked = 0;      // how much of you is under it
+    this.palms = [new THREE.Vector3(), new THREE.Vector3()]; // which way your palms face (or away from that)
+    this.strokes = [0, 0]; // how hard each hand is pushing you through it just now (m/s each second)
+    this._wasAt = [null, null]; // where your hands were a frame ago, from your real floor
     this._history = []; // [{v, dt}] how fast the body moved each recent frame, newest last
     this._gravityBias = 0;
     this.grounded = false; // your body is lying on something, with no hand holding you up
@@ -142,10 +158,13 @@ export class ArmLocomotion {
     // 1. Your real head moving can't push your body into a wall, or down into the ground.
     this._resolveHead(headLocal);
 
-    // 2. No hand holding on: fall and fly, or scrape along the ground.
+    // 2. No hand holding on: fall and fly, swim, or scrape along the ground.
+    const wet = this._soak(headLocal);
+    this._stroke(dt, wet, leftLocal, rightLocal);
     if (!wasGripping) {
-      this.velocity.addScaledVector(s.gravity, dt);
-      if (this.grounded) this._rub(dt);
+      this.velocity.addScaledVector(s.gravity, dt * (1 - s.lift * Math.min(1, wet / s.floats) * (1 - 0.05 * (this.water?.heavy ?? 0))));
+      if (wet) this._drift(dt, wet);
+      if (this.grounded) this._rub(dt * (1 - 0.7 * wet));
       this._moveRoot(_v.copy(this.velocity).multiplyScalar(dt), headLocal, true);
     } else this.grounded = false;
 
@@ -163,7 +182,7 @@ export class ArmLocomotion {
     } else if (wasGripping) {
       // 5. Let go of everything: launch with the speed of the last moment (including any speed
       // you had before you touched down).
-      this.velocity.copy(this._launchVelocity());
+      this.velocity.copy(this._launchVelocity()).multiplyScalar(1 - 0.5 * wet);
     }
     this._remember(this.root.clone().sub(rootAtStart).divideScalar(dt), dt);
 
@@ -183,6 +202,38 @@ export class ArmLocomotion {
     if (speed < 1e-6) return;
     const slow = Math.min(speed, (s.groundFriction * n.y + s.groundDrag * speed) * dt);
     this.velocity.addScaledVector(_t, -slow / speed);
+  }
+
+  /** How much of your body is under water, 0 to 1. */
+  _soak(headLocal) {
+    const { water, settings: s } = this;
+    this.soaked = !water ? 0 : THREE.MathUtils.clamp((water.y - (this.root.y + headLocal.y - s.bodyLength)) / (s.bodyLength + s.headRadius), 0, 1);
+    return this.soaked;
+  }
+
+  /** What your hands do in the water: how fast each goes through it, and so how much it pushes you the other way. */
+  _stroke(dt, wet, ...hands) {
+    const s = this.settings;
+    hands.forEach((at, i) => {
+      const was = this._wasAt[i];
+      this._wasAt[i] = (was ?? new THREE.Vector3()).copy(was ?? at);
+      _v.copy(at).sub(this._wasAt[i]).divideScalar(dt);
+      this._wasAt[i].copy(at);
+      this.strokes[i] = 0;
+      const speed = _v.length(), depth = wet ? this.water.y - (this.root.y + at.y) : 0;
+      if (depth <= 0 || speed < s.strokeFrom || speed > 12 || (i ? this.right : this.left).isTouching) return;
+      const flat = this.palms[i].lengthSq() ? s.strokeEdge + (1 - s.strokeEdge) * Math.abs(this.palms[i].dot(_v)) / speed : 0.7;
+      this.strokes[i] = s.strokePush * (speed - s.strokeFrom) * speed * flat * Math.min(1, depth / 0.12);
+      this.velocity.addScaledVector(_v, -this.strokes[i] * dt / speed);
+    });
+  }
+
+  /** Water all round you: it slows you down, and there may be something pulling. */
+  _drift(dt, wet) {
+    const s = this.settings, [slow, slower] = s.waterDrag, v = this.velocity;
+    v.y -= (this.water.pull || 0) * wet * dt;
+    v.multiplyScalar(Math.max(0, 1 - (slow + slower * v.length()) * wet * dt));
+    if (wet > 0.6 && v.length() > s.maxSwimSpeed && v.y > -s.maxSwimSpeed) v.multiplyScalar(Math.max(s.maxSwimSpeed / v.length(), 1 - 6 * dt));
   }
 
   /** Note how fast the body moved this frame; forget what's older than the launch window. */

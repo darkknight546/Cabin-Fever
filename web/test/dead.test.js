@@ -11,16 +11,11 @@ globalThis.document = {
 THREE.FileLoader.prototype.load = () => {}; // (nothing is drawn here)
 const { placeDead, HANGS, LIMBS, Dead } = await import('../src/levels/dead.js');
 const { layoutForest, distanceToPath } = await import('../src/levels/forest-layout.js');
-const { GENERATOR, TRAIL } = await import('../src/levels/generator.js');
+const { TRAIL, WOODS } = await import('../src/levels/generator.js');
 const { placeMatrix } = await import('../src/levels/forest.js');
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), DT = 1 / 72;
-const layout = layoutForest({ // as in levels/cabin.js
-  radius: 120, seed: 7,
-  exclude: (x, z, pad = 0.6) => x > -4.3 - pad && x < 5.3 + pad && z > -4 - pad && z < 4.9 + pad,
-  reserve: [[GENERATOR.x, GENERATOR.z, GENERATOR.clearing]],
-  paths: [{ points: TRAIL, width: 2.6 }],
-});
+const layout = layoutForest(WOODS);
 const file = (name) => new URL(`../assets/props/${name}.json`, import.meta.url);
 function shape(name) {
   const g = JSON.parse(fs.readFileSync(file(name), 'utf8')), bin = Buffer.from(g.buffers[0].uri.split(',')[1], 'base64');

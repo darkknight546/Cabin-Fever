@@ -28,6 +28,7 @@ test('a pose survives packing to millimetres and back', () => {
     voice: 0.42, mood: 'scared', strength: 0.875, tone: -0.3, vr: true,
     held: [{ i: 3, a: 1, pos: { x: 0, y: 0.05, z: -0.1 }, quat: { x: 0, y: 0, z: 0, w: 1 } }],
     doors: [['front-door', 1.234], ['back-door', 99]], torch: 0.456,
+    rods: [{ rod: 2, on: true, up: false, flying: false, x: -40.1234, y: -0.34, z: 60.25, strain: 1.31, fish: 117 }],
   };
   const out = unpackPose(JSON.parse(JSON.stringify(packPose(pose))));
   assert.equal(out.lv, 'cabin:7');
@@ -40,6 +41,7 @@ test('a pose survives packing to millimetres and back', () => {
   assert.equal(out.vr, true);
   assert.deepEqual(out.doors, [['front-door', 1.23], ['back-door', 2.6]], 'nobody pushes harder than with both hands');
   assert.equal(out.torch, 0.46);
+  assert.deepEqual(out.rods, [{ rod: 2, on: true, up: false, flying: false, x: -40.123, y: -0.34, z: 60.25, strain: 1, fish: 117 }]);
   assert.equal(out.held.length, 1);
   assert.equal(out.held[0].i, 3);
   assert.equal(out.held[0].a, 1);
@@ -55,6 +57,7 @@ test('a broken pose is rejected', () => {
     for (const [id, push] of out.doors) assert.ok(typeof id === 'string' && push >= 0 && push <= 2.6, JSON.stringify(out.doors));
     assert.equal(out.torch, 0);
   }
+  for (const r of ['x', 5, null, [7], [null], [[1, 2, 3]], [[0, 1, 'a', 0, 0, 0, 0]], [[0, 1, null, 0, 0, 0, 0]], undefined]) assert.deepEqual(unpackPose({ ...whole, r }).rods, [], JSON.stringify(r));
   for (const x of ['x', [99, 'a', {}], [-1, -5, 900], [null], 3, undefined]) {
     const { mood, strength, tone } = unpackPose({ ...whole, x });
     assert.ok(mood === 'neutral' && strength === 0 && tone >= -1 && tone <= 1, `${JSON.stringify(x)}: ${mood}, ${strength}, ${tone}`);
@@ -224,7 +227,7 @@ class FakeCabin extends FakeLevel {
     this.seed = seed;
     this.asked = [];
     const does = (name) => (...a) => { this.asked.push([name, ...a]); };
-    for (const name of ['strike', 'claw', 'hitMonster', '_nail', 'fireFlash', 'showFlash', 'openCrate', 'toggleLock', 'workBolt', '_setDoorOpen', '_clampLamp', ...EVERY_FRAME]) this[name] = does(name);
+    for (const name of ['strike', 'claw', 'hitMonster', 'swat', '_nail', 'fireFlash', 'showFlash', 'openCrate', 'toggleLock', 'workBolt', '_setDoorOpen', '_clampLamp', 'hookFish', 'drown', ...EVERY_FRAME]) this[name] = does(name);
     this._pry = (e, i, n) => { does('_pry')(e, i, n); return true; };
     this.fireSwitch = (e) => { does('fireSwitch')(e); e.shock.goOff(this.caught); return this.caught; };
     this.caught = false; // has the crawler got hold of the lock?
@@ -241,13 +244,16 @@ class FakeCabin extends FakeLevel {
       return it;
     })]));
     this.crates = { mask: 0, tidy: does('tidy') };
-    this.stove = { open: 0, settle(open) { this.open = open; } };
+    this.fish = { looks: [] };
+    this.workings = [0, 1].map(() => ({ open: 0, mine: null, settle(open) { this.open = open; } })); // (the stove's door, the freezer's lid)
+    this.pulley = { told: [-1, -1], hears(told) { this.told = told; } };
+    this.spiders = { told: [0], hears(told) { this.told = told; }, update() {} };
     this.flashlight = { slot: null, charge: 1, mine: false, clampTo(e) { this.slot = { entrance: e }; }, unclamp() { this.slot = null; }, goOff: does('goOff') };
     this.power = true;
     this.director = {
       clock: { index: 3, timeInPhase: 1, state: 'running', lostReason: '', night, lengthScale: 1, phase: { id: 'midnight' } },
       powerOn: true, flicker: 0, endTimer: -1, sunriseT: 0, time: 0, out: new Set(), creatures: [], crawler: { holds: () => this.caught, leansOn: () => false, breaksIn: () => false },
-      restorePower: does('restorePower'), flashed: does('flashed'), resume: does('resume'), living: () => [], _applyLook() {}, _ambience() {},
+      restorePower: does('restorePower'), drowned: does('drowned'), flashed: does('flashed'), resume: does('resume'), living: () => [], _applyLook() {}, _ambience() {},
     };
   }
   summon(kind, id, pos, yaw) {
@@ -462,6 +468,7 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
     guest.sync.request({ g: 0 });                       // take a plank
     guest.sync.request({ b: 1 });                       // the lever on the generator
     guest.sync.request({ hm: 2 });                      // a blow at a monster
+    guest.sync.request({ sw: [500, 40, -1250] });       // ...and one through the small spiders
     guest.sync.request({ ct: 5 });                      // lift the lid of a crate
     guest.sync.request({ fl: 1 });                      // the big flashlight
     guest.sync.request({ lk: [1, 0] });                 // draw back a bolt
@@ -469,6 +476,8 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
     guest.sync.request({ sm: ['torch', 100, 1200, -300, 1571] }); // call for their own flashlight
     guest.sync.request({ pr: [1, 0, 1] });              // pull a nail
     guest.sync.request({ zp: 1 });                      // flick the switch by a door
+    guest.sync.request({ fh: [2, 9] });                 // a fish has taken their hook
+    guest.sync.request({ dr: 1 });                      // they have drowned
   };
   h.director.out.add(myId);
   all();
@@ -480,10 +489,17 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
   all();
   await step(1);
   assert.equal(board.heldBy, 'remote');
-  assert.deepEqual(h.news.map(([n]) => n).sort(), ['_pry', '_setDoorOpen', 'fireSwitch', 'flashed', 'goes off', 'hitMonster', 'openCrate', 'restorePower', 'showFlash', 'summon', 'toggleLock']);
+  assert.deepEqual(h.news.map(([n]) => n).sort(), ['_pry', '_setDoorOpen', 'drowned', 'fireSwitch', 'flashed', 'goes off', 'hitMonster', 'hookFish', 'openCrate', 'restorePower', 'showFlash', 'summon', 'swat', 'toggleLock']);
+  assert.deepEqual(h.news.find(([n]) => n === 'swat')[1], { x: 0.5, y: 0.04, z: -1.25 });
   assert.deepEqual(h.news.find(([n]) => n === 'summon'), ['summon', 'torch', myId, 1.571]);
   assert.deepEqual(h.news.find(([n]) => n === '_pry'), ['_pry', h.entrances[1], 0, 1]);
   assert.equal(h.news.find(([n]) => n === 'flashed')[1], h.entrances[0]);
+  assert.deepEqual(h.news.filter(([n]) => /drowned|hookFish/.test(n)), [['hookFish', 2, 9], ['drowned', myId]]);
+  // There are no such fish as these.
+  h.asked.length = 0;
+  for (const fh of [[6, 0], [-1, 3], [1, 16], [1, -1], [1, 2.5], ['1', 2], [], [null, null]]) guest.sync.request({ fh });
+  await step(1);
+  assert.deepEqual(h.news, []);
   // Caught with a plank in their hands: they let go of it, and the host hears that.
   h.director.out.add(myId);
   guest.sync.request({ r: [0, 1000, 500, 0, 0, 0, 0, 10000, 0, 0, 0, null] });
@@ -764,17 +780,23 @@ test("what's packed away isn't there on any headset, and turns up where it is wh
   assert.ok(near(theirs.object.position.x, 30, 0.01) && near(theirs.object.position.z, -40, 0.01), `${theirs.object.position.toArray()}`);
 });
 
-test('the crates, the stove, the flashlight and who is dead: every headset has them as the host does', async () => {
+test('the crates, the stove, the freezer, the flashlight and who is dead: every headset has them as the host does', async () => {
   const { h, g, clock, step } = await twoInTheCabin();
   h.crates.mask = 0b100101;
-  h.stove.open = 1.23;
+  h.fish.looks = [-1, 37];
+  h.workings[0].open = 1.23;
+  h.workings[1].open = 0.4;
+  h.pulley.told = [1, 250]; // (a fish on the tray, taken a quarter of a second ago)
+  h.spiders.told = [1];
   h.flashlight.slot = { entrance: h.entrances[0] };
   h.flashlight.charge = 0.25;
   h.entrances[1].door.picked = 0.5;
   h.director.out.add('birch');
   await step(4);
   assert.equal(g.crates.mask, 0b100101);
-  assert.equal(g.stove.open, 1.23);
+  assert.deepEqual(g.fish.looks, [-1, 37]);
+  assert.deepEqual(g.workings.map((w) => w.open), [1.23, 0.4]);
+  assert.deepEqual([g.pulley.told, g.spiders.told], [[1, 250], [1]]);
   assert.equal(g.flashlight.slot.entrance, g.entrances[0]);
   assert.equal(g.flashlight.charge, 0.25);
   assert.equal(g.entrances[1].door.picked, 0.5);

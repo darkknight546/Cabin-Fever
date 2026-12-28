@@ -303,7 +303,7 @@ export class Hollow extends Climber {
    *   break out by, strike(e), comingIn(e): the way is open and here it comes, overSill(e): across that sill,
    *   gotIn(e): and in it is, noteVisit(e), windowNear(p, this): one nobody else is at, caught(head), pace:
    *   how fast it comes for you indoors, onRoof(p), wayUp(this): the wall it could climb to get up there,
-   *   climbing(this): and up it goes
+   *   climbing(this): and up it goes, infested: it won't go in there tonight, the spiders have it (spiders.js)
    */
   update(dt, ctx) {
     this.animate(dt, ctx.heads);
@@ -353,7 +353,7 @@ export class Hollow extends Climber {
     for (let i = 0; i < 9; i++) {
       const here = flat(cur, goal);
       if (!e && cur === goal) break;
-      const next = this.trees.filter((t) => t !== cur && flat(t, goal) < here - 2.5 && flat(t, cur) < 11 && (t === goal || Math.hypot(t.x, t.z) > 6));
+      const next = this.trees.filter((t) => t !== cur && flat(t, goal) < here - 2.5 && flat(t, cur) < 11 && (t === goal || Math.hypot(t.x, t.z) > 8));
       if (!next.length) break;
       next.sort((a, b) => flat(a, goal) - flat(b, goal));
       cur = !e && next[0] === goal ? goal : pickTrunk(next.slice(0, 4));
@@ -371,7 +371,7 @@ export class Hollow extends Climber {
   /** A trunk you could see from where you are, to look round. */
   _sightTree(ctx) {
     const at = this.sightAt, eye = nearest(ctx.heads, at).pos;
-    const near = this.trees.filter((t) => { const d = flat(t, at); return d > 9 && d < Math.min(17, ctx.sight) && Math.hypot(t.x, t.z) > 6; });
+    const near = this.trees.filter((t) => { const d = flat(t, at); return d > 9 && d < Math.min(17, ctx.sight) && Math.hypot(t.x, t.z) > 8; });
     for (let i = 0; i < 14 && near.length; i++) {
       const t = pickTrunk(near);
       near.splice(near.indexOf(t), 1);
@@ -595,7 +595,7 @@ export class Hollow extends Climber {
       return;
     }
     const prey = this._prey(ctx), above = !!prey && ctx.onRoof(prey.pos);
-    if (!prey && !this.aloft) { if (this.gotIn) this._waits(dt, ctx, inside); else this.leave(); return; }
+    if (!prey && !this.aloft) { if (this.gotIn && !ctx.infested) this._waits(dt, ctx, inside); else this.leave(); return; }
     this.entrance = null;
     if (prey && flat(prey.pos, p) < REACH && this._since.Strike > 1.1 && this._reaches(prey, ctx)) {
       this.grabbing = prey.id;
@@ -606,7 +606,7 @@ export class Hollow extends Climber {
     if (inside && !ctx.isInside(prey.pos)) { this._getOut(dt, ctx, 1.6); return; }
     if (this._changeLevel(dt, prey?.pos ?? p, above, this.aloft ? ctx.pace : 2.4, ctx)) return;
     if (above) { this._prowl(dt, prey.pos, ctx.pace, { stop: false, reach: 0.4 }); return; }
-    this._travel(dt, _v.copy(prey.pos).setY(0), inside ? ctx.pace : 2.4, ctx, { stop: false, reach: 0.4 });
+    this._travel(dt, prey.pos, inside ? ctx.pace : 2.4, ctx, { stop: false, reach: 0.4 });
     if (this.noWay) this._goBack(ctx, prey.pos); // they're in there and it's out here
   }
 

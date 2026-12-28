@@ -5,9 +5,13 @@
 // Positional sounds use the browser's 3D audio (HRTF), so in the headset you can tell
 // which window it's at. What a monster has to say comes from the monster: it goes where it goes, gets
 // duller and fainter the further off that is, down to nothing, and stops when it's gone.
+//
+// With your head under water (submerge) all of that gets to you dull and far away, and you hear what there
+// is to hear down there instead.
 
 const A = 'assets/audio/';
 const many = (dir, names) => names.map(n => `${dir}/${n}.ogg`);
+const count = (dir, name, n) => Array.from({ length: n }, (_, i) => `${dir}/${name}_${i + 1}.ogg`);
 
 export const SOUND_FILES = {
   // Hollows
@@ -116,11 +120,79 @@ export const SOUND_FILES = {
   stove: many('ambience', ['campfire_loop']),
   stove_creak: many('wood', ['door_creak_1', 'door_creak_2']),
   stove_shut: many('wood', ['metal_clank_1']),
+  // The freezer in the cellar: its hum, and its lid
+  freezer: many('freezer', ['hum_loop']),
+  freezer_open: many('freezer', ['lid_open']),
+  freezer_creak: many('freezer', ['lid_creak_1', 'lid_creak_2']),
+  freezer_shut: many('freezer', ['lid_shut']),
+  // The trapdoor to the attic: pushed up, on its hinges, right over, and shut
+  hatch_open: many('attic', ['hatch_groan']),
+  hatch_creak: many('attic', ['hatch_creak_1', 'hatch_creak_2', 'hatch_creak_3']),
+  hatch_slam: many('attic', ['hatch_slam']),
+  hatch_shut: many('attic', ['hatch_shut']),
+  // The rope to the attic: pulled, running loose, and the tray that comes down on it
+  rope_pull: many('pulley', ['rope_1', 'rope_2', 'rope_3', 'rope_4', 'rope_5']),
+  rope_run: many('pulley', ['rope_run']),
+  tray_down: many('pulley', ['tray_fall']),
+  tray_fall: many('pulley', ['tray_fall']),
+  // The spiders out of the attic: all the small ones together, one of them running past, a big one up close and its feet,
+  // what it lets out when it rears up or is hit, and the old doll that its head is from, laughing much too slowly
+  spider_swarm: many('spiders', ['swarm_loop']),
+  spider_shrill: many('spiders', ['shrill_loop']),
+  spider_scurry: many('spiders', ['scurry_1', 'scurry_2', 'scurry_3', 'scurry_4', 'scurry_5']),
+  spider_tap: many('spiders', ['tap_1', 'tap_2', 'tap_3', 'tap_4', 'tap_5', 'tap_6']),
+  spider_hiss: many('spiders', ['hiss_1', 'hiss_2', 'hiss_3', 'hiss_4', 'hiss_5', 'hiss_6']),
+  spider_doll: many('spiders', ['doll']),
   // What's yours when you call for it, and the lid of a supply crate
   hammer_out: many('wood', ['metal_clank_1']),
   torch_out: many('lamp', ['shake_2']),
   crate_open: many('wood', ['crate_open_1', 'crate_open_2']),
+  // The lake: its water, its frogs, the loons on it and what else there is out in the mist (levels/haunts.js)
+  lake_water: many('lake', ['water_loop']),
+  lake_frogs: many('lake', ['frogs_loop']),
+  loon: count('lake', 'loon', 4),
+  lake_bell: count('lake', 'bell', 2),
+  dock_creak: count('lake', 'creak', 5),
+  lake_row: count('lake', 'row', 3),
+  lake_drag: count('lake', 'drag', 3),
+  lake_chain: count('lake', 'chain', 3),
+  lake_whisper: count('lake', 'whisper', 4),
+  lake_hum: count('lake', 'hum', 2),
+  lake_weep: count('lake', 'weep', 2),
+  lake_moan: count('lake', 'moan', 2),
+  lake_splash: count('lake', 'far_splash', 2),
+  lake_huge: count('lake', 'huge', 2),
+  // ...and what you hear with your head under it (game/swim.js)
+  under_deep: many('under', ['deep_loop']),
+  under_rumble: many('under', ['rumble_loop']),
+  under_heart: many('under', ['heart_loop']),
+  under_moan: count('under', 'moan', 5),
+  under_groan: count('under', 'groan', 2),
+  under_scream: count('under', 'scream', 5),
+  under_drown: count('under', 'drown', 3),
+  under_chain: count('under', 'chain', 3),
+  under_voices: count('under', 'voices', 2),
+  bubbles: count('under', 'bubbles', 3),
+  splash_in: count('swim', 'splash_in', 2),
+  splash_up: count('swim', 'surface', 2),
+  swim_stroke: count('swim', 'stroke', 4),
+  wade: count('swim', 'wade', 3),
+  gasp: count('swim', 'gasp', 2),
+  cough: count('swim', 'cough', 2),
+  // Fishing: the rod, its reel and line, and what comes up on that (game/rod.js, game/fish.js)
+  reel_click: count('fishing', 'click', 3),
+  reel_run: many('fishing', ['run_loop']),
+  rod_cast: count('fishing', 'cast', 2),
+  plop: count('fishing', 'plop', 4),
+  rod_strain: count('fishing', 'strain', 2),
+  line_snap: count('fishing', 'snap', 2),
+  fish_flop: count('fishing', 'flop', 3),
+  fish_wet: count('fishing', 'wet', 3),
+  fish_soul: count('fishing', 'soul', 4),
 };
+
+/** What's only wanted at the lake: it's fetched when somebody gets near that. */
+export const LAKE_SOUNDS = Object.keys(SOUND_FILES).slice(Object.keys(SOUND_FILES).indexOf('lake_water'));
 
 // Loaded first, in the background, so the first ones aren't silent.
 const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
@@ -130,19 +202,21 @@ const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'crea
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
   'door_unlock', 'door_locked', 'lock_pick', 'lock_tug', 'lock_rattle', 'door_slap', 'generator_start', 'generator_stop', 'generator_lever', 'breaker_dead',
   'lamp_flash', 'lamp_charge', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat',
-  'nail_pry', 'nail_out', 'shock_buzz', 'shock_spark', 'torch_shake'];
+  'nail_pry', 'nail_out', 'shock_buzz', 'shock_spark', 'torch_shake', 'freezer_open', 'freezer_creak', 'freezer_shut',
+  'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut', 'rope_pull', 'rope_run', 'tray_fall',
+  'spider_swarm', 'spider_shrill', 'spider_scurry', 'spider_tap', 'spider_hiss', 'spider_doll'];
 
 // A monster has only the one throat. What comes out of it, and how much that matters: the next thing it says
 // cuts off the last, but it doesn't start to mutter in the middle of a screech.
 const THROAT = {
-  hollow_near: 1, stilt_near: 1, crawler_near: 1,
+  hollow_near: 1, stilt_near: 1, crawler_near: 1, spider_doll: 1,
   hollow_strike: 2, reach: 2, crawler_laugh: 2, crawler_hiss: 2, stilt_spotted: 2, stilt_listens: 2,
-  hollow_hurt: 3, crawler_hurt: 3, stilt_hurt: 3, hollow_yelp: 4, stilt_rage: 4, stilt_howl: 5, crawler_shriek: 5, hollow_screech: 5, crawler_screech: 5,
+  hollow_hurt: 3, crawler_hurt: 3, stilt_hurt: 3, spider_hiss: 3, hollow_yelp: 4, stilt_rage: 4, stilt_howl: 5, crawler_shriek: 5, hollow_screech: 5, crawler_screech: 5,
 };
 // How far off a monster can still be heard, metres. It's at its full loudness up to a CLOSE one.
 const CLOSE = 5, HEARD = 28;
 const CARRIES = {
-  creature_step: 20, crawler_step: 20, hollow_near: 16, crawler_near: 16, stilt_near: 24,
+  creature_step: 20, crawler_step: 20, hollow_near: 16, crawler_near: 16, stilt_near: 24, spider_tap: 10, spider_doll: 13, spider_hiss: 18,
   crawler_laugh: 40, stilt_spotted: 45, stilt_listens: 45, stilt_rage: 60, stilt_howl: 130, hollow_yelp: 40, hollow_screech: 50, crawler_screech: 50, crawler_shriek: 50,
 };
 const { max, min, hypot, floor } = Math;
@@ -154,6 +228,23 @@ export function carried(name, metres) {
   return { gain: 1 - smooth(k), edge: 900 + 17000 * (1 - k) ** 2.5 };
 }
 
+/**
+ * Last of all, on the way to your ears: holds the loudest moments (screams, under water) just short of crackling.
+ * Everything else goes through as it is. A compressor adds make-up gain of its own, 1.7 dB with these numbers: that's
+ * taken off again.
+ */
+function ceiling(c) {
+  const n = c.createDynamicsCompressor(), level = c.createGain();
+  n.threshold.value = -3;
+  n.knee.value = 0;
+  n.ratio.value = 20;
+  n.attack.value = 0.002;
+  n.release.value = 0.2;
+  level.gain.value = 0.82;
+  n.connect(level).connect(c.destination);
+  return n;
+}
+
 export class Sfx {
   constructor(listenerObject) {
     this.listener = listenerObject; // the camera
@@ -163,6 +254,8 @@ export class Sfx {
     this.voices = new Set(); // what the monsters are making of noise just now: {name, of, low, at, src, gain, far, dull, panner}
     this.ear = { x: 0, y: 0, z: 0 };
     this.master = null;
+    this.deep = null;        // what there is to hear under water: the ways the sound of it goes {air, dull, water}
+    this.under = false;      // your head is
   }
 
   /** Must be called from a click (browsers only allow audio after one). */
@@ -170,17 +263,40 @@ export class Sfx {
     if (this.ctx) { this.ctx.resume?.(); return; }
     try {
       this.ctx = new AudioContext();
-      this.master = this.ctx.createGain();
-      this.master.connect(this.ctx.destination);
+      // Everything up here goes through `master`, and that through a filter that does nothing till you're under water.
+      const out = ceiling(this.ctx), air = this.master = this.ctx.createGain(), dull = this.ctx.createBiquadFilter(), water = this.ctx.createGain();
+      dull.type = 'lowpass';
+      dull.Q.value = 0.4;
+      air.connect(dull).connect(out);
+      water.connect(out);
+      this.deep = { air, dull, water };
+      this._soak(0.01);
       await this.ctx.resume();
       for (const [name, e] of this.loops) this._startLoop(name, e); // loops asked for before unlocking
-      for (const name of PRELOAD) for (const f of SOUND_FILES[name] || []) this._buffer(f);
+      this.load(PRELOAD);
     } catch { this.ctx = null; }
   }
 
   /** Silence everything while the game is out of view (the headset's menu is up); resume() brings it back. */
   suspend() { if (this.ctx?.state === 'running') this.ctx.suspend().catch(() => {}); }
   resume() { if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); }
+
+  /** Fetch these now, so that the first of each isn't silent. */
+  load(names) { if (this.ctx) for (const name of names) for (const f of SOUND_FILES[name] || []) this._buffer(f); }
+
+  /** Your head goes under water, or comes up out of it again. */
+  submerge(on) {
+    if (on === this.under) return;
+    this.under = on;
+    if (this.deep) this._soak(on ? 0.06 : 0.025);
+  }
+
+  _soak(seconds) {
+    const { air, dull, water } = this.deep, now = this.ctx.currentTime, to = (param, v) => param.setTargetAtTime(v, now, seconds);
+    to(air.gain, this.under ? 0.5 : 1);
+    to(dull.frequency, this.under ? 320 : 21000);
+    to(water.gain, this.under ? 1 : 0);
+  }
 
   _buffer(file) {
     if (!this.buffers.has(file)) {
@@ -210,9 +326,10 @@ export class Sfx {
   /**
    * One-shot. Skips quietly if the recording isn't loaded yet (and loads it for next time).
    * of: the monster that's making it ({there: is it about?, soundFrom(out, low): where its mouth is, or
-   * with `low` its feet}). It stays with that, and stops when that's gone.
+   * with `low` its feet}). It stays with that, and stops when that's gone. wet: it's under water, and only
+   * heard down there. near: how many metres off it's as loud as it gets.
    */
-  play(name, position = null, { volume = 1, rate = 1, of = null, low = false } = {}) {
+  play(name, position = null, { volume = 1, rate = 1, of = null, low = false, wet = false, near = 1.5 } = {}) {
     const files = SOUND_FILES[name];
     if (!this.ctx || !files?.length || (of && !of.there)) return;
     const file = files[floor(Math.random() * files.length)];
@@ -233,8 +350,8 @@ export class Sfx {
       node = node.connect(far).connect(dull).connect(panner);
       this.voices.add(voice);
       src.onended = () => this.voices.delete(voice);
-    } else if (position) node = node.connect(this._panner(position));
-    node.connect(this.master);
+    } else if (position) node = node.connect(this._panner(position, near));
+    node.connect(wet ? this.deep.water : this.master);
     src.start();
   }
 
@@ -281,9 +398,9 @@ export class Sfx {
 
   /**
    * Start (or re-level) a looping sound. With a position ({x,y,z}) it plays from that spot in
-   * the world (the campfire crackles from the fire), otherwise everywhere at once.
+   * the world (the campfire crackles from the fire), otherwise everywhere at once. wet: only heard under water.
    */
-  loop(name, volume = 1, fade = 2, position = null) {
+  loop(name, volume = 1, fade = 2, position = null, { wet = false } = {}) {
     const e = this.loops.get(name);
     if (e) {
       e.volume = volume;
@@ -291,7 +408,7 @@ export class Sfx {
       if (position && e.panner) this._place(e.panner, position);
       return;
     }
-    const entry = { volume, fade, position: position ? { x: position.x, y: position.y, z: position.z } : null };
+    const entry = { volume, fade, wet, position: position ? { x: position.x, y: position.y, z: position.z } : null };
     this.loops.set(name, entry);
     if (this.ctx) this._startLoop(name, entry);
   }
@@ -310,7 +427,7 @@ export class Sfx {
     let node = src.connect(gain);
     let panner = null;
     if (entry.position) node = node.connect(panner = this._panner(entry.position, 2.5));
-    node.connect(this.master);
+    node.connect(entry.wet ? this.deep.water : this.master);
     src.start(0, Math.random() * buf.duration); // loops start at a random point, so two never line up
     Object.assign(entry, { src, gain, panner });
   }

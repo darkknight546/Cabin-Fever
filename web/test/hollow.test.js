@@ -69,7 +69,7 @@ function hollowAt(what) {
   };
   const hollow = new Hollow(level, { play() {} }), { root } = hollow;
   const e = { kind: 'window', center: V(0, 1.26, 0), normal: V(0, 0, 1), along: V(1, 0, 0), outside: V(0, 0, 1), inside: V(0, 0, -1.3), bottom: 0.8, top: 1.72 };
-  const ctx = { heads: [{ id: 'me', pos: V(0, 1, -1.8), dir: V(0, 0, 1) }], sight: 26, overSill() {}, gotIn() {}, ways: { offPorch: () => null, route: (from, to) => [to], close: () => false } };
+  const ctx = { heads: [{ id: 'me', pos: V(0, 1, -1.8), dir: V(0, 0, 1) }], sight: 26, overSill() {}, gotIn() {}, ways: { offPorch: () => null, route: (from, to) => [to], land: (p) => p, close: () => false } };
   hollow.dress({ scene: clone(scene), animations });
   root.visible = true;
   root.position.copy(e.outside);

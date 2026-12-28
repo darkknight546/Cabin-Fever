@@ -16,7 +16,7 @@ import * as PS1 from '../ps1.js';
 import { tex } from './common.js';
 import { projectUV, noiseColors } from './build.js';
 import { BoxCollider, FacetCollider, Skin, SkinCollider } from '../collision.js';
-import { layoutForest, walkingRound } from './forest-layout.js';
+import { layoutForest, walkingRound, cutOut } from './forest-layout.js';
 
 // ---------- the shape of each prop ----------
 
@@ -173,6 +173,7 @@ class Crop {
  * Grow the woods round a level. opts: what layoutForest takes, plus
  *   allRound  draw what's behind you too (for a level with a mirror in it)
  *   drawTo    draw trees at least this far off, even past the fog (they show against a starry sky)
+ *   holes     [[x0, x1, z0, z1], ...] left out of the ground, seen and solid: whoever asks for one fills it (a lake, a cellar)
  */
 export function buildForest(level, opts = {}) {
   return new Forest(level, opts);
@@ -198,7 +199,7 @@ export class Forest {
     level.group.add(this.group);
     level.bounds = this.radius + 12;
 
-    this._ground();
+    this._ground(opts.holes);
     this._cliffs();
     this._hitboxes();
     this._props();
@@ -206,15 +207,19 @@ export class Forest {
 
   // ---------- what you see ----------
 
-  _ground() {
-    // Fine near the middle, where you look at it closely; coarse further out.
+  _ground(holes = []) {
+    // Fine near the middle, where you look at it closely; coarse further out. And cut along the edges of the holes.
     const R = this.radius + 22, at = [];
     for (let v = -30; v <= 30; v += 2) at.push(v);
     for (let v = 30, step = 3; v < R;) { v = Math.min(R, v + step); step = Math.min(9, step + 1); at.push(v); at.unshift(-v); }
-    const n = at.length - 1, pos = [], uv = [], idx = [];
-    for (const z of at) for (const x of at) { pos.push(x, 0, z); uv.push(x / 1.5, -z / 1.5); }
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const a = j * (n + 1) + i, b = a + 1, c = a + n + 1, d = c + 1;
+    const lines = (edges) => [...at.filter((v) => Math.abs(v) === R || edges.every((e) => Math.abs(e - v) > 0.4)), ...edges].sort((a, b) => a - b);
+    const xs = lines([...new Set(holes.flatMap(([x0, x1]) => [x0, x1]))]), zs = lines([...new Set(holes.flatMap(([, , z0, z1]) => [z0, z1]))]);
+    const w = xs.length, pos = [], uv = [], idx = [];
+    for (const z of zs) for (const x of xs) { pos.push(x, 0, z); uv.push(x / 1.5, -z / 1.5); }
+    for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < w - 1; i++) {
+      const x = (xs[i] + xs[i + 1]) / 2, z = (zs[j] + zs[j + 1]) / 2;
+      if (holes.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1)) continue;
+      const a = j * w + i, b = a + 1, c = a + w, d = c + 1;
       idx.push(a, c, b, b, c, d);
     }
     const geo = new THREE.BufferGeometry();
@@ -226,7 +231,9 @@ export class Forest {
     mesh.name = 'ground';
     mesh.matrixAutoUpdate = false;
     this.group.add(mesh);
-    this.level.addCollider(new BoxCollider(new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(R, 0.5, R)));
+    for (const [x0, x1, z0, z1] of cutOut([-R, R, -R, R], holes)) {
+      this.level.addCollider(new BoxCollider(new THREE.Vector3((x0 + x1) / 2, -0.5, (z0 + z1) / 2), new THREE.Vector3((x1 - x0) / 2, 0.5, (z1 - z0) / 2)));
+    }
   }
 
   _cliffs() {

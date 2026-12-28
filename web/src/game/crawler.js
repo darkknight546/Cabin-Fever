@@ -16,8 +16,8 @@
 // left it goes back in, crouches as far from the doors as it can get and stares at whoever is nearest. One
 // good hit with the hammer drives it off for a while. The big flashlight doesn't bother it.
 //
-// (It can also be sent out of the woods after somebody who's outside: hunt. Then it stops when it's near
-// enough for you to see it looking at you, and comes. As things stand there's never anyone it may do that to.)
+// On a night that the spiders have the cabin (spiders.js) it comes out of the woods after somebody who's outside
+// instead: hunt. Then it stops when it's near enough for you to see it looking at you, and comes.
 //
 // The director says when it comes out (hunt / raid); this file decides how it moves.
 // The model (assets/models/crawler.json, from the art thread) faces -Z with its origin on the
@@ -400,7 +400,7 @@ export class Crawler extends Climber {
    *   moveDoor(e, open), shoveOn(e): how hard everyone in there is pushing back, shoved(e): they've shut it
    *   in its face, gotIn(e), caught(head), speed: how fast it chases tonight, strikeEvery, picks: times it
    *   goes through PickLock to pick a lock tonight, onRoof(p), wayUp(this): the wall it could climb to get up
-   *   there, climbing(this): and up it goes}
+   *   there, climbing(this): and up it goes, infested: it won't go in there tonight, the spiders have it (spiders.js)}
    */
   update(dt, ctx) {
     this.animate(dt, ctx.heads);
@@ -536,6 +536,7 @@ export class Crawler extends Climber {
   _lost(ctx, outside, inside) {
     const p = this.root.position, { aloft } = this, here = outside.filter((h) => ctx.onRoof(h.pos) === aloft), next = nearest(here.length ? here : outside, p);
     if (next) { this.after = next.id; this.chaseTime = 0; return; }
+    if (ctx.infested) { this._flee(); return; }
     this.after = undefined;
     this._toDoor(nearestOf(ctx.doors, nearest(inside, p)?.pos || p));
   }
@@ -834,7 +835,7 @@ export class Crawler extends Climber {
     if (!within && outside.length) { this._chase(nearest(outside, p)); return; } // it's out after someone
     if (!within && this.noWay) { this._lost(ctx, outside, inside); return; }
     const target = nearest(inside.length ? inside : outside, p);
-    if (!target) { this._waits(dt, ctx, within); return; }
+    if (!target) { if (ctx.infested) this._flee(); else this._waits(dt, ctx, within); return; }
     if (within && !inside.length) { // (if they're up on the roof: to where it can get up there)
       this._getOut(dt, ctx, (ctx.onRoof(target.pos) && this._below(ctx)) || target.pos, ctx.speed * INSIDE * 1.2);
       return;

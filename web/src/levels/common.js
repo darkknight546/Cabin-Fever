@@ -139,7 +139,10 @@ export class Level {
     return mesh;
   }
 
-  /** How high the ground is at (x, z). y: about how high you are, for a place with one floor above another. */
+  /**
+   * How high the ground is at (x, z). y: about how high you are, for a place with one floor above another.
+   * walking: for the middle of something on its feet, to which stairs are a slope.
+   */
   groundAt() { return 0; }
 
   /** Just before each frame is drawn, from where your head is: draw the woods you can see. */

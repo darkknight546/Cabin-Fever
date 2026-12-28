@@ -1,5 +1,5 @@
-// A small collision world: boxes, round posts and the exact skins of anything else (all optionally
-// rotated), plus a sphere sweep. It answers the one question the arm locomotion asks:
+// A small collision world: boxes, round posts, ground that goes up and down and the exact skins of anything
+// else, plus a sphere sweep. It answers the one question the arm locomotion asks:
 // "if I sweep a sphere from here, what do I hit first?"
 //
 // Everything solid in the game has one of these shapes, and a whole forest of them is loaded at
@@ -288,6 +288,52 @@ export class FacetCollider extends Collider {
     const t = (this.w - this.normal.dot(from)) / d;
     if (t < 0 || t > len) return false;
     return _tri.set(this.a, this.b, this.c).containsPoint(_a.copy(from).addScaledVector(dir, t));
+  }
+}
+
+// ---------- ground that isn't flat ----------
+
+/** The top of some ground, as heights on a square grid: solid from there down. (The bed of the lake.) */
+export class GroundCollider extends Collider {
+  /** heights: row after row along x, (nx + 1) x (nz + 1) of them, `cell` metres apart, the first at (x0, z0). None is over 0. */
+  constructor({ heights, nx, nz, x0, z0, cell }, owner = null) {
+    super(owner);
+    Object.assign(this, { heights, nx, nz, x0, z0, cell });
+    this.low = Math.min(...heights);
+    this.center.set(x0 + nx * cell / 2, this.low / 2, z0 + nz * cell / 2);
+    this.boundRadius = Math.hypot(nx * cell / 2, this.low / 2, nz * cell / 2);
+  }
+
+  _reach(out) { out.x = this.nx * this.cell / 2; out.z = this.nz * this.cell / 2; }
+
+  /** How high it is here (0 off its edges), and into `slope`, if given, how much it rises for every metre of x and z. */
+  heightAt(x, z, slope = null) {
+    const fx = (x - this.x0) / this.cell, fz = (z - this.z0) / this.cell, i = Math.floor(fx), j = Math.floor(fz);
+    if (slope) slope.set(0, 0, 0);
+    if (!(i >= 0 && j >= 0 && i < this.nx && j < this.nz)) return 0;
+    // Every square is two triangles, as they're drawn: a c b, and b c d.
+    const u = fx - i, v = fz - j, w = this.nx + 1, k = j * w + i, h = this.heights;
+    const a = h[k], b = h[k + 1], c = h[k + w], d = h[k + w + 1];
+    const first = u + v <= 1, dx = first ? b - a : d - c, dz = first ? c - a : d - b;
+    if (slope) slope.set(dx / this.cell, 0, dz / this.cell);
+    return first ? a + dx * u + dz * v : d - dx * (1 - u) - dz * (1 - v);
+  }
+
+  penetration(point, radius, outNormal) {
+    if (point.y >= radius || Math.abs(point.x - this.center.x) > this.nx * this.cell / 2 || Math.abs(point.z - this.center.z) > this.nz * this.cell / 2) return -1;
+    const over = point.y - this.heightAt(point.x, point.z, _a);
+    outNormal.set(-_a.x, 1, -_a.z).normalize();
+    const s = over * outNormal.y;
+    return s < radius ? radius - s : -1;
+  }
+
+  blocksLine(from, dir, len) {
+    if (from.y >= 0 && from.y + dir.y * len >= 0) return false;
+    for (let d = 0, n = Math.ceil(len / 0.5); d <= n; d++) {
+      _b.copy(from).addScaledVector(dir, len * d / Math.max(1, n));
+      if (_b.y < this.heightAt(_b.x, _b.z) - 1e-3) return true;
+    }
+    return false;
   }
 }
 

@@ -11,27 +11,37 @@ import * as PS1 from '../ps1.js';
 import { Level, tex, textPanel, paintedPanel } from './common.js';
 import { BoxCollider } from '../collision.js';
 import { Entrance } from '../game/barricade.js';
-import { Board, Hammer, BOARD_SIZE } from '../game/items.js';
+import { Board, Hammer, Planks, BOARD_SIZE } from '../game/items.js';
 import { Flashlight } from '../game/flashlight.js';
 import { ShockSwitch } from '../game/shock.js';
 import { Torch, STROKE } from '../game/torch.js';
+import { FishStock } from '../game/fish.js';
+import { Fishing } from '../game/rod.js';
+import { Swim } from '../game/swim.js';
+import { Spiders } from '../game/spiders.js';
 import { Director } from '../game/director.js';
 import { loadProp } from '../models.js';
-import { FloorMap, Ways } from '../game/nav.js';
+import { FloorMap, Storeys, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
-import { Generator, buildWire, GENERATOR, TRAIL, WIRE_START } from './generator.js';
+import { Generator, buildWire, WOODS, WIRE_START } from './generator.js';
 import { Crates } from './crates.js';
+import { Lake } from './lake.js';
+import { Unseen } from './unseen.js';
+import { WATER, overLake, fromBank, toBank, onLadder, roundTheLake, dryLand } from './lake-layout.js';
 import { Dead } from './dead.js';
 import { Remains } from './remains.js';
 import { Flies } from './flies.js';
 import { Stove } from './stove.js';
+import { Cellar, CELLAR, FLIGHT, cellarGround, onStairs, storeyOf } from './cellar.js';
+import { Freezer } from './freezer.js';
+import { Attic } from './attic.js';
+import { Pulley, AT as PEDESTAL, STONE, TOP, MAST } from './pulley.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
-  H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, CHIMNEY,
-  cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps, roofUnder, overRoof, waysUp, ROOFTOP,
+  H, T, R, FLOOR, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, BED, STOVE, CHIMNEY, CLEARING, BREAKERS, STAIRS, STACK, DOOR_X, BLOCK, BARREL,
+  inYard, cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps, roofUnder, overRoof, waysUp, ROOFTOP,
 } from './cabin-build.js';
 
-const FLOOR = 0.05;     // top of the cabin floor
 const WINDOW = { w: 0.9, bottom: 0.8, top: 1.72 };
 const DOOR = { w: 1.0, bottom: 0, top: 2.0 };
 const DOOR_SWING = THREE.MathUtils.degToRad(95); // a door wide open (it swings into the cabin)
@@ -57,25 +67,33 @@ const SWING = 1.6;      // ...and hurts a monster
 // Its claw, on the boards across a door: it catches on a nail this near, if it's pointing at the wood at all.
 // Then your hand has to come this far out from the door to draw the nail, and that takes at least so long (seconds).
 const CLAW = { reach: 0.05, square: 0.35, pull: 0.11, takes: 0.45 };
-// The yard around the cabin that the woods keep clear of: x0, x1, z0, z1.
-const YARD = [-4.3, 5.3, -4.0, 4.9];
+const DRIFTS = 0.5;     // how much the lake pushes what floats in it towards the bank (metres a second, each second)
 const PLAYERS = 8;      // as many as fit in a room: each has a hammer and a small flashlight of their own
 const TORCH = 16;       // how bright one of those is, shaken right up
 const DARK = 1.7;       // seconds it stays black when you die, or come back
-const BREAKERS = new THREE.Vector3(2.5, 1.17, -IN_Z); // the middle of the breaker box's back, on the back wall
 const FIRELIGHT = 0xff7a30;
-// Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1. The table, the bed, the stove, its bucket and its tools.
-const FURNITURE = [[2.1, 2.84, 0.68, 0.76, -1.92, -0.58], [1.95, 2.87, 0.43, 0.6, 0.66, 2.42], [-2.68, -2.16, 0, 0.7, 1.04, 1.66], [-2.11, -1.87, 0, 0.39, 1.63, 1.87], [-2.73, -2.54, 0, 0.73, 0.86, 1]];
+const LAMPLIGHT = { color: 0xffb060, strength: 4.4, reach: 13, decay: 1.15 }; // of one of the two lamps
+const BULBLIGHT = { strength: 2.4, reach: 7, decay: 1.3 }; // ...of the bulb in the cellar
+const COLDLIGHT = { color: 0xcfe6ff, strength: 1.3, reach: 3.4, decay: 1.2 }; // ...and of the one in the freezer
+// Furniture the flashlight's cable lies over (or under): x0, x1, y0, y1, z0, z1.
+const near = ({ x, z }, x0, x1, y0, y1, z0, z1) => [x + x0, x + x1, y0, y1, z + z0, z + z1];
+const FURNITURE = [
+  near(TABLE, -0.37, 0.37, 0.68, 0.76, -0.67, 0.67),
+  near(BED, -0.47, 0.45, 0.43, 0.6, -0.89, 0.87), near(BED, -0.42, 0.42, 0, 0.47, -1.35, -0.89), // and the trunk at its foot
+  near(STOVE, -0.23, 0.29, 0, 0.7, -0.31, 0.31), near(STOVE, 0.34, 0.58, 0, 0.39, 0.28, 0.52), near(STOVE, -0.28, -0.09, 0, 0.73, -0.49, -0.35), // its bucket and its tools
+  [-IN_X, STAIRS.x1 + 0.09, -1, 0.64, STAIRS.z0 - 0.09, STAIRS.z1], // the stairwell, with the wall round it
+  near(PEDESTAL, -STONE[0][0], STONE[0][0], 0, FLOOR + TOP, -STONE[0][1], STONE[0][1]), near(PEDESTAL, ...MAST.x, 0, H, ...MAST.z), // the stone in the middle, and the post beside it
+];
 
 // Openings: which wall, position along it, kind. Doors hinge on one side (-1/+1 along the wall)
 // and swing inward.
 const OPENINGS = [
-  { id: 'front-door', wall: 'front', u: 0.8, kind: 'door', name: 'front door', hinge: -1 },
-  { id: 'front-window', wall: 'front', u: -1.6, kind: 'window', name: 'front window' },
-  { id: 'back-window', wall: 'back', u: 1.4, kind: 'window', name: 'back window' },
-  { id: 'back-door', wall: 'back', u: -1.2, kind: 'door', name: 'back door', hinge: 1 },
-  { id: 'left-window', wall: 'left', u: 0, kind: 'window', name: 'left window' },
-  { id: 'right-window', wall: 'right', u: 0, kind: 'window', name: 'right window' },
+  { id: 'front-door', wall: 'front', u: DOOR_X, kind: 'door', name: 'front door', hinge: -1 },
+  { id: 'front-window', wall: 'front', u: -2.4, kind: 'window', name: 'front window' },
+  { id: 'back-window', wall: 'back', u: 2.2, kind: 'window', name: 'back window' },
+  { id: 'back-door', wall: 'back', u: -2.0, kind: 'door', name: 'back door', hinge: 1 },
+  { id: 'left-window', wall: 'left', u: 0.4, kind: 'window', name: 'left window' },
+  { id: 'right-window', wall: 'right', u: 0.2, kind: 'window', name: 'right window' },
 ];
 
 const WALLS = {
@@ -98,12 +116,13 @@ export class CabinLevel extends Level {
     super(ctx.world, ctx.scene);
     this.ctx = ctx;
     PS1.openSky();
-    PS1.uniforms.uHouse.value.set(HALF_X - 0.08, HALF_Z - 0.08, H + 0.1); // (the outside of a door is outside)
+    PS1.uniforms.uHouse.value.set(HALF_X - 0.08, HALF_Z - 0.08, H + 0.02); // (the outside of a door is outside)
+    PS1.uniforms.uStairs.value.set(STAIRS.x0, STAIRS.x1, STAIRS.z0, STAIRS.z1);
     this.seed = seed;
     this.items = [];
     this.entrances = [];
-    this.spawn = new THREE.Vector3(0, FLOOR, 0.6);
-    this.middle = new THREE.Vector3(0, FLOOR, 0); // for anyone who's stuck (unstuck.js)
+    this.spawn = new THREE.Vector3(0.2, FLOOR, 2.2);
+    this.middle = new THREE.Vector3(0, FLOOR, 1.1); // for anyone who's stuck (unstuck.js)
 
     const mats = this.mats = cabinMaterials();
     Object.assign(mats, {
@@ -125,30 +144,30 @@ export class CabinLevel extends Level {
     buildRoof(b, this);
     const porch = buildPorch(b, this);
     buildInterior(b, this);
-    this.addCollider(new BoxCollider(new THREE.Vector3(0, FLOOR / 2, 0), new THREE.Vector3(IN_X, FLOOR / 2, IN_Z)));
+    this.cellar = new Cellar(this, b);
+    this.freezer = new Freezer(this, new THREE.Vector3(CELLAR.x1, CELLAR.floor, -2.88), -Math.PI / 2);
+    this.attic = new Attic(this);
+    this.pulley = new Pulley(this);
+    this.spiders = new Spiders(this);
     for (const e of this.entrances) if (e.kind === 'window') { curtains(b, this, e); this._sash(b, e); }
     this._lamps(b);
     this._breakerBox();
     this._switches(b);
     const stakes = buildWire(b, this);
     this.generator = new Generator(this, b);
-    this.stove = new Stove(this, new THREE.Vector3(-IN_X + 0.42, FLOOR + 0.05, 1.35), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
+    this.stove = new Stove(this, new THREE.Vector3(STOVE.x, FLOOR + 0.05, STOVE.z), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
+    // What there is to move by hand besides the doors, for the others to see it move (net/README.md): add new ones at the end.
+    this.workings = [this.stove, this.freezer, this.attic.hatch, this.pulley];
+    this.lake = new Lake(this, b);
+    this.unseen = new Unseen(this.group, [IN_X, IN_Z], this.lake.group);
     b.build(this.group, mats);
     paperProps(this.group);
     this.porchLamp = porch.lantern;
     this.group.add(porch.lantern);
 
-    // The woods, kept off the yard, the path out to the trees from the porch step, and the trail to
-    // the generator.
-    const path = Array.from({ length: 8 }, (_, i) => [PORCH.stepX, PORCH.z1 + 1.2 + i * 1.5, 1.3]);
-    this.forest = buildForest(this, {
-      radius: 120, seed: 7,
-      exclude: (x, z, pad = 0.6) => x > YARD[0] - pad && x < YARD[1] + pad && z > YARD[2] - pad && z < YARD[3] + pad,
-      reserve: [...path, [GENERATOR.x, GENERATOR.z, GENERATOR.clearing]],
-      paths: [{ points: TRAIL, width: 2.6 }],
-    });
+    this.forest = buildForest(this, WOODS);
     this.generator.block(this.forest);
-    for (const [x, z, r] of [[4.6, 1.3, 0.27], [3.55, -3.03, 0.31], [-3.5, 1.35, 0.45]]) this.forest.block(x, z, r); // chopping block, rain barrel, chimney
+    for (const [x, z, r] of [[...BLOCK, 0.27], [...BARREL, 0.31], [CHIMNEY.x, CHIMNEY.z, 0.45]]) this.forest.block(x, z, r);
 
     this._ways();
     // The roof, for what goes up there after you, and where that climbs up: the back wall, clear of the door, the window and the cable.
@@ -159,11 +178,13 @@ export class CabinLevel extends Level {
     this.remains = new Remains(this, this.seed, this.dead.hung, stakes);
     this.flies = new Flies(this, [...this.dead.carcasses(), ...this.remains.bears.map((b) => new THREE.Vector3(b.x, 0.55, b.z))]);
     this.director = new Director(this, ctx, lengthScale, night);
+    this.swim = new Swim(this);
   }
 
   /**
    * How the monsters get about. Outside, the cabin and porch are one solid box (plus a margin for
-   * a body), with a way onto the deck through the gap in the railing. Inside, round the furniture.
+   * a body), with a way onto the deck through the gap in the railing. Inside, round the furniture, and down
+   * the stairs to the cellar.
    */
   _ways() {
     const M = 0.45, EXT = 0.24, inside = (p) => this.isInside(p);
@@ -172,23 +193,25 @@ export class CabinLevel extends Level {
       porch: [PORCH.x0, PORCH.x1, PORCH.z0, PORCH.z1],
       gate: { x: PORCH.stepX, z: PORCH.z1 + 0.7 },
       porchIn: { x: PORCH.stepX, z: PORCH.z1 - 0.5 },
-      gap: [PORCH.posts[1], PORCH.posts[2], PORCH.postZ],
+      gap: [...PORCH.gap, PORCH.postZ],
     };
     const body = 0.24, near = [];
-    const floor = new FloorMap([-IN_X, IN_X, -IN_Z, IN_Z], (x, z) => {
+    const map = (area, floor) => new FloorMap(area, (x, z) => {
+      if (onStairs(x, z, 0.05)) return true;
       for (const y of [0.36, 0.7, 1.05, 1.4]) {
-        _v.set(x, y, z);
+        _v.set(x, floor + y, z);
         for (const c of this.world.gather(_v, _v, body, near)) if (!c.owner?.door && c.penetration(_v, body, _k) > 0) return true;
       }
       return false;
     });
+    const floor = new Storeys(map([-IN_X, IN_X, -IN_Z, IN_Z], 0), map([STAIRS.x0, CELLAR.x1, CELLAR.z0, CELLAR.z1], CELLAR.floor), FLIGHT, storeyOf);
     const doors = this.entrances.filter((e) => e.kind === 'door').map((e) => ({
       door: e, inside: floor.nearest(e.center.clone().addScaledVector(e.normal, -0.75)), middle: e.center, outside: e.outside,
       // Going out they open it themselves (unless it's boarded). Coming in, it has to be open.
       passable: (goingOut) => (goingOut ? e.model.boardCount === 0 : e.model.openness > 0.75),
     }));
-    this.ways = new Ways({ nav, floor, doors, inside });
-    this.shutWays = new Ways({ nav, floor, doors: [], inside }); // for whoever doesn't use doors: no way in or out
+    this.ways = new Ways({ nav, floor, doors, inside, round: roundTheLake, land: dryLand });
+    this.shutWays = new Ways({ nav, floor, doors: [], inside, round: roundTheLake, land: dryLand }); // for whoever doesn't use doors: no way in or out
     // Where one coming through a window ends up has to be clear floor too.
     for (const e of this.entrances) if (!floor.isOpen(e.inside.x, e.inside.z)) { const p = floor.nearest(e.inside); e.inside.set(p.x, 0, p.z); }
   }
@@ -461,9 +484,9 @@ export class CabinLevel extends Level {
     return true;
   }
 
-  /** Squeezing grip by the flashlight on its sill, the generator's lever, the stove's door, a crate's lid or a door handle (nothing else to pick up there): take hold of it. */
+  /** Squeezing grip by the crank of the rod in your other hand, the flashlight on its sill, the generator's lever, one of the cabin's workings (the stove's door, the freezer's lid, the pulley's rope...), a crate's lid or a door handle (nothing else to pick up there): take hold of it. */
   grabFixture(h) {
-    if (this.flashlight.takeHold(h) || this.generator.lever.take(h) || this.stove.take(h)) return true;
+    if (this.fishing.take(h) || this.flashlight.takeHold(h) || this.generator.lever.take(h) || this.workings.some((w) => w.take(h))) return true;
     const crate = this.crates.lidAt(h.position);
     if (crate >= 0) { this.openCrate(crate); return true; }
     for (const e of this.entrances) {
@@ -642,17 +665,18 @@ export class CabinLevel extends Level {
   _lamps(b) {
     this.lamps = [];
     const beam = H - 0.2, S = solids(b, this);
-    for (const x of [-1.5, 1.5]) {
-      const y = 2.04, z = 0.0;
+    // (One towards the back and one towards the front: in line with the stone in the middle, neither would light either side of that.)
+    for (const [x, z] of [[-2.6, -1.3], [2.6, 1.3]]) {
+      const y = 2.16;
       b.add('paint', new THREE.CylinderGeometry(0.005, 0.005, beam - (y + 0.13), 3), xform([x, (beam + y + 0.13) / 2, z]), 0x141414);
       S.round('paint', 0.02, 0.02, 0.04, xform([x, y + 0.13, z]), 0x1e1e1e, 6);
       S.round('paint', 0.16, 0, 0.1, xform([x, y + 0.06, z]), 0x30443a, 12); // enamel shade
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), this.mats.lamp);
       bulb.position.set(x, y, z);
-      const light = new THREE.PointLight(0xffb060, 3, 9, 1.4);
+      const light = new THREE.PointLight(LAMPLIGHT.color, LAMPLIGHT.strength, LAMPLIGHT.reach, LAMPLIGHT.decay);
       light.position.set(x, y - 0.12, z);
       this.group.add(bulb, light);
-      this.lamps.push({ bulb, light, base: 3, home: light.position.clone() });
+      this.lamps.push({ bulb, light, home: light.position.clone() });
     }
   }
 
@@ -724,19 +748,19 @@ export class CabinLevel extends Level {
       this.addCollider(b.hitbox);
       this.items.push(b);
     };
-    // A stack of boards inside, along the left wall...
-    for (let i = 0; i < 5; i++) lay(-2.66, FLOOR + 0.021 + i * 0.042, -1.4, Math.PI / 2 + 0.1 * (i % 2));
+    // A stack of boards inside...
+    for (let i = 0; i < 5; i++) lay(STACK.x, FLOOR + 0.021 + i * 0.042, STACK.z, Math.PI / 2 + 0.1 * (i % 2));
     // ...and more out in the clearing for whoever goes to get them at dusk.
     const rnd = seeded(3);
     for (let i = 0, placed = 0; placed < 9 && i < 60; i++) {
-      const a = placed / 9 * Math.PI * 2 + rnd() * 0.5, d = 5.2 + rnd() * 3.8;
-      const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      if (x > YARD[0] && x < YARD[1] && z > YARD[2] && z < YARD[3]) continue;
-      lay(x, 0.021, z, rnd() * 3);
+      const p = this._strewn(placed / 9 * Math.PI * 2 + rnd() * 0.5, rnd());
+      if (!p) continue;
+      lay(p.x, 0.021, p.z, rnd() * 3);
       placed++;
     }
     // Still more in the crates out in the woods.
     this.crates = new Crates(this, this.seed, this.items);
+    this.planks = new Planks(this.group, this.items.filter((it) => it instanceof Board));
     // Each player's own hammer and small flashlight, put away until they call for them from their inventory.
     const each = (Kind) => Array.from({ length: PLAYERS }, () => new Kind(this.group));
     this.own = { hammer: each(Hammer), torch: each(Torch) };
@@ -744,17 +768,29 @@ export class CabinLevel extends Level {
     this.items.push(...this.own.hammer);
     // The big flashlight, plugged in at the breaker box and clamped to the sill beside it.
     this.flashlight = new Flashlight(this, new THREE.Vector3(BREAKERS.x - 0.09, BREAKERS.y - 0.306, BREAKERS.z + 0.05),
-      { floor: FLOOR, walls: [IN_X - 0.02, IN_Z - 0.02], blocks: FURNITURE });
+      { floor: FLOOR, ceiling: H, walls: [IN_X - 0.02, IN_Z - 0.02], stairs: STAIRS, blocks: FURNITURE });
     this.items.push(this.flashlight);
     for (const c of [this.flashlight.hitbox, this.flashlight.rim]) this.addCollider(c);
     this.flashlight.clampTo(this.entrances.find((e) => e.id === 'back-window'));
     this.items.push(...this.own.torch);
+    // What comes out of the lake, and what to get it out with: a fishing rod in every second crate.
+    this.fish = new FishStock(this);
+    this.fish.places.push(this.freezer.inside, this.pulley.tray);
+    this.fishing = new Fishing(this);
+    this.items.push(...this.fish.all, ...this.fishing.rods);
+    this.crates.hold(this.fishing.rods, this.seed);
     // Hold a board up to a window or door and this shows where it'll go.
     this.place = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE.w, BOARD_SIZE.h, BOARD_SIZE.d),
       new THREE.MeshBasicMaterial({ color: 0xffd8a0, transparent: true, opacity: 0.22, depthWrite: false }));
     this.place.visible = false;
     this.group.add(this.place);
     this._fitBoards();
+  }
+
+  /** A spot in the clearing for a board: which way from the cabin, and how far out (0 to 1). None if that's in the yard. */
+  _strewn(angle, far) {
+    const d = CLEARING - 3 + far * 3.8, x = Math.cos(angle) * d, z = Math.sin(angle) * d;
+    return inYard(x, z) ? null : { x, z };
   }
 
   /** Every board's hitbox to where the board is now. */
@@ -773,14 +809,21 @@ export class CabinLevel extends Level {
   /** Metres from here to the outside of the cabin's walls (nothing in there, or on its roof). */
   outside(p) { return Math.hypot(Math.max(0, Math.abs(p.x) - HALF_X), Math.max(0, Math.abs(p.z) - HALF_Z)); }
 
-  /** Height of what you'd stand on at (x, z): the roof (that high up: y), the cabin floor, the porch, or the ground. */
-  groundAt(x, z, y = 1) {
+  /** Height of what you'd stand on at (x, z): the roof, the cabin floor, the attic, the stairs, the cellar, the porch, the dock, or the ground. (y, walking: see Level.) */
+  groundAt(x, z, y = 1, walking = false) {
     const roof = roofUnder(x, z, y);
     if (roof !== null) return roof;
-    if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return FLOOR;
+    if (Math.abs(x) < IN_X && Math.abs(z) < IN_Z) return this.attic.groundAt(x, z, y) ?? cellarGround(x, z, y, walking) ?? FLOOR;
     if (x > PORCH.x0 && x < PORCH.x1 && z > PORCH.z0 && z < PORCH.z1) return PORCH.top;
-    return 0;
+    return overLake(x, z) ? this.lake.groundAt(x, z, y) : 0;
   }
+
+  /** ...and for a keyboard player who's getting out of the lake: how far up the ladder on the dock that is. null: it isn't here. */
+  climbAt(x, z) { return onLadder(x, z); }
+
+  /** How high the water stands here (-Infinity: there's none), and which way it takes what floats in it. */
+  waterAt(x, z) { return overLake(x, z) && fromBank(x, z) > 0 ? WATER : -Infinity; }
+  driftAt(x, z) { return toBank(x, z).map((k) => k * DRIFTS); }
 
   /** Every frame, host or not: how bright the cabin's lamps are. */
   setLamps(on, flicker = 0) {
@@ -790,27 +833,38 @@ export class CabinLevel extends Level {
     let brightest = 0;
     for (const l of this.lamps) {
       const f = on ? (1 - flicker * Math.random()) * dim : 0;
-      l.light.intensity = l.base * f;
+      l.light.intensity = LAMPLIGHT.strength * f;
       l.bulb.material = f > 0.3 ? this.mats.lamp : this.mats.lampOff;
       brightest = Math.max(brightest, f);
     }
-    this.porchLamp.material = brightest > 0.3 ? this.mats.lamp : this.mats.lampOff;
+    this.porchLamp.material = this.cellar.bulb.material = brightest > 0.3 ? this.mats.lamp : this.mats.lampOff;
     PS1.uniforms.uSpill.value.copy(SPILL).multiplyScalar(brightest * (this.director?.dark ?? 0)); // out of the windows, and from the porch lamp
     // Another light would cost the headset a good deal, so one of these is lent out: to the current in a lock
     // and the flash of the big flashlight while they last, to the generator's work lamp, which is never near
-    // those, and to the fire in the stove while the lamps are out.
+    // those, to the bulb in the cellar once you're on your way down there (it goes out up here first, where you
+    // can't see it any more), and to the fire in the stove while the lamps are out.
     const { light } = lent, spark = this.doors.reduce((s, e) => s ?? e.shock.shine(eye), null);
     const flash = spark ? null : this.flashlight.shine(eye), away = eye.distanceTo(this.generator.lampPos) < 32;
     light.position.copy(spark?.at ?? flash?.at ?? (away ? this.generator.lampPos : lent.home));
-    light.color.setHex(0xffb060);
-    light.distance = flash ? 36 : 9;
-    light.decay = flash ? 1.1 : 1.4;
+    light.color.setHex(LAMPLIGHT.color);
+    light.distance = flash ? 36 : spark || away ? 9 : LAMPLIGHT.reach;
+    light.decay = flash ? 1.1 : spark || away ? 1.4 : LAMPLIGHT.decay;
     if (spark) {
       light.color.copy(SPARK);
       light.intensity = 7 * spark.k;
     } else if (flash) {
       light.color.lerp(FLASH, flash.white);
       light.intensity = (this.isInside(eye) ? 38 : 95) * flash.k; // (it's pointing the other way, if you're in here)
+    } else if (!away && (this.cellar.depth(eye) > 0.5 || (on && this.cellar.depth(eye) > 0))) {
+      const deep = this.cellar.depth(eye) * 2 - 1;
+      light.intensity *= Math.abs(deep) * this.flashlight.returned;
+      if (deep > 0) {
+        light.position.copy(this.cellar.lightPos);
+        light.distance = BULBLIGHT.reach;
+        light.decay = BULBLIGHT.decay;
+        light.intensity *= BULBLIGHT.strength / LAMPLIGHT.strength;
+      }
+    } else if (this.lake.lights(light, eye)) { // (neither is the lantern on the dock)
     } else if (!on && !away) {
       const { at, k } = this.stove.glow;
       light.position.copy(at);
@@ -818,6 +872,14 @@ export class CabinLevel extends Level {
       light.distance = 5.5;
       light.intensity = 1.9 * k * this.flashlight.returned;
     } else light.intensity *= this.flashlight.returned;
+    // From down there you can't see the other lamp either: with the lid of the freezer up it does for the one in that.
+    const other = this.lamps[0], cold = this.cellar.depth(eye) === 1 ? this.freezer.glow * 2 - 1 : -1, l = other.light;
+    const { color, reach, decay, strength } = cold > 0 ? COLDLIGHT : LAMPLIGHT;
+    l.position.copy(cold > 0 ? this.freezer.lightPos : other.home);
+    l.color.setHex(color);
+    l.distance = reach;
+    l.decay = decay;
+    l.intensity *= Math.abs(cold) * strength / LAMPLIGHT.strength;
   }
 
   /**
@@ -834,7 +896,7 @@ export class CabinLevel extends Level {
       sfx.loop('generator', on ? 1 : 0, on ? 2 : 0.5, gen.pos);
     }
     gen.update(dt, on, this.ctx.net?.leverPull() ?? 0);
-    this.stove.update(dt, this.ctx.net?.stoveDoor() ?? null);
+    this.workings.forEach((w, i) => w.update(dt, this.ctx.net?.working(i) ?? null, on));
     this.flashlight.update(dt, on);
     for (const e of this.doors) e.shock.update(dt, on);
     if (this.breakers.pilot) this.breakers.pilot.material = on ? this.mats.pilotOn : this.mats.pilotOff;
@@ -878,6 +940,9 @@ export class CabinLevel extends Level {
     });
   }
 
+  /** You've drowned at night. (A guest's game asks the host's.) */
+  drown() { this.director.drowned(this.ctx.player.id); }
+
   /** What doesn't stop you while you're dead: doors, whatever is nailed across them, and the monsters. */
   _letsBy() {
     return [...this.entrances.map((e) => e.door?.collider), ...this.items.flatMap((it) => [it.hitbox, it.rim]),
@@ -894,6 +959,7 @@ export class CabinLevel extends Level {
       const at = this._placeFor(item.object.position);
       if (at && this._placeBoard(item, at.e, at.i)) return;
     }
+    if (item.kind === 'fish' && this.fish.putDown(item, mine)) return;
     if (item === this.flashlight) {
       // (On a keyboard it goes to the window you're standing by.)
       const e = !mine ? null : this.ctx.renderer?.xr?.isPresenting ? item.sillFor(item.object.position) : item.sillBy(this.ctx.player.headPos);
@@ -1041,10 +1107,22 @@ export class CabinLevel extends Level {
     }
   }
 
-  /** Someone hit a monster with the hammer. i: which of the director's creatures. */
+  /** Someone hit a monster with the hammer. i: which of the director's creatures, or after those: of the big spiders. */
   hitMonster(i) {
-    this.director.creatures[i]?.hit();
+    const { creatures } = this.director;
+    if (i < creatures.length) creatures[i]?.hit(); else this.spiders.hit(i - creatures.length);
   }
+
+  /** Which monster something going from a to b hits (as hitMonster counts them), or -1. */
+  monsterBetween(a, b) {
+    const { creatures } = this.director, i = creatures.findIndex((c) => c.hitTest(a, b));
+    if (i >= 0) return i;
+    const big = this.spiders.touchedBy(a, b);
+    return big < 0 ? -1 : creatures.length + big;
+  }
+
+  /** Someone swung a hammer through the small spiders here. */
+  swat(p) { this.spiders.swat(p); }
 
   // ---------- the big flashlight, and the crates ----------
 
@@ -1065,18 +1143,22 @@ export class CabinLevel extends Level {
   /** Somebody lifts the lid of a crate. */
   openCrate(i) { this.crates.open(i); }
 
+  /** Something in the lake has taken the hook: this one. Which of level.fish it is. (null: the host's game gives you one in a moment, see net/sync.js.) */
+  hookFish(kind, look) { return this.fish.land(kind, look); }
+
   /** A new day: broken boards are gone, whole ones lie out in the clearing again. */
   restock() {
     const rnd = Math.random;
     this.crates.morning();
+    this.fish.morning();
+    this.spiders.morning();
     for (const it of this.items) {
       if (it.kind !== 'board' || !it.broken || it.crate || it.slot || it.heldBy) continue;
       it.repair();
       for (let i = 0; i < 30; i++) {
-        const a = rnd() * Math.PI * 2, d = 5.2 + rnd() * 3.8;
-        const x = Math.cos(a) * d, z = Math.sin(a) * d;
-        if (x > YARD[0] && x < YARD[1] && z > YARD[2] && z < YARD[3]) continue;
-        it.object.position.set(x, 0.021, z);
+        const p = this._strewn(rnd() * Math.PI * 2, rnd());
+        if (!p) continue;
+        it.object.position.set(p.x, 0.021, p.z);
         break;
       }
       it.object.rotation.set(0, rnd() * 3, 0);
@@ -1172,13 +1254,17 @@ export class CabinLevel extends Level {
     const { player } = this.ctx;
     // A swing that connects with a monster staggers it, or drives it off.
     if (hammer.cooldown <= 0 && hammer.headVelocity.length() > SWING) {
-      const hit = this.director.creatures.findIndex((c) => c.hitTest(hammer.lastHeadPos, hammer.headPos));
+      const hit = this.monsterBetween(hammer.lastHeadPos, hammer.headPos);
       if (hit >= 0) {
         this.hitMonster(hit);
         hammer.cooldown = 0.5;
         player.buzz(hand, 1, 160);
         return;
       }
+    }
+    if (this.spiders.awake && hammer.headVelocity.length() > SWING && !(this.director.time < hammer.swatted + 0.2)) {
+      hammer.swatted = this.director.time;
+      this.swat(hammer.headPos);
     }
     // One that connects with somebody else does nothing to them, but their eyes say that it hurt.
     if (hammer.cooldown <= 0 && hammer.headVelocity.length() > BLOW) {
@@ -1237,6 +1323,7 @@ export class CabinLevel extends Level {
     const head = player.headPos;
     const sparks = this.doors.find((e) => this.director.crawler.holds(e) && this.isInside(head) && head.distanceTo(e.shock.pos) < 2.2);
     if (sparks) { sparks.shock.flick(); return; } // it has its hands on the lock: the switch
+    if (held?.kind === 'rod') { this.fishing.desktopTap(held); return; }
     if (held?.kind === 'board') {
       const e = this._entranceForBoard(head, 2.5);
       if (e && this._placeBoard(held, e)) { player.desktopHeld = null; held.heldBy = null; }
@@ -1245,6 +1332,11 @@ export class CabinLevel extends Level {
     if (held?.kind === 'hammer') {
       const hit = this.director.creatures.findIndex((c) => c.root.visible && c.facePos().distanceTo(head) < 2.4);
       if (hit >= 0) { this.hitMonster(hit); return; }
+      if (this.spiders.awake) {
+        const big = this.spiders.nearest(head, 1.6);
+        if (big >= 0) this.hitMonster(this.director.creatures.length + big); else this.swat(_v.copy(head).addScaledVector(player.headDir, 0.6));
+        return;
+      }
       const who = this.ctx.net?.remotes.touchedBy(head, _v.copy(head).addScaledVector(player.headDir, 1.5), 0.1);
       if (who) { this.ctx.net.bonk(who); return; }
       let best = null, bestD = 2.2;
@@ -1262,7 +1354,7 @@ export class CabinLevel extends Level {
     if (crate >= 0) { this.openCrate(crate); return; }
     const torch = held?.kind === 'torch' ? held : null;
     if (held && !torch) return;
-    if (this.generator.lever.pull(head) || this.stove.use(head)) return;
+    if (this.generator.lever.pull(head) || this.workings.some((w) => w.use(head))) return;
     if (!this.power && head.distanceTo(BREAKERS) < 1.8) { this._breakersAreFine(); return; }
     // By a door with your hands free: open it, or shut it.
     const e = this._nearestDoor(head, 1.8);
@@ -1411,6 +1503,7 @@ export class CabinLevel extends Level {
       it.wasHeld = !!it.heldBy;
       it.updateLoose(dt, this);
       if (it.bumped > 1.2) this.ctx.sfx.play('item_land', p, { volume: Math.min(0.9, it.bumped / 6) });
+      if (it.kind === 'fish' && it.caught && !it.heldBy && p.y < this.waterAt(p.x, p.z) - 0.05) this.fish.eat(it); // back where it came from
       if (it.shake > 0) {
         it.shake -= dt;
         p.copy(it.slot ? it.slot.entrance.slots[it.slot.index].pos : p)
@@ -1420,6 +1513,7 @@ export class CabinLevel extends Level {
     this._handiwork(dt);
 
     this.director.update(dt);
+    this.spiders.update(dt);
     this._yourself(dt);
   }
 
@@ -1429,7 +1523,7 @@ export class CabinLevel extends Level {
     for (const e of this.entrances) if (heads.some((h) => h.pos.distanceTo(e.center) < 3)) e.lastWatched = this.director.time;
   }
 
-  /** What's in your own hands, every frame, host or not: boards, hammers, flashlights, a switch, a crate's lid. */
+  /** What's in your own hands, every frame, host or not: boards, hammers, flashlights, a switch, a crate's lid, a fishing rod. */
   _handiwork(dt) {
     this._fitBoards();
     this._showPlace();
@@ -1439,14 +1533,25 @@ export class CabinLevel extends Level {
     this.flashlight.hands();
     for (const e of this.doors) e.shock.hands(dt);
     this.crates.update(dt);
+    this.lake.update(dt);
+    this.swim.update(dt);
+    this.lake.fallsIn(this.items);
+    this.fishing.update(dt);
+    this.fish.update(dt);
     this.dead.update(dt);
     this.flies.update(dt);
   }
 
   draw(eye, dir, fogFar) {
+    this.pulley.carries();
+    this.spiders.draw();
+    fogFar = this.lake.draw(eye, dir, fogFar);
     super.draw(eye, dir, fogFar);
     this.crates.draw(eye, fogFar);
+    this.fishing.draw(eye, fogFar);
     this.dead.draw(eye, dir, fogFar);
+    this.planks.draw();
+    this.unseen.draw(eye, fogFar);
   }
 
   statusLines() { return this.director.statusLines(); }
@@ -1455,8 +1560,12 @@ export class CabinLevel extends Level {
     this.gone = true;
     this.ctx.torch.intensity = 0;
     PS1.openSky();
+    this.ctx.sfx.submerge?.(false);
+    this.ctx.player.water = this.ctx.player.loco.water = null;
+    this.ctx.player.murk = 0;
     this.ctx.player.setWatching(false);
     this.director.dispose();
+    this.spiders.dispose();
     super.dispose(scene);
   }
 }
