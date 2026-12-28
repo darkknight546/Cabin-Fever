@@ -26,7 +26,9 @@ the microphone and connections to other players.
   doors, the switches beside them, the stove's door, whose hammer and flashlight is whose, open
   crates, who is dead, and the creatures (`sync.js`, `cabin-sync.js`). It also sends its
   sounds (one that comes from a creature follows that creature on every headset), banners, fades and
-  haptic hits. Footsteps and murmurs are worked out on each headset, from where that player is.
+  haptic hits. Footsteps and murmurs are worked out on each headset, from where that player is. So is what
+  a monster on its way up to the roof holds on to with its hands and feet, from where on the wall it is
+  (`game/climb.js`).
 - **Eyes.** `tone.js` listens to your own microphone, on your own headset, and makes a mood of how
   loud, high and lively you are. Only the mood goes out, for your avatar's eyes. A hammer that hits
   another player does nothing but give them hurt eyes, on every headset.

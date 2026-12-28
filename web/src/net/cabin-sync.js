@@ -11,7 +11,7 @@ const SLOT_STATES = ['empty', 'loose', 'nailed'];
 const CLOCK_STATES = ['running', 'won', 'lost'];
 export const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'ClimbIn', 'Flinch', 'Stare',
   'RearUp', 'PickLock', 'Rattle', 'EaseDoor', 'Shut', 'BurstIn',
-  'Dazzled', 'FallOut', 'Flee', 'Frenzy', 'Shocked']; // (new ones go at the end: a game from before them can still follow the rest)
+  'Dazzled', 'FallOut', 'Flee', 'Frenzy', 'Shocked', 'Clamber', 'Leap']; // (new ones go at the end: a game from before them can still follow the rest)
 export const CREATURE_STATES = ['away',
   // the Hollows'
   'sneak', 'sighting', 'approach', 'peek', 'attack', 'enter', 'climb', 'inside', 'hunt', 'flinch', 'leave',
@@ -24,7 +24,9 @@ export const CREATURE_STATES = ['away',
   // the crawler's, shoved out of a door, and with the current in it
   'frenzy', 'shocked',
   // the Stilt's, once it has heard someone running
-  'rage'];
+  'rage',
+  // the Hollows' and the crawler's, up the wall and down off the roof
+  'clamber', 'leap'];
 const CUTS = new Set(['BurstIn', 'Dazzled', 'FallOut', 'Shocked'].map(n => ANIMS.indexOf(n))); // these carry the body some way themselves: it's put where that leaves it
 const JUMP = 1, FASTEST = 6; // metres (or metres a second): two snapshots further apart than this are a jump, not a glide
 const PREDICT_MS = 900; // a slot you just changed yourself is left alone this long, until the host catches up
@@ -188,7 +190,7 @@ export class CabinMirror {
 
     // Look and lights.
     d._applyLook();
-    level.setLamps(d.powerOn && c.state !== 'won', d.flicker);
+    level.setLamps(d.powerOn, d.flicker);
 
     // Doors glide to where the host has them (except one you're swinging yourself).
     level.entrances.forEach((e, ei) => {

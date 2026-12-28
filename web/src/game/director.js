@@ -117,6 +117,7 @@ export class Director {
     this.lingered = new Map();      // ...and how long they've been about outside, near the cabin
     this.warned = new Set();        // players already told something is following them tonight
     this.alarmed = -Infinity;       // when everyone was last told that one got in
+    this.climbed = -Infinity;       // ...and those on the roof that one is coming up
     this.empty = 0;                 // seconds there has been nobody left alive
   }
 
@@ -253,6 +254,10 @@ export class Director {
       doors,
       den: windows.reduce((a, b) => (far(b) > far(a) ? b : a)).inside,
       isInside: (p) => level.isInside(p),
+      onRoof: (p) => level.onRoof(p),
+      // The stretch of wall nearest to it that it could climb up by, if there's none of the others on it or on the way there.
+      wayUp: (cr) => [...level.climbs].filter((w) => !this.creatures.some((c) => c !== cr && c.wall === w)).sort((a, b) => Math.abs(a.x - cr.position.x) - Math.abs(b.x - cr.position.x))[0],
+      climbing: () => this._climbing(),
       mayChase: (cr, head) => this.mayChase(cr, head),
       // A Hollow at a window.
       strike: (e, by) => level.strike(e, by),
@@ -331,6 +336,13 @@ export class Director {
     this.ctx.player.banner('IT GOT IN', `Through the ${e.name}. It will hunt you until sunrise.`, RED);
   }
 
+  /** One of them is on its way up the wall: whoever is up on the roof is told. */
+  _climbing() {
+    if (this.time - this.climbed < 8) return;
+    this.climbed = this.time;
+    for (const h of this.living()) if (this.level.onRoof(h.pos)) this._bannerFor(h.id, '', 'It is climbing up after you!', RED);
+  }
+
   /**
    * The big flashlight has gone off at this window. A Hollow that gets it in the eyes, there or a little
    * way out, reels and runs for its life. The crawler only laughs.
@@ -374,7 +386,7 @@ export class Director {
       for (const h of others) this._bannerFor(h.id, '', `${what} got ${name}. ${left > 1 ? `${left} of you are still alive.` : this.out.has(idOf(h)) ? 'One of you is still alive.' : 'You are the last one alive.'}`, RED);
       return;
     }
-    const where = by === this.stilt ? 'in the woods' : !this.level.isInside(who.pos) ? 'outside the cabin' : this.powerOn ? 'in the cabin' : 'in the dark';
+    const where = by === this.stilt ? 'in the woods' : this.level.onRoof(who.pos) ? 'up on the roof' : !this.level.isInside(who.pos) ? 'outside the cabin' : this.powerOn ? 'in the cabin' : 'in the dark';
     this._lose(others.length ? `Everyone is dead. ${what} got ${name} last.` : `${what} got you ${where}.`);
   }
 
@@ -397,6 +409,7 @@ export class Director {
     this._ambience();
     this.out.clear(); // everyone is back
     this.raging = false;
+    this.flicker = 0;
     for (const c of this.creatures) c.leave(); // back to wherever they came from, on foot
     const c = this.clock;
     if (c.lastNight) {
@@ -441,7 +454,7 @@ export class Director {
       // Sunrise: the light comes up while they go. Then on to the next day, or back to camp.
       this.sunriseT = Math.min(1, this.sunriseT + dt / 6);
       this._applyLook();
-      this.level.setLamps(false);
+      this.level.setLamps(this.powerOn); // (they're on by day as well: going out now, they'd leave the room darker than it was)
       this._monsters(dt);
       if (this.endTimer >= 0) {
         this.endTimer -= dt;
@@ -619,7 +632,10 @@ export class Director {
     if (c.state === 'lost') return;
     let a, b, t;
     if (c.state === 'won' || c.phase.id === 'sunrise') { a = LOOKS.deepnight; b = LOOKS.sunrise; t = this.sunriseT; }
-    else { a = LOOKS[c.phase.id]; b = LOOKS[c.next.id]; t = c.progress; }
+    else {
+      a = LOOKS[c.phase.id]; b = LOOKS[c.next.id]; t = c.progress;
+      if (c.next.id === 'sunrise') this.sunriseT = t; // (it's getting light already, and goes on from there once the sun is up)
+    }
     // Hold each phase's look for most of it, then blend in the last third.
     t = THREE.MathUtils.smoothstep(t, 0.66, 1);
     const scene = this.ctx.scene;

@@ -19,7 +19,7 @@ import { Director } from '../game/director.js';
 import { loadProp } from '../models.js';
 import { FloorMap, Ways } from '../game/nav.js';
 import { buildForest } from './forest.js';
-import { Generator, buildWire, GENERATOR, TRAIL } from './generator.js';
+import { Generator, buildWire, GENERATOR, TRAIL, WIRE_START } from './generator.js';
 import { Crates } from './crates.js';
 import { Dead } from './dead.js';
 import { Remains } from './remains.js';
@@ -28,7 +28,7 @@ import { Stove } from './stove.js';
 import { Batch, box, xform, seeded, solids } from './build.js';
 import {
   H, T, R, HALF_X, HALF_Z, IN_X, IN_Z, PORCH, TABLE, CHIMNEY,
-  cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps, roofUnder,
+  cabinMaterials, buildWall, buildRoof, buildPorch, buildYard, buildInterior, curtains, paperProps, roofUnder, overRoof, waysUp, ROOFTOP,
 } from './cabin-build.js';
 
 const FLOOR = 0.05;     // top of the cabin floor
@@ -151,6 +151,9 @@ export class CabinLevel extends Level {
     for (const [x, z, r] of [[4.6, 1.3, 0.27], [3.55, -3.03, 0.31], [-3.5, 1.35, 0.45]]) this.forest.block(x, z, r); // chopping block, rain barrel, chimney
 
     this._ways();
+    // The roof, for what goes up there after you, and where that climbs up: the back wall, clear of the door, the window and the cable.
+    this.roof = ROOFTOP;
+    this.climbs = waysUp([...OPENINGS.filter((o) => o.wall === 'back').map(({ u, kind }) => { const w = (kind === 'door' ? DOOR : WINDOW).w / 2 + 0.15; return [u - w, u + w]; }), [WIRE_START[0] - 0.12, WIRE_START[0] + 0.12]]);
     this._items();
     this.dead = new Dead(this, this.seed);
     this.remains = new Remains(this, this.seed, this.dead.hung, stakes);
@@ -764,8 +767,8 @@ export class CabinLevel extends Level {
   /** Inside the cabin's four walls? (Or no more than `spare` metres into them.) Up on its roof isn't. */
   isInside(p, spare = 0) { return Math.abs(p.x) < IN_X + spare && Math.abs(p.z) < IN_Z + spare && !this.onRoof(p); }
 
-  /** Up on the roof, the cabin's or the porch's? */
-  onRoof(p) { return roofUnder(p.x, p.z, p.y) !== null; }
+  /** Up on the roof, the cabin's or the porch's? (On top of the chimney too, or hanging on to the edge up there.) */
+  onRoof(p) { return overRoof(p); }
 
   /** Metres from here to the outside of the cabin's walls (nothing in there, or on its roof). */
   outside(p) { return Math.hypot(Math.max(0, Math.abs(p.x) - HALF_X), Math.max(0, Math.abs(p.z) - HALF_Z)); }

@@ -10,7 +10,8 @@
 // the creature can replay a player's voice, a late joiner gets the night as it is, a hammer on another
 // player shows in their eyes for a third, when the host leaves the next player carries the night on, a
 // guest can lock the crawler out, shove the door shut on it, send the current through it and get the
-// generator going, and being caught puts only that player out: the night is lost for everyone once
+// generator going, a Hollow climbs up on the roof after a guest, and being caught puts only that player
+// out: the dead hear each other and nobody alive hears them, and the night is lost for everyone once
 // everyone is dead, until someone tries it again.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -378,6 +379,8 @@ try {
   const loud = (id) => window.__ctx.voice.peers.get(id)?.nodes?.gain.gain.value ?? -1;
   const hears = ([id, on]) => { const g = window.__ctx.voice.peers.get(id)?.nodes?.gain.gain.value ?? -1; return on ? g > 0.5 : g >= 0 && g < 0.01; };
   const cedars = await get(cedar, () => window.__ctx.multiplayer.session.id);
+  await cedar.click('#hud-mic');
+  await waitFor(ash, (id) => window.__ctx.voice.level(id) > 0.05, cedars, "Cedar's mic is on, and Ash hears Cedar", 20000);
   await waitFor(ash, hears, [birchId, true], 'Ash hears Birch');
   await get(ash, (ids) => { for (const id of ids) window.__ctx.level.director.out.add(id); }, [birchId, cedars]);
   await Promise.all([birch, cedar].map((page) => waitFor(page, () => window.__ctx.player.watching, null, 'Birch and Cedar are both dead')));
@@ -453,6 +456,35 @@ try {
   await waitFor(cedar, () => { const c = window.__ctx.level.director.crawler, e = window.__way('front-door'); return !c.root.visible || (c.state === 'retreat' && c.root.position.distanceTo(e.outside) > 4); }, null, 'And it runs off into the dark', 20000);
   check(await get(birch, () => window.__way('front-door').model.openness < 0.02 && !window.__way('front-door').model.breached), 'The door held');
   await get(birch, () => { const d = window.__ctx.level.director; d.crawler.hide(); d.crawlerTimer = 1e6; d.clock.night = 1; });
+
+  // ---------- up on the roof ----------
+  // (In a headset you get up there hand over hand. Cedar, at a screen, is held up there.)
+  await get(cedar, () => {
+    const { level, player } = window.__ctx, own = player._updateDesktop, up = level.roof.top(3.6).y - 0.3;
+    window.__go(player.headPos.clone().set(0.6, 0, 3.6));
+    player._updateDesktop = function (dt) { own.call(this, dt); for (const at of [this.rig.position, this.loco.root, this.headPos, this.loco.head]) at.y += up; };
+  });
+  await waitFor(birch, (id) => { const h = window.__ctx.net.allHeads().find((x) => x.id === id); return h && window.__ctx.level.onRoof(h.pos); }, cedarId, 'Cedar is up on the roof');
+  await get(birch, (id) => { // one that has been in, and is after Cedar
+    const h = window.__ctx.level.director.attackers[0];
+    h._setOut();
+    h._comeFrom({ x: 0.6, z: -5.2 }, { x: 0, z: 0 });
+    h.gotIn = true;
+    h.after = id;
+    h._pursue();
+  }, cedarId);
+  await waitFor(cedar, () => {
+    const h = window.__ctx.level.director.attackers[0], { on, limbs } = h.climb;
+    return h._wanted === 'Clamber' && on && h.position.y > 1 && limbs.every((l) => l.air || l.end.getWorldPosition(l.at.clone()).distanceTo(l.at) < 0.06);
+  }, null, 'A Hollow that is after them comes up the back wall, and Cedar sees it holding on with hands and feet');
+  const told = (page) => get(page, () => /climbing up after you/.test(document.querySelector('#banner').textContent));
+  check(await told(cedar) && !await told(birch), 'Cedar is told, and nobody else');
+  await waitFor(cedar, () => { const h = window.__ctx.level.director.attackers[0]; return h.aloft && h._wanted === 'Walk' && h.position.distanceTo(window.__ctx.player.headPos) < 3; }, null, 'It comes over the top at Cedar', 20000);
+  await get(cedar, () => window.__ctx.level.hitMonster(0));
+  await waitFor(cedar, () => window.__ctx.level.director.attackers[0]._wanted === 'Leap', null, "Cedar's hammer drives it off the roof");
+  await waitFor(cedar, () => { const h = window.__ctx.level.director.attackers[0]; return !h.root.visible || (h.state === 'leave' && h.position.y < 0.1); }, null, 'And away', 20000);
+  await get(birch, () => window.__ctx.level.director.attackers[0].hide());
+  await get(cedar, () => { delete window.__ctx.player._updateDesktop; });
 
   // ---------- the power, and being caught ----------
   const lost = () => window.__ctx.level.director.clock.state === 'lost';

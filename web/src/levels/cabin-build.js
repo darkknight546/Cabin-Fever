@@ -9,6 +9,7 @@ import * as PS1 from '../ps1.js';
 import { BoxCollider } from '../collision.js';
 import { tex, paintedPanel, wrapText } from './common.js';
 import { box, log, rock, projectUV, between, xform, seeded, solids } from './build.js';
+import { WayUp } from '../game/climb.js';
 
 export const H = 2.6;          // wall height (top of the front and back walls)
 export const T = 0.26;         // wall thickness = log diameter
@@ -176,6 +177,46 @@ export function roofUnder(x, z, y) {
   if (Math.abs(x) < ROOF.x && Math.abs(z) < ROOF.z && y > underY(z)) return underY(z) + ROOF.thick;
   const { z0, z1, thick } = PORCH_ROOF;
   return Math.abs(x) < PORCH_ROOF.x && z > z0 && z < z1 && y > porchUnderY(z) ? porchUnderY(z) + thick : null;
+}
+
+const RIDGE = { z: 0.157, high: 0.08 }; // the strips of tin over the peak: this far to either side, and this much higher than the shingles
+
+/** Both roofs, as something that's up there already has them (climber.js): from the back eave over the ridge to the edge of the porch's. */
+export const ROOFTOP = {
+  /** How high it is here (or at the nearest edge of it), and how much it goes up for every metre toward +z. */
+  top(z) {
+    const { z0, z1, thick } = PORCH_ROOF, end = ROOF.z + ROOF_T * Math.sin(PITCH); // (its edges are cut square to it)
+    if (z < end) return { y: underY(Math.max(z, -end)) + ROOF.thick, up: (z < 0 ? 1 : -1) * Math.tan(PITCH) };
+    return { y: porchUnderY(Math.min(z, z1)) + thick, up: (PORCH_ROOF.out - PORCH_ROOF.in) / (z1 - z0) };
+  },
+  /** How high a hand or a foot is there: along the peak there's tin on top of the shingles. */
+  on(z) { return this.top(z).y + RIDGE.high * (1 - THREE.MathUtils.smoothstep(Math.abs(z), RIDGE.z, RIDGE.z + 0.08)); },
+  /** The nearest place to this up there that's no less than so many metres in from its edges. */
+  spot({ x, z }, pad, out) {
+    out.z = THREE.MathUtils.clamp(z, pad - ROOF.z, PORCH_ROOF.z1 - pad);
+    const wide = (out.z > ROOF.z ? PORCH_ROOF.x : ROOF.x) - pad;
+    out.x = THREE.MathUtils.clamp(x, -wide, wide);
+    return out;
+  },
+  /** The edges to leap down from: where each is, which way is out, and how far along it goes either side of the middle. */
+  drops: [{ z: -ROOF.z, out: -1, x: ROOF.x }, { z: PORCH_ROOF.z1, out: 1, x: PORCH_ROOF.x }],
+};
+
+/** Is somebody up on top of it, or only just off the edge (on the chimney, or hanging on up there)? */
+export function overRoof({ x, y, z }) {
+  const at = ROOFTOP.spot({ x, z }, 0, { x: 0, z: 0 }), under = at.z < ROOF.z ? underY(at.z) : porchUnderY(at.z);
+  return y > under && Math.hypot(x - at.x, z - at.z) < 0.6;
+}
+
+/** The free stretches of the back wall, for something to climb it by. taken: [[from, to], ...] along it, with whatever is in the way there. */
+export function waysUp(taken) {
+  const corner = HALF_X - R, body = 0.45, eave = { out: EAVE, low: underY(ROOF.z) - 0.07, high: underY(ROOF.z) + ROOF.thick };
+  const ends = [-corner, ...taken.sort((a, b) => a[0] - b[0]).flat(), corner], out = [];
+  for (let i = 0; i < ends.length; i += 2) {
+    const free = ends[i + 1] - ends[i], n = Math.floor(free / (2 * body + 0.1));
+    for (let k = 0; k < n; k++) out.push(new WayUp({ x: ends[i] + free * (k + 0.5) / n, wide: free / n / 2 - body, z: -OUT_Z, out: -1, eave, pitch: PITCH, course: 2 * R }));
+  }
+  return out;
 }
 
 export function buildRoof(b, level) {

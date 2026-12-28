@@ -29,7 +29,7 @@ const CALL_REACH = 3;        // ...and as far as that can be from the one who ca
 // Sounds each headset works out for itself and never sends: your own grabs, your own hand on something
 // that has no power, the defeat screen, creature footsteps and murmurs (worked out from where each
 // listener is), the current in a lock and somebody shaking a flashlight (it's told of those another way).
-export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near',
+export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near', 'wall_grip', 'roof_step',
   'shock_switch', 'shock_buzz', 'shock_spark', 'shock_dead', 'torch_shake']);
 // Sounds your own headset plays straight away for what your own hands did; the host sends them
 // to everyone else.

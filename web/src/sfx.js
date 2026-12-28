@@ -21,6 +21,9 @@ export const SOUND_FILES = {
   hollow_screech: many('screams', ['screech_1', 'screech_2', 'screech_3']),
   hollow_yelp: many('screams', ['yelp_1', 'yelp_2', 'yelp_3', 'yelp_4']),
   hollow_falls: many('monster', ['body_fall']),
+  // Any of them, on the outside of the cabin's wall and up on its roof
+  wall_grip: many('crawler', ['scrape_1', 'scrape_2', 'scrape_3', 'scrape_4']),
+  roof_step: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']),
   // The Stilt
   stilt_spotted: many('ambience', ['ghost_wail_distant']),
   stilt_near: [...many('ambience', ['tree_creak']), ...many('murmurs', ['ghost_breath', 'horror_breathing'])],
@@ -121,7 +124,7 @@ export const SOUND_FILES = {
 
 // Loaded first, in the background, so the first ones aren't silent.
 const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
-  'stilt_spotted', 'stilt_howl', 'stilt_rage', 'hollow_hurt', 'hollow_screech', 'hollow_yelp', 'hollow_falls', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt',
+  'stilt_spotted', 'stilt_howl', 'stilt_rage', 'hollow_hurt', 'hollow_screech', 'hollow_yelp', 'hollow_falls', 'wall_grip', 'roof_step', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt',
   'crawler_screech', 'crawler_shriek', 'crawler_hiss', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',

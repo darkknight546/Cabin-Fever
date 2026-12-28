@@ -45,7 +45,7 @@ function night() {
   const me = { id: 'me', pos: V(0, 0.7, 0), dir: V(0, 0, -1) };
   const rule = Object.assign(Object.create(Director.prototype), { level, lingered: new Map() }); // who may go for whom
   const ctx = {
-    heads: [me], sight: 26, world, ears: me.pos, powerOn: true, prey: null, isInside, doors, den: e.inside,
+    heads: [me], sight: 26, world, ears: me.pos, powerOn: true, prey: null, isInside, onRoof: level.onRoof, doors, den: e.inside,
     mayChase: (cr, h) => { rule.powerOn = ctx.powerOn; return rule.mayChase(cr, h); },
     run: 3.6, rage: 0, pace: 1.6, speed: 3.2, strikeEvery: 2, picks: 2,
     strike: () => { e.model.breached = true; }, clawAt: (d) => { d.model.removeBoard(d.model.slots.findIndex((x) => x.state !== 'empty')); return !d.model.boardCount; },
@@ -73,7 +73,7 @@ function night() {
  * returning true.
  */
 function run(cr, ctx, seconds, each = () => false, { fastest = 4.6 } = {}) {
-  const carried = (at) => ['climb', 'burst', 'dazzled', 'shocked'].includes(at); // over a sill, through a door, reeling, thrown off a lock: the clip does the moving
+  const carried = (at) => ['climb', 'burst', 'dazzled', 'shocked', 'clamber', 'leap'].includes(at); // over a sill, through a door, reeling, thrown off a lock, up a wall, in the air: the clip does the moving
   const p = cr.root.position, was = V(0, 0, 0);
   let shown = cr.root.visible, state = cr.state, far = 0, wrong = 0, seq = cr.seq, over = 0;
   was.copy(p);
