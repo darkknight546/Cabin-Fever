@@ -156,6 +156,19 @@ test('at night the woods are all but black, except for the cable to follow; roun
   assert.ok(level.outside(woods) > PS1.EDGE[1]);
 });
 
+test('it gets light towards the end of the night, and at sunrise it stays that way', async () => {
+  const g = await game({ night: 2 }), { director, ctx } = g, { clock } = director, light = () => director.hemi.intensity * PS1.uniforms.uShade.value.x + ctx.scene.background.r + g.level.lamps[0].light.intensity;
+  g.quiet('deepnight');
+  g.step(1);
+  const dark = light();
+  clock.timeInPhase = clock.duration - 2;
+  let was = 0, falls = 0;
+  g.step(72 * 9, () => { const now = light(); falls = Math.max(falls, was - now); was = now; });
+  assert.equal(clock.state, 'won');
+  assert.ok(was > dark + 0.8, `${dark.toFixed(2)} at night, ${was.toFixed(2)} at sunrise`);
+  assert.ok(falls < 0.01, `it never gets darker again (by ${falls.toFixed(2)})`);
+});
+
 test('nothing in the cabin holds on to your hands', async () => {
   // Reaching about all over the place, a hand is where you have it again as soon as there is a free way to it.
   const g = await game(), { player, ctx } = g, { world } = ctx;

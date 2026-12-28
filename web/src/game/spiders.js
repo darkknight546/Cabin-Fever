@@ -308,7 +308,7 @@ export class Spiders {
     const { level, bodies } = this, { net, player } = level.ctx;
     for (const b of bodies.values()) b.reach = false;
     for (const h of living) {
-      const id = idOf(h), reach = this.awake && level.isInside(h.pos) && (this.out || level.attic.holds(h.pos));
+      const id = idOf(h), reach = this.awake && level.isInside(h.pos) && h.pos.y < underY(h.pos.z) && (this.out || level.attic.holds(h.pos)); // (up on the roof you're out of the house)
       let b = bodies.get(id);
       if (!b) { if (!reach) continue; bodies.set(id, b = { id, head: h.pos, hands: [V(), V()], cover: 0, on: 0 }); }
       b.reach = reach;

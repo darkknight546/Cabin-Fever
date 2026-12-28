@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { game, V, DT } from './whole.js';
-import { ATTIC, FLOOR, H, IN_X, IN_Z, STAIRS, underY } from '../src/levels/cabin-build.js';
+import { ATTIC, FLOOR, H, IN_X, IN_Z, PITCH, STAIRS, underY } from '../src/levels/cabin-build.js';
 import { CELLAR } from '../src/levels/cellar.js';
 import { Trail } from '../src/game/shell.js';
 import { cabinSnapshot, CabinMirror } from '../src/net/cabin-sync.js';
@@ -209,6 +209,24 @@ test('stay about up there after dark, any night, and you wake them; but only up 
   assert.ok(run(40, () => director.clock.state === 'lost') < 25);
   assert.equal(director.clock.lostReason, 'The spiders got you in the attic.');
   assert.ok(level.attic.holds(UP_THERE));
+});
+
+test('on the roof you are out of the house, also right over them', async () => {
+  const top = (x, z) => V(x, underY(z) + 0.16 / Math.cos(PITCH) + 0.6, z), over = top(0.3, 0.9);
+  const { spiders, director, turns, step, level, loud, player } = await cabin({ at: over });
+  const stay = () => { player.loco.root.copy(over).y -= 0.6; player.loco.velocity.set(0, 0, 0); };
+  assert.ok(!level.attic.holds(over));
+  // Steps on the roof don't wake them...
+  turns('nightfall');
+  step(72 * 12, stay);
+  assert.equal(spiders.stage, 'asleep');
+  assert.ok(!loud());
+  // ...and when they come down they don't get anybody through it.
+  turns('midnight');
+  step(72 * 30, stay);
+  assert.equal(spiders.stage, 'hold');
+  assert.equal(director.living().length, 1);
+  assert.ok([...spiders.bodies.values()].every((b) => !b.reach && !(b.cover > 0)));
 });
 
 test('a blow with the hammer throws a big one back, and three of them keep it off for a while', async () => {

@@ -115,8 +115,8 @@ export class Flashlight extends Grabbable {
     this.text = '';
 
     g.add(new THREE.Mesh(shape(), PS1.material({ vertexColors: true })));
-    this.glass = new THREE.MeshBasicMaterial({ color: 0x16150f });
-    g.add(new THREE.Mesh(new THREE.CircleGeometry(0.094, 18).rotateY(Math.PI).translate(0, 0, -LENS + 0.0005), this.glass));
+    this.glass = new THREE.MeshBasicMaterial({ color: 0x16150f, polygonOffset: true, polygonOffsetUnits: -60 }); // (seen from afar the rim's own front would flicker through it)
+    g.add(new THREE.Mesh(new THREE.CircleGeometry(0.094, 18).rotateY(Math.PI).translate(0, 0, -LENS - 0.003), this.glass));
     this.pilot = new THREE.MeshBasicMaterial({ color: 0x000000 });
     g.add(new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6).translate(0.034, 0.03, 0.172), this.pilot));
 
