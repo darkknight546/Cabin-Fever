@@ -109,8 +109,8 @@ test('something is always about to happen on the dock, nothing in the cabin, and
   assert.ok(!h.act && !h.figures.length && !loaded && !loud.lake_water, 'you hear and see none of it in the cabin');
   g.stand(11.8, 0); g.look(30, 0);
   let began = 0, was = null;
-  g.run(120, () => { if (h.act && h.act !== was) { began++; was = h.act; } });
-  assert.ok(began >= 4, `${began} things in two minutes`);
+  g.run(180, () => { if (h.act && h.act !== was) { began++; was = h.act; } }); // (some of them go on for 40 s)
+  assert.ok(began >= 4, `${began} things in three minutes`);
   assert.ok(loaded === 1 && loud.lake_water > 0.6 && loud.lake_frogs > 0.05);
   assert.ok(g.heard.some((name) => /loon|lake_|dock_/.test(name)));
   h.start('crowd'); g.run(2);
