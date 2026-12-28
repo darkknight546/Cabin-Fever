@@ -85,13 +85,13 @@ export class Attic {
     return this.hatch.open > 0.9 && overHatch(x, z) ? null : HINGE;
   }
 
-  /** Is somebody with their eyes here up in it? */
-  holds(eye) { return eye.y > HINGE && under(eye.x, eye.z, 0.1); }
+  /** Is somebody with their eyes here up in it? (On the roof over it isn't.) */
+  holds(eye) { return eye.y > HINGE && eye.y < underY(eye.z) && under(eye.x, eye.z, 0.1); }
 
   /** Every frame, whoever's game it is. */
   update() {
     const { hatch } = this, eye = this.level.ctx.player.headPos;
-    this.group.visible = hatch.open > 0 || eye.y > HINGE - 0.2;
+    this.group.visible = hatch.open > 0 || (eye.y > HINGE - 0.2 && eye.y < underY(eye.z));
   }
 
   _room(b) {

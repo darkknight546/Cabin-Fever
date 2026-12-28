@@ -647,7 +647,10 @@ export class Director {
     if (c.state === 'lost') return;
     let a, b, t;
     if (c.state === 'won' || c.phase.id === 'sunrise') { a = LOOKS.deepnight; b = LOOKS.sunrise; t = this.sunriseT; }
-    else { a = LOOKS[c.phase.id]; b = LOOKS[c.next.id]; t = c.progress; }
+    else {
+      a = LOOKS[c.phase.id]; b = LOOKS[c.next.id]; t = c.progress;
+      if (c.next.id === 'sunrise') this.sunriseT = t; // (it's getting light already, and goes on from there once the sun is up)
+    }
     // Hold each phase's look for most of it, then blend in the last third.
     t = THREE.MathUtils.smoothstep(t, 0.66, 1);
     const scene = this.ctx.scene;
