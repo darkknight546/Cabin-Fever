@@ -138,7 +138,7 @@ export class Hollow extends Climber {
 
   get afoot() { return this.climbing < 0.02 && !CARRIED.has(this.blend?.active); }
 
-  get prone() { return this.carried > 0.5; }
+  get prone() { return CARRIED.has(this.blend?.active); }
 
   get going() { return this.state === 'flee' ? 'Flee' : 'Walk'; }
 

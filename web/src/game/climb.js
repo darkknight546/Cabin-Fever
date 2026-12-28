@@ -22,12 +22,19 @@ const LEANS = 0.95;       // radians out from straight up that it goes to get ro
 const FULL = 0.985;       // how much of an arm's length it reaches at the most
 const HANGS = 0.85;       // how far its hair hangs straight down, whichever way up it is
 const ARMS_WAY = 0.62;    // metres out that a hand goes on its way from under the edge to on top of it
+// From standing up onto the wall. The left hand goes first, the other so many seconds after; a foot goes once its leg would have to
+// be this many times as long, or at the latest by then. How long each of them takes, and how many metres up the track that is. What
+// it has got hold of then it keeps for at least so many metres.
+const ONTO = { after: 0.07, tiptoe: 1.03, latest: 0.45, arm: { takes: 0.32, on: 0.05 }, leg: { takes: 0.34, on: 0.15 }, keeps: 0.25 };
+const FINE = 0.02;        // metres along the track: how closely it's worked out what can be reached from there
+const ON = 0.6;           // metres that it's known for past its end: others see it let go of the roof a moment after it has crawled on
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
 const _to = new THREE.Vector3(), _pole = new THREE.Vector3(), _side = new THREE.Vector3(), _knee = new THREE.Vector3();
 const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _s = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _r = new THREE.Quaternion(), _m = new THREE.Matrix4();
-const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0);
+const _other = { at: new THREE.Vector3(), lies: new THREE.Quaternion() };
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), DOWN = new THREE.Vector3(0, -1, 0), NOWHERE = new THREE.Vector3();
 
 /** One way up: a stretch of wall under the edge of the roof, with nothing in the way. */
 export class WayUp {
@@ -95,7 +102,7 @@ class Track {
     this.first = first + n;
     this.end = (last - first) * STEP;
     const wall = mid.findIndex(([o, y]) => o < off + 0.05 && y > 1), rim = mid.findIndex(([, y]) => y > eave.high);
-    this.root = mid.slice(first, last + 1).map(([o, y], i) => {
+    this.root = mid.slice(first, last + 1 + ON / STEP).map(([o, y], i) => {
       const k = smoothstep(clamp((first + i - wall) / (rim - wall), 0, 1)), down = Math.min(crawls[0], (y - way.top(o)) * Math.cos(pitch));
       return [o + lerp(stands[1], -crawls[1] * along[0] - down * over[0], k), y + lerp(-stands[0], -crawls[1] * along[1] - down * over[1], k)];
     });
@@ -217,8 +224,9 @@ export class Climb {
    */
   constructor(walker, how) {
     Object.assign(this, { walker, how, way: null, track: null, s: 0, k: 0, limbs: null });
-    this.back = new THREE.Vector3();
-    this.turned = new THREE.Quaternion();
+    // Its trunk: where its middle is, as its root sees it, and which way it lies (its hips to its shoulders is straight ahead).
+    this.stood = { at: new THREE.Vector3(), lies: new THREE.Quaternion() };  // when it began
+    this.trunk = { at: new THREE.Vector3(), lies: new THREE.Quaternion() };  // up there: the last of it, once it's let go
     this.on = false;
   }
 
@@ -237,11 +245,10 @@ export class Climb {
       return { ...l, arm: i < 2, side: i % 2 ? 1 : -1, upper: find(upper), lower: find(lower), end: find(end), flat: find(end).getWorldQuaternion(new THREE.Quaternion()).premultiply(inverse), spot: new THREE.Vector3(), held: new THREE.Quaternion(), at: new THREE.Vector3(), turn: new THREE.Quaternion() };
     });
     hold(how.pose);
-    const hips = at(this.spine[0], new THREE.Vector3()), chest = at(this.spine.at(-1), new THREE.Vector3());
-    this.middle = hips.clone().lerp(chest, 0.5);
-    this.tilt = Math.atan2(chest.y - hips.y, hips.z - chest.z);
+    const { at: middle, tilt } = this._posed();
+    const lying = (b) => at(b, new THREE.Vector3()).sub(middle).applyAxisAngle(X, -tilt); // straight ahead from its hips to its shoulders
     for (const l of this.limbs) {
-      l.root = at(l.upper, new THREE.Vector3()).sub(this.middle).applyAxisAngle(X, -this.tilt);
+      l.joints = [...(l.arm ? this.spine : this.spine.slice(0, 1)), l.upper].map(lying);
       l.long = at(l.upper, _a).distanceTo(at(l.lower, _b)) + _b.distanceTo(at(l.end, _c));
     }
     // It's held like that the whole time: a clip of its own.
@@ -263,7 +270,9 @@ export class Climb {
     this.s = this.track.find(this.way.outAt(p.z), p.y);
     this.x = this.way.within(p.x);
     this.on = true;
-    if (this.limbs) this._plan();
+    if (!this.limbs) return;
+    this._held(this.stood).at.y += this.walker.feet?.drop ?? 0; // (how far that lowers it over its feet comes off again after this: feet.js)
+    this._plan();
   }
 
   /** It's up, or it has let go. */
@@ -274,93 +283,134 @@ export class Climb {
   /** For every hand and foot: from where to where it's in the air, and what it takes hold of next. */
   _plan() {
     const { how, track, way, s: s0 } = this, end = track.end;
+    this.t = 0;
     for (const l of this.limbs) {
       l.moves = [];
       let last = -1;
       l.end.updateWorldMatrix(true, false);
       l.end.matrixWorld.decompose(l.spot, l.held, _s); // (as it was drawn last: that's where it stays until its turn comes, or as long as it reaches)
-      const first = Math.min(s0 + l.phase * how.stride, this._until(l, s0));
+      const turn = s0 + l.phase * how.stride, on = s0 + (l.arm ? ONTO.arm : ONTO.leg).on, stood = !!how.upright;
+      const first = stood ? s0 : Math.min(turn, this._until(l, s0)), next = stood && turn > on + ONTO.keeps ? turn : turn + how.stride;
+      l.left = l.arm ? (l.side < 0 ? 0 : ONTO.after) : null; // (from standing: when it goes)
       for (let n = 0; ; n++) {
-        const turn = s0 + (n + l.phase) * how.stride, from = n ? turn : first, to = from + how.stride * how.swing, off = turn + how.stride;
+        const off = next + n * how.stride, from = n ? off - how.stride : first, to = stood && !n ? on : from + how.stride * how.swing;
         if (from > end) break;
-        const m = this._hold(l, to, Math.min(off, end + 0.1), last);
+        const u = l.side * (l.u + 0.03 * Math.sin(n * 2.4 + l.phase * 9 + l.side)), m = this._hold(l, to, Math.min(off, end + 0.1), last, u);
         last = m.i;
-        l.moves.push({ from, to: Math.max(to, m.from), until: m.to, i: m.i, hold: way.holds[m.i], u: l.side * (l.u + 0.03 * Math.sin(n * 2.4 + l.phase * 9 + l.side)) });
+        l.moves.push({ from, to: Math.max(to, m.from), until: m.to, i: m.i, hold: way.holds[m.i], u });
       }
       // It lets go as soon as it can't reach it any more, and the next is that much longer in the air.
       l.moves.forEach((m, n) => { if (n && l.moves[n - 1].until < m.from) m.from = Math.max(l.moves[n - 1].until, l.moves[n - 1].to); });
     }
   }
 
-  /** Where this one's shoulder (or hip) is, so far along: [o, y]. */
+  /**
+   * How its body is held so far along: its middle and which way that's pointed, how far it has wound round to one side,
+   * and how much further each bone of its spine is bent than the one before, round whatever it's going over.
+   */
+  _shape(s) {
+    const { track, how, spine } = this, { o, y, a } = track.body(s), hips = track.way(s - how.half) - a, chest = track.way(s + how.half) - a;
+    return {
+      o, y, a, winds: -how.sway * Math.cos((s / how.stride - how.swing) * Math.PI * 2), // (with whichever shoulder is reaching)
+      bend: spine.map((_, i) => (i ? (chest - hips) / (spine.length - 1) : hips)),
+    };
+  }
+
+  /** Where this one's shoulder (or hip) is then: o, y and u, and which way its body is pointed. */
   _root(l, s) {
-    const { o, y, a } = this.track.body(s), { y: up, z: back } = l.root;
-    return [o + back * Math.cos(a) + up * Math.sin(a), y - back * Math.sin(a) + up * Math.cos(a)];
+    const { o, y, a, winds, bend } = this._shape(s), sin = Math.sin(winds), cos = Math.cos(winds), at = { o, y, u: 0, a };
+    let turn = a, was = NOWHERE;
+    l.joints.forEach((p, i) => {
+      if (i) turn += bend[i - 1];
+      const up = p.y - was.y, back = (p.z - was.z) * cos - (p.x - was.x) * sin;
+      at.o += back * Math.cos(turn) + up * Math.sin(turn);
+      at.y += up * Math.cos(turn) - back * Math.sin(turn);
+      was = p;
+    });
+    at.u = was.x * cos + was.z * sin;
+    return at;
+  }
+
+  /**
+   * From standing, the first thing that each of them takes hold of goes by the clock: its hands reach for the wall,
+   * and a foot stays on the ground for as long as it can. How much of the way there it has gone (0 to 1), or null
+   * while it's still on the ground.
+   */
+  _onto(l) {
+    if (l.left === null && (this.t > ONTO.latest || l.upper.getWorldPosition(_a).distanceTo(l.spot) > l.long * ONTO.tiptoe)) l.left = this.t;
+    return l.left === null ? null : clamp((this.t - l.left) / (l.arm ? ONTO.arm : ONTO.leg).takes, 0, 1);
   }
 
   /** How far along it can go before this one is too far from where it stands now. */
   _until(l, s0) {
-    const { way, track } = this, o = way.outAt(l.spot.z), u = (l.spot.x - this.x) * way.out - l.root.x;
+    const { way, track } = this, o = way.outAt(l.spot.z), u = (l.spot.x - this.x) * way.out;
     let s = s0;
-    while (s < track.end) { const [ro, ry] = this._root(l, s + 0.02); if (Math.hypot(o - ro, l.spot.y - ry, u) > l.long * FULL) break; s += 0.02; }
+    while (s < track.end) { const at = this._root(l, s + FINE); if (Math.hypot(o - at.o, l.spot.y - at.y, u - at.u) > l.long * FULL) break; s += FINE; }
     return s;
   }
 
-  /** The best thing to hold on to from here to there: never far off, and further on than the last. */
-  _hold(l, from, to, last) {
-    const { holds } = this.way, N = 8, roots = [], ways = [];
-    for (let j = 0; j <= N; j++) { const s = lerp(from, to, j / N); roots.push(this._root(l, s)); ways.push(this.track.body(s).a); }
-    const across = l.u - Math.abs(l.root.x);
-    const far = (h, j, ahead) => {
-      const o = h.o + Math.sin(h.a) * l.up - roots[j][0] + Math.cos(ways[j]) * ahead, y = h.y + Math.cos(h.a) * l.up - roots[j][1] - Math.sin(ways[j]) * ahead;
-      return Math.hypot(o, y, across);
-    };
+  /** The best thing to hold on to from here to there, so far to the side: never far off, and further on than the last. */
+  _hold(l, from, to, last, u) {
+    const { holds } = this.way, N = 8, roots = Array.from({ length: N + 1 }, (_, j) => this._root(l, lerp(from, to, j / N)));
+    const far = (h, at, ahead = 0) => Math.hypot(h.o + Math.sin(h.a) * l.up - at.o + Math.cos(at.a) * ahead, h.y + Math.cos(h.a) * l.up - at.y - Math.sin(at.a) * ahead, u - at.u);
     let best = Infinity, i = Math.max(0, last);
     for (let h = last + 1; h < holds.length; h++) {
       let worst = 0;
-      for (let j = 0; j <= N; j++) worst = Math.max(worst, far(holds[h], j, l.ahead), far(holds[h], j, 0) > l.long * FULL ? 1 + far(holds[h], j, 0) : 0);
+      for (const at of roots) { const long = far(holds[h], at); worst = Math.max(worst, far(holds[h], at, l.ahead), long > l.long * FULL ? 1 + long : 0); }
       if (worst < best) { best = worst; i = h; }
     }
     // As much of that as it can reach it for.
-    const near = roots.map((_, j) => far(holds[i], j, 0) <= l.long * FULL), a = near.indexOf(true), b = near.lastIndexOf(true);
-    return { i, from: a < 0 ? from : lerp(from, to, a / N), to: b < 0 ? to : lerp(from, to, b / N) };
+    const reaches = (s) => far(holds[i], this._root(l, s)) <= l.long * FULL;
+    let a = from, b = to;
+    while (a < to && !reaches(a)) a += FINE;
+    while (b > from && !reaches(b)) b -= FINE;
+    return a < b ? { i, from: a, to: b } : { i, from, to };
   }
 
   // ---------- every frame ----------
 
+  /** Its trunk in its body, as its clips have it just now: where its middle is, and how much further up its shoulders are than its hips (radians). */
+  _posed() {
+    const { spine, walker: { body } } = this, at = (b, out) => body.worldToLocal(out.setFromMatrixPosition(b.matrixWorld));
+    body.updateWorldMatrix(true, true);
+    const hips = at(spine[0], new THREE.Vector3()), chest = at(spine.at(-1), _a);
+    return { tilt: Math.atan2(chest.y - hips.y, hips.z - chest.z), at: hips.lerp(chest, 0.5) };
+  }
+
+  /** The same as its root sees it. */
+  _held(out) {
+    const { body } = this.walker, { at, tilt } = this._posed();
+    out.at.copy(at).applyQuaternion(body.quaternion).add(body.position);
+    out.lies.copy(body.quaternion).multiply(_q.setFromAxisAngle(X, tilt));
+    return out;
+  }
+
   /** After its clip has been played: along the wall with its body. */
   hold(dt) {
-    const { walker: { root, body }, how, way } = this;
+    const { walker: { root, body }, how, way, trunk } = this;
     this.k = clamp(this.k + (this.on ? dt / how.grips : -dt / how.lets), 0, 1);
     if (this.k <= 0) return;
-    const k = smoothstep(this.k);
     if (this.on) {
+      this.t += dt;
       this.s = this.track.find(way.outAt(root.position.z), root.position.y, this.s);
-      const { o, y, a } = this.track.body(this.s), wave = mod1(this.s / how.stride) * Math.PI * 2;
-      this.a = a;
-      // It winds from side to side, with whichever shoulder is reaching.
-      way.turn(a - this.tilt, _q);
-      _q.multiply(_r.setFromAxisAngle(_y.set(0, Math.cos(this.tilt), Math.sin(this.tilt)), -how.sway * Math.cos(wave - how.swing * Math.PI * 2)));
-      way.place(o, y, root.position.x, 0, _to).sub(_a.copy(this.middle).applyQuaternion(_q));
-      // (Kept from its root, for when it lets go.)
+      const { o, y, a, winds, bend } = this._shape(this.s);
+      this.bend = bend;
       _p.copy(root.quaternion).invert();
-      this.back.copy(_to).sub(root.position).applyQuaternion(_p);
-      this.turned.copy(_p).multiply(_q);
+      way.place(o, y, root.position.x, 0, trunk.at).sub(root.position).applyQuaternion(_p);
+      way.turn(a, trunk.lies).premultiply(_p.copy(root.quaternion).invert()).multiply(_r.setFromAxisAngle(Y, winds));
     }
-    body.position.lerp(this.back, k);
-    body.quaternion.slerp(this.turned, k);
+    // Its trunk goes straight there from how it stood, or from there to how it stands: whatever its clips do with it while one goes over into the other.
+    const k = smoothstep(this.k), from = this.on ? this.stood : this._held(_other), { at, tilt } = this._posed();
+    body.quaternion.copy(from.lies).slerp(trunk.lies, k).multiply(_q.setFromAxisAngle(X, -tilt));
+    body.position.copy(from.at).lerp(trunk.at, k).sub(at.applyQuaternion(body.quaternion));
   }
 
   /** Then its spine round whatever it's going over, its hair hanging down, and its hands and feet to where they hold on. */
   grip() {
-    const { limbs, how, way } = this;
+    const { limbs } = this;
     if (!limbs || this.k <= 0) return;
     const k = smoothstep(this.k);
     this.walker.body.updateWorldMatrix(true, true);
-    if (this.on) {
-      const hips = this.track.way(this.s - how.half) - this.a, chest = this.track.way(this.s + how.half) - this.a, n = this.spine.length - 1;
-      this.bend = this.spine.map((_, i) => (i ? (chest - hips) / n : hips));
-    }
     _x.copy(X).applyQuaternion(this.walker.root.quaternion);
     this.spine.forEach((b, i) => { turnBone(b, _q.setFromAxisAngle(_x, this.bend[i] * k)); b.updateWorldMatrix(false, i === this.spine.length - 1); });
     this.spine[0].updateWorldMatrix(false, true);
@@ -397,9 +447,9 @@ export class Climb {
       way.place(h.o + Math.sin(h.a) * l.up, h.y + Math.cos(h.a) * l.up, x, u, at);
       way.turn(h.a, q).multiply(_r.setFromAxisAngle(Y, -l.side * l.splay)).multiply(l.flat);
     };
-    if (!m) { l.at.copy(l.spot); l.turn.copy(l.held); l.air = false; return; }
+    const u = !m ? null : !n && this.how.upright ? this._onto(l) : m.to > m.from ? clamp((s - m.from) / (m.to - m.from), 0, 1) : 1, was = l.moves[n - 1];
+    if (u === null) { l.at.copy(l.spot); l.turn.copy(l.held); l.air = false; return; }
     put(m, l.at, l.turn);
-    const u = m.to > m.from ? clamp((s - m.from) / (m.to - m.from), 0, 1) : 1, was = l.moves[n - 1];
     if (u >= 1) { if (l.air) this.onGrip?.(l, l.at, m.hold); l.air = false; return; }
     l.air = true;
     // Through the air from the last one: away from that, and down onto this from the front. Round the edge, if that's between them.

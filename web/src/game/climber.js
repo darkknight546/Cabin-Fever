@@ -199,14 +199,17 @@ export class Climber extends Walker {
   _clambering(dt, then) {
     const { rise: r, wall, kind: { climb: how } } = this, track = wall.track(how), { position: p } = this.root;
     r.t += dt;
-    // It pulls itself up with one hand after the other.
-    const pull = 1 + 0.3 * Math.cos(((r.s - r.from) / how.stride - 0.41) * Math.PI * 4);
-    r.s = Math.min(track.end, r.s + how.pace * pull * smoothstep(Math.min(1, r.t / 0.7)) * dt);
+    // Once it's off the ground it pulls itself up with one hand after the other. (One that's going to get up onto its feet there comes to a stop.)
+    const pulls = 0.3 * smoothstep(clamp((track.body(r.s).y - how.stands[0]) / 0.6, 0, 1)), pull = 1 + pulls * Math.cos(((r.s - r.from) / how.stride - 0.41) * Math.PI * 4);
+    const stops = how.upright ? Math.min(1, 0.25 + (track.end - r.s) / 0.15) : 1;
+    const speed = how.pace * pull * stops * smoothstep(Math.min(1, r.t / 0.7)), past = r.s + speed * dt - track.end;
+    r.s = track.end + Math.min(0, past);
     wall.place(...track.rootAt(r.s), r.x, 0, p).addScaledVector(r.off, 1 - smoothstep(Math.min(1, r.t / MOUNTS)));
     this.steer.update(dt);
-    if (r.s < track.end) return;
+    if (past < 0) return;
     this.wall = this.rise = null;
     this._afresh();
+    if (!how.upright) { this.steer.speed = speed * Math.cos(wall.pitch); this.steer.coast(past / speed); } // on all fours already, it crawls straight on
     this.play('Idle');
     then();
   }

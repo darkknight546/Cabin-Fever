@@ -115,7 +115,7 @@ export class Feet {
   }
 
   /** It has been put somewhere new: the feet go with it. */
-  reset() { this.placed = false; }
+  reset() { this.placed = false; this.drop = 0; }
 
   /** It gets up onto its feet from all fours: they begin at these spots (in the order of its legs), and it steps on from there. */
   plant(spots, groundAt) {
@@ -149,7 +149,6 @@ export class Feet {
     if (!this.placed) {
       this.placed = true;
       this._turn = 0;
-      this.drop = 0;
       for (const f of this.feet) {
         this._rest(f, yaw, f.pos);
         f.pos.y = groundAt(f.pos.x, f.pos.z);
