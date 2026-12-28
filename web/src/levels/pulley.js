@@ -5,7 +5,8 @@
 // But while they're hungry up there (game/spiders.js) a fish never gets that far. The rope is torn out of your
 // hands, the trapdoor falls shut behind it. For a while it's quiet. Then the tray comes back, and nothing is on it.
 //
-// The post has cleats nailed to it like the rungs of a ladder: that's the way up to the trapdoor.
+// The post has cleats nailed to it like the rungs of a ladder: that's the way up to the trapdoor. And in the long
+// game somebody has nailed a sheet of paper to it, for whoever comes after them.
 //
 // It's a model (assets/props/pulley.json): origin on the floor under the middle of the stone, the front door
 // towards +Z. The ropes are made here, because they move.
@@ -13,9 +14,10 @@ import * as THREE from 'three';
 import { loadProp } from '../models.js';
 import * as PS1 from '../ps1.js';
 import { SkinCollider, Skin } from '../collision.js';
-import { tex, textPanel } from './common.js';
+import { tex, textPanel, paintedPanel } from './common.js';
 import { xform } from './build.js';
 import { FLOOR, H, HATCH } from './cabin-build.js';
+import { learned } from '../game/lessons.js';
 
 /** What the model is like (the same numbers as in its builder), from the floor under the middle of the stone. */
 export const AT = new THREE.Vector3(0, FLOOR, -0.05);
@@ -81,6 +83,7 @@ export class Pulley {
     this.sinks = 0;       // how fast it's sinking by itself
     this.auto = false;    // a keyboard player is pulling
     this.load = null;     // the fish that's on the tray
+    this.own = false;     // did you have a hand in that: laid it there yourself, or pulled it up?
     this.loaded = -9;     // when it was put there
     this.taken = null;    // seconds since it was snatched, or null
     this.from = 0;        // how high it was then
@@ -96,6 +99,7 @@ export class Pulley {
     this.label.visible = false;
     this.says = '';
     level.group.add(this.label);
+    this.paper = this._paper();
     this.parts = null;
     loadProp('pulley').then(({ root, parts }) => { if (!level.gone) this._dress(root, parts); });
   }
@@ -115,6 +119,28 @@ export class Pulley {
     g.setAttribute('position', new THREE.Float32BufferAttribute(parts.flatMap(([w, h, d, ...at]) => [...new THREE.BoxGeometry(w, h, d).toNonIndexed().translate(...at).attributes.position.array]), 3));
     this.stands = level.addCollider(new SkinCollider(new Skin().setGeometry(g), xform([AT.x, AT.y + TOP, AT.z]), 'pulley'));
     this.stands.blocksSight = false;
+  }
+
+  /** What there is to know about it, between two of the cleats. */
+  _paper() {
+    const paper = paintedPanel(0.17, 0.235, (g, W, H) => {
+      g.fillStyle = '#c9bd98'; g.fillRect(0, 0, W, H);
+      g.fillStyle = 'rgba(80,50,25,0.28)'; g.fillRect(0, 0, W, H * 0.035); g.fillRect(0, H * 0.95, W, H * 0.05); g.fillRect(0, 0, W * 0.03, H);
+      g.fillStyle = 'rgba(70,14,8,0.5)'; for (const [x, y, r] of [[0.87, 0.95, 0.06], [0.75, 0.93, 0.02], [0.94, 0.88, 0.016]]) { g.beginPath(); g.arc(W * x, H * y, W * r, 0, 7); g.fill(); }
+      g.fillStyle = '#1d1712'; g.beginPath(); g.arc(W / 2, H * 0.055, W * 0.022, 0, 7); g.fill(); // the nail
+      g.textAlign = 'center';
+      const write = (text, size, y, ink = '#241a14') => { g.fillStyle = ink; g.font = `bold ${Math.round(H * size)}px "Segoe Print", "Comic Sans MS", cursive`; g.fillText(text, W / 2, H * y, W * 0.9); };
+      write('ONE FISH A DAY', 0.105, 0.2, '#5e130c');
+      write('from the third day on.', 0.08, 0.31);
+      write('Lay it on the tray,', 0.08, 0.45);
+      write('pull it up by the rope,', 0.08, 0.55);
+      write('before midnight.', 0.08, 0.65);
+      write('IF NOT, GET OUT', 0.1, 0.83, '#5e130c');
+    }, { px: 340 });
+    paper.position.set(AT.x + (MAST.x[0] + MAST.x[1]) / 2 - 0.005, AT.y + 1.13, AT.z + MAST.z[1] + 0.004);
+    paper.rotation.z = 0.04;
+    this.level.group.add(paper);
+    return paper;
   }
 
   /** The model has arrived. What's of it in the attic goes with that. */
@@ -266,6 +292,7 @@ export class Pulley {
     fish.layAt(_v.set(AT.x, AT.y + TOP + TRAY.floor, AT.z), nose > 0 ? PI : 0);
     this.load = fish;
     this.loaded = this.time;
+    this.own = mine;
     return true;
   }
 
@@ -300,6 +327,7 @@ export class Pulley {
     this._place();
     this.carries();
     this._hint();
+    this.paper.visible = this.level.director.clock.long;
   }
 
   /** The rope in your hands, or in somebody else's, or in nobody's. */
@@ -310,6 +338,7 @@ export class Pulley {
     if (this.auto && (player.watching || hypot(player.headPos.x - this.middle.x, player.headPos.z - this.middle.z) > KEYS.reach + 0.4)) this.auto = false;
     if (held.length || this.auto) {
       this.moved = this.touched = this.time;
+      this.own ||= !!this.load;
       this.sinks = 0;
       const want = max(...held.map(far), this.auto ? this.open + KEYS.speed * dt : -Infinity, others ?? -Infinity);
       this.open = clamp(this.open + clamp(want - this.open, -SINKS * dt, FAST * dt), 0, LIFTS);
@@ -333,6 +362,8 @@ export class Pulley {
     const { player, sfx } = this.level.ctx;
     this.taken = at;
     this.from = this.open;
+    if (this.own) learned('feed');
+    this.own = false;
     this.auto = false;
     for (const h of this._mine()) { this.level.releaseFixture(h); player.buzz(h, 1, 180); }
     sfx.play('rope_run', this._wheel(), { volume: 0.6, rate: 1.5 });
@@ -358,7 +389,6 @@ export class Pulley {
       sfx.play('tray_fall', _v.set(AT.x, AT.y + TOP, AT.z).clone(), { volume: 1.2 });
       this.sway.vx += 0.8;
       this.sway.vz -= 0.5;
-      if (!level.mirror) level.spiders.emptied();
     }
     if (t < over) return;
     this.taken = null;

@@ -135,6 +135,8 @@ test('from day 3 of the long game it is taken: the rope is torn from your hands,
   noon(g);
   assert.ok(level.spiders.hungry);
   const fish = lay(2);
+  step(1);
+  told.length = 0;
   assert.ok(hoist(g, () => pulley.taken !== null), 'it is taken');
   // (That happened with a hand on the rope, which it let go of.)
   assert.ok(!player.hands.some((h) => h.fixture));
@@ -157,7 +159,7 @@ test('from day 3 of the long game it is taken: the rope is torn from your hands,
   assert.ok(level.fish.all.every((f) => !f.caught));
   step(72 * 8, () => hatch.open === 0);
   assert.equal(hatch.open, 0, 'and it creaks shut');
-  assert.ok(told.length > 0, 'you are told that they have had it');
+  assert.deepEqual(told, [], 'nobody has to tell you that they have had it');
   // That's enough for today: the next one comes back.
   const second = lay();
   assert.ok(hoist(g, () => pulley.open === LIFTS));
