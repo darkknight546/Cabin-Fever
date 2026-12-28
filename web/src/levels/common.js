@@ -139,7 +139,10 @@ export class Level {
     return mesh;
   }
 
-  /** How high the ground is here. */
+  /**
+   * How high the ground is at (x, z). y: about how high you are, for a place with one floor above another.
+   * walking: for the middle of something on its feet, to which stairs are a slope.
+   */
   groundAt() { return 0; }
 
   /** Just before each frame is drawn, from where your head is: draw the woods you can see. */
@@ -164,8 +167,11 @@ export function wrapped(text, most = 46) {
   return cuts.map((c, i) => text.slice(c, cuts[i + 1]).trim());
 }
 
-/** A flat panel of text drawn on a canvas. Call .set(lines) to redraw. */
-export function textPanel(width, height, { px = 256, bg = 'rgba(10,12,16,0.82)', fg = '#e8e6df', font = 'bold 28px system-ui, sans-serif' } = {}) {
+/**
+ * A flat panel of text drawn on a canvas. Call .set(lines) to redraw.
+ * line: how high a line is at most, in metres. Without it, however many there are fill the whole panel.
+ */
+export function textPanel(width, height, { px = 256, bg = 'rgba(10,12,16,0.82)', fg = '#e8e6df', font = 'bold 28px system-ui, sans-serif', line = Infinity } = {}) {
   const c = document.createElement('canvas');
   c.width = px; c.height = Math.round(px * height / width);
   const g = c.getContext('2d');
@@ -184,12 +190,12 @@ export function textPanel(width, height, { px = 256, bg = 'rgba(10,12,16,0.82)',
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     const arr = Array.isArray(lines) ? lines : [lines];
-    const lh = c.height / (arr.length + 0.5);
-    arr.forEach((line, i) => {
-      const big = typeof line === 'object';
-      const text = big ? line.text : line;
-      g.font = big ? line.font : (opts.font || font);
-      g.fillText(text, c.width / 2, lh * (i + 0.75), c.width - 16);
+    const lh = Math.min(c.height / (arr.length + 0.5), (opts.line ?? line) * px / width), top = (c.height - lh * arr.length) / 2;
+    arr.forEach((item, i) => {
+      const big = typeof item === 'object';
+      const text = big ? item.text : item;
+      g.font = big ? item.font : (opts.font || font);
+      g.fillText(text, c.width / 2, top + lh * (i + 0.5), c.width - 16);
     });
     t.needsUpdate = true;
   };

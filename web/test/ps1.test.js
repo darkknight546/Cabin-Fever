@@ -62,6 +62,7 @@ test("the house and the woods still have their hand in three's own lights", () =
   // the woods at night would be as bright as anywhere.
   assert.equal(PS1.LIGHTS.match(/directionalLight\.color \* ps1Sky\(\)/g)?.length, 1);
   assert.equal(PS1.LIGHTS.match(/irradiance \* ps1Sky\(\) \+ ps1Spill\(\)/g)?.length, 1);
+  assert.equal(PS1.LIGHTS.match(/vec3 lVector = [^;]*;[^}]*ps1Hidden\( lVector \)/g)?.length, 2, "a lamp's and a flashlight's: neither gets through the cabin's floor");
   const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
   PS1.material().onBeforeCompile(shader);
   assert.ok(shader.fragmentShader.includes(PS1.LIGHTS) && shader.fragmentShader.includes('ps1Faces = (') && shader.uniforms.uShade === PS1.uniforms.uShade);

@@ -6,9 +6,18 @@ import * as THREE from 'three';
 import * as PS1 from '../src/ps1.js';
 import { game, V, DT } from './whole.js';
 import { RoomBoard } from '../src/net/room-board.js';
+import { IN_X, IN_Z } from '../src/levels/cabin-build.js';
 
 const BACK = Math.PI; // turned round, to the front wall
 const turned = (yaw, up) => new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), yaw).multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), up));
+
+/** Until the end of this test the device keeps what you've learned (and it knows these already). Returns what it knows by now. */
+function device(t, ...known) {
+  const kept = new Map([['cabinFever.learned.v1', JSON.stringify(known)]]);
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
+  t.after(() => { delete globalThis.localStorage; });
+  return () => JSON.parse(kept.get('cabinFever.learned.v1'));
+}
 
 /** A plank up at a door or window, both its nails in. */
 function nailed(g, e) {
@@ -103,13 +112,14 @@ test('your flashlight gives no light until you shake it, and only while it lasts
   assert.ok(lasts > 4 && lasts < 30, `dark again after ${lasts.toFixed(1)} s`);
 });
 
-test('your shoulder and hands against the crawler at the door: shut out, it goes wild at the lock, and the switch beside it sends the current through', async () => {
-  const g = await game({ night: 3 }), { director, level, player } = g, { crawler } = director, door = g.way('front-door'), { door: d, model } = door;
+test('your shoulder and hands against the crawler at the door: shut out, it goes wild at the lock, and the switch beside it sends the current through', async (t) => {
+  const knows = device(t, 'boards'), g = await game({ night: 3 }), { director, level, player } = g, { crawler } = director, door = g.way('front-door'), { door: d, model } = door;
   g.quiet('midnight');
   g.stand(door.inside.clone().setY(0.85).add(V(0, 0, -0.4)), BACK);
   assert.ok(!model.locked);
   crawler.raid(door);
   assert.ok(g.step(72 * 90, () => crawler.state === 'ease') < 72 * 90, 'it comes to the door');
+  assert.ok(g.told.length === 1 && /^Put both hands on the door/.test(g.told[0]), `and that's when you're told what to do: ${g.told}`);
   g.step(72 * 5, () => model.openness > 0.12);
   assert.ok(model.openness > 0.12, 'and opens it bit by bit');
   // Both your hands flat on the door, well out from the hinge, and push.
@@ -120,6 +130,8 @@ test('your shoulder and hands against the crawler at the door: shut out, it goes
   const both = g.step(72 * 4, () => { g.palm('left', spot(1.0, 0.16)); g.palm('right', spot(0.8, 0.16)); return crawler.state !== 'ease'; });
   assert.equal(crawler.state, 'shut', `shut in its face after ${(both * DT).toFixed(1)} s`);
   assert.ok(model.openness < 0.02 && player.hands.every((h) => h.position.z < door.center.z), 'with your hands still on this side of it');
+  g.step(1);
+  assert.deepEqual(knows(), ['boards', 'shove'], 'you know how that goes now');
   g.stand(door.inside.clone().setY(0.85), BACK);
   assert.ok(g.step(72 * 4, () => crawler.state === 'frenzy') < 72 * 4, 'then it goes wild');
   // The switch, with a finger.
@@ -129,7 +141,7 @@ test('your shoulder and hands against the crawler at the door: shut out, it goes
   g.reach('right', at.clone().add(V(0, 0, -0.15)), 10);
   g.reach('right', at.clone().add(V(0, 0, -0.01)), 10);
   assert.equal(crawler.state, 'shocked');
-  assert.ok(g.heard.includes('shock_buzz'));
+  assert.ok(g.heard.includes('shock_buzz') && knows().includes('lock'));
   assert.ok(g.step(72 * 6, () => crawler.state === 'retreat') < 72 * 6, 'it runs');
   assert.ok(g.step(72 * 20, () => !crawler.root.visible || crawler.root.position.distanceTo(door.outside) > 8) < 72 * 20, 'and is gone');
   assert.ok(model.openness < 0.02 && !model.breached, 'the door held');
@@ -137,7 +149,7 @@ test('your shoulder and hands against the crawler at the door: shut out, it goes
 
 test('at night the woods are all but black, except for the cable to follow; round the cabin there is light', async () => {
   const g = await game({ night: 2 }), { level, director, player, ctx } = g, sky = () => ctx.scene.background.r + ctx.scene.background.g + ctx.scene.background.b;
-  const woods = V(12, 0.9, -24), yard = V(0, 1.3, 5.2), look = (at) => { player.headPos.copy(at); director._applyLook(); return sky(); };
+  const woods = V(12, 0.9, -24), yard = V(0, 1.3, 6.8), look = (at) => { player.headPos.copy(at); director._applyLook(); return sky(); };
   const shade = PS1.uniforms.uShade.value;
   g.quiet();
   const day = look(woods);
@@ -155,6 +167,22 @@ test('at night the woods are all but black, except for the cable to follow; roun
   assert.ok(level.outside(woods) > PS1.EDGE[1]);
 });
 
+test('once it begins to get light it only gets lighter, the lamps stay on, and then it is day', async () => {
+  const g = await game(), { level, director: d, ctx: { scene } } = g, seen = [];
+  g.quiet('deepnight');
+  g.stand(V(0, 0.65, 1));
+  d.clock.timeInPhase = d.clock.duration * 0.96;
+  let was = null;
+  g.step(72 * 15, () => {
+    const now = { 'how far you can see': scene.fog.far, 'the light of the sky': d.hemi.intensity, 'the light in the woods': PS1.uniforms.uShade.value.y, 'the lamps': level.lamps[0].light.intensity };
+    if (was) for (const k in now) assert.ok(now[k] > was[k] - 1e-6, `${k}: ${was[k]} and then ${now[k]} (${d.clock.phase.id})`);
+    if (seen.at(-1) !== d.clock.phase.id) seen.push(d.clock.phase.id);
+    was = now;
+  });
+  assert.deepEqual(seen, ['deepnight', 'sunrise']);
+  assert.ok(was['the light in the woods'] > 0.9 && was['the lamps'] > 0);
+});
+
 test('nothing in the cabin holds on to your hands', async () => {
   // Reaching about all over the place, a hand is where you have it again as soon as there is a free way to it.
   const g = await game(), { player, ctx } = g, { world } = ctx;
@@ -164,8 +192,8 @@ test('nothing in the cabin holds on to your hands', async () => {
   const free = (p, size, of) => world.around(p, size, 0.001, undefined, []).every((c) => !c.enabled || !c[of]);
   const clear = (a, b) => { const way = b.clone().sub(a), far = way.length(); return !world.sphereCast(a, 0.03, way.divideScalar(far), far, true); };
   let stuck = 0, all = 0, worst = 0, reaches = 0;
-  while (reaches < 60) {
-    const at = V(between(-2.5, 2.5), 0.67, between(-2, 2));
+  while (reaches < 100) {
+    const at = V(between(-IN_X, IN_X), 0.67, between(-IN_Z, IN_Z)).multiplyScalar(0.9).setY(0.67);
     if (![0, -0.225, -0.45].every((y) => free(at.clone().add(V(0, y, 0)), 0.15, 'blocksBody'))) continue;
     const yaw = between(-Math.PI, Math.PI), local = V(between(-0.1, 0.6), between(-0.5, 0.4), -between(0.3, 0.7)), goal = local.applyAxisAngle(V(0, 1, 0), yaw).add(at);
     if (!free(goal, 0.05, 'blocksHands') || !clear(at, goal)) continue;
@@ -211,20 +239,20 @@ test('at the camp you type the code of a room with your finger', async () => {
   assert.ok(g.player.headPos.distanceTo(eyes) < 0.05, 'and none pushes you about');
 });
 
-test('an evening by hand: a plank up at a window, both nails driven home, a door opened, shut and bolted, the lamp moved to another sill', async () => {
-  const g = await game(), { level, player } = g, { right } = player, LEFT = Math.PI / 2;
+test('an evening by hand: a plank up at a window, both nails driven home, a door opened, shut and bolted, the lamp moved to another sill', async (t) => {
+  const knows = device(t), g = await game(), { level, player } = g, { right } = player, LEFT = Math.PI / 2;
   g.quiet('nightfall');
   player.loco.settings.gravity.set(0, 0, 0); // (you're up on your other hand all the while)
 
   // The top plank of the pile, by one end, over to the window next to it.
-  const window = g.way('left-window'), board = level.items.filter((i) => i.kind === 'board' && i.object.position.length() < 4).sort((a, b) => b.object.position.y - a.object.position.y)[0];
+  const window = g.way('left-window'), board = level.items.filter((i) => i.kind === 'board' && level.isInside(i.object.position)).sort((a, b) => b.object.position.y - a.object.position.y)[0];
   const end = board.object.position.clone().add(V(0, 0.06, 0.4));
   g.stand(end.clone().add(V(0.5, 0.5, 0)), LEFT);
   g.reach('right', end.clone().add(V(0, 0.1, 0)));
   g.reach('right', end);
   g.squeeze('right');
   assert.equal(right.held, board);
-  g.stand(V(-2.1, 1.3, 0), LEFT, { keep: true });
+  g.stand(window.center.clone().add(V(0.9, 0, 0)).setY(1.3), LEFT, { keep: true });
   g.reach('right', window.slots[1].pos.clone().add(V(0.15, 0.05, 0.1)).add(right.position).sub(board.object.position), 30);
   g.squeeze('right', false);
   assert.ok(board.slot?.entrance === window && board.slot.index === 1, 'let go of there, it is up');
@@ -234,7 +262,7 @@ test('an evening by hand: a plank up at a window, both nails driven home, a door
   const hammer = out(g, 'hammer');
   for (const nail of [0, 1]) {
     const at = board.nailPos(nail);
-    g.stand(V(-2.1, 1.3, at.z), LEFT, { keep: true });
+    g.stand(V(window.center.x + 0.9, 1.3, at.z), LEFT, { keep: true });
     g.reach('right', player.headPos.clone().add(V(-0.05, -0.25, 0.1)), 20, turned(LEFT, 1.35));
     const face = right.position.clone().sub(hammer.headPos).add(V(0.073, 0, 0)); // from the front of its head to your hand
     g.reach('right', at.clone().add(face).add(V(0.35, 0, 0)));
@@ -244,6 +272,8 @@ test('an evening by hand: a plank up at a window, both nails driven home, a door
     g.reach('right', at.clone().add(face).add(V(0.35, 0, 0)), 12);
   }
   assert.equal(window.model.slots[1].state, 'nailed');
+  assert.match(g.told[0], /^There are planks/);
+  assert.deepEqual(knows(), ['boards'], 'you know how that goes now');
   g.squeeze('right', false);
 
   // The front door, by its handle.
@@ -270,12 +300,56 @@ test('an evening by hand: a plank up at a window, both nails driven home, a door
   g.squeeze('right');
   g.reach('right', player.headPos.clone().add(V(0.1, -0.25, -0.15)), 30);
   assert.equal(right.held, lamp, 'in your hand');
-  g.stand(V(2.1, 1.35, 0), -LEFT, { keep: true });
-  g.reach('right', V(2.45, 1.15, 0).add(right.position).sub(lamp.object.position), 30);
+  g.stand(there.center.clone().add(V(-0.9, 0, 0)).setY(1.35), -LEFT, { keep: true });
+  g.reach('right', there.center.clone().add(V(-0.55, 0, 0)).setY(1.15).add(right.position).sub(lamp.object.position), 30);
   g.squeeze('right', false);
   assert.equal(lamp.slot?.entrance, there);
   lamp.charge = 1;
   g.reach('right', lamp.object.position.clone().add(V(-0.05, 0.02, 0)));
   g.pull('right');
   assert.ok(lamp.charge < 1 && g.heard.includes('lamp_flash'), 'and there it goes off');
+});
+
+test('whatever happens in a night, all there is to read is how something is done, and that only until you have done it', async (t) => {
+  const HOW = [/^There are planks/, /^Follow the wire/, /^When you hear scraping/, /^Until sunrise you can go about/, /^Feed the attic every day/];
+  for (const known of [[], ['boards', 'generator', 'lock', 'shove', 'dead', 'feed']]) {
+    const knows = device(t, ...known), g = await game({ night: 3 }), { director: d, level, player, told } = g, { crawler, attackers: [hollow] } = d, front = g.way('front-door');
+    const birch = { id: 'birch', pos: V(1, 0.65, 0.5), dir: V(0, 0, -1) }, heads = d._heads(); // (somebody else, so that the night goes on)
+    d._heads = () => [...heads, birch];
+    g.quiet();
+    g.step(72 * 12); // the morning
+    level.spiders.fed = true;
+    for (const phase of ['dusk', 'nightfall', 'midnight']) { g.quiet(phase); d.phaseBegan(); g.step(5); }
+    // The lights go, and come back.
+    d._breakDown();
+    g.step(30);
+    d.restorePower();
+    // The crawler at the lock, till it's in; a Hollow in by a window.
+    level.toggleLock(front, false);
+    g.stand(V(-1.6, 0.8, -0.6), 0);
+    crawler.raid(front);
+    g.step(72 * 120, () => crawler.state === 'pick');
+    assert.equal(crawler.state, 'pick');
+    g.step(20);
+    crawler.shock(front);
+    hollow.visit(g.way('left-window'), 'attack', { attackSeconds: 60, strikeEvery: 1 });
+    g.step(72 * 90, () => hollow.gotIn && hollow.state === 'hunt');
+    assert.ok(hollow.gotIn, hollow.state);
+    // It gets you, and then you're there again to look on.
+    const me = d.living().find((h) => h.me);
+    d._caught(me, hollow);
+    for (const c of d.creatures) c.hide();
+    g.step(72 * 4);
+    assert.ok(player.watching);
+    // And the morning after.
+    d.clock.skipTo('sunrise');
+    d._win();
+    g.step(72 * 5);
+    assert.ok(!player.watching);
+    if (known.length) assert.deepEqual(told, []); else {
+      for (const line of told) assert.ok(HOW.some((how) => how.test(line)), line);
+      for (const how of HOW) assert.equal(told.filter((line) => how.test(line)).length, 1, `${how}: ${told.join(' | ')}`);
+      assert.deepEqual(knows(), ['dead'], 'being dead is all you have been through yourself');
+    }
+  }
 });

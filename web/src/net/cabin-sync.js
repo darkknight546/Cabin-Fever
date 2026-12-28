@@ -11,7 +11,7 @@ const SLOT_STATES = ['empty', 'loose', 'nailed'];
 const CLOCK_STATES = ['running', 'won', 'lost'];
 export const ANIMS = ['Idle', 'Walk', 'Peek', 'Strike', 'ClimbIn', 'Flinch', 'Stare',
   'RearUp', 'PickLock', 'Rattle', 'EaseDoor', 'Shut', 'BurstIn',
-  'Dazzled', 'FallOut', 'Flee', 'Frenzy', 'Shocked']; // (new ones go at the end: a game from before them can still follow the rest)
+  'Dazzled', 'FallOut', 'Flee', 'Frenzy', 'Shocked', 'Clamber', 'Leap']; // (new ones go at the end: a game from before them can still follow the rest)
 export const CREATURE_STATES = ['away',
   // the Hollows'
   'sneak', 'sighting', 'approach', 'peek', 'attack', 'enter', 'climb', 'inside', 'hunt', 'flinch', 'leave',
@@ -24,7 +24,9 @@ export const CREATURE_STATES = ['away',
   // the crawler's, shoved out of a door, and with the current in it
   'frenzy', 'shocked',
   // the Stilt's, once it has heard someone running
-  'rage'];
+  'rage',
+  // the Hollows' and the crawler's, up the wall and down off the roof
+  'clamber', 'leap'];
 const CUTS = new Set(['BurstIn', 'Dazzled', 'FallOut', 'Shocked'].map(n => ANIMS.indexOf(n))); // these carry the body some way themselves: it's put where that leaves it
 const JUMP = 1, FASTEST = 6; // metres (or metres a second): two snapshots further apart than this are a jump, not a glide
 const PREDICT_MS = 900; // a slot you just changed yourself is left alone this long, until the host catches up
@@ -39,7 +41,6 @@ const OWN = [['hm', 'hammer'], ['tc', 'torch']]; // what everyone has one of, an
 export function cabinSnapshot(level) {
   const d = level.director;
   const c = d.clock;
-  const t = d.teammate;
   const lamp = level.flashlight, me = level.ctx.player.id;
   const whose = (list) => {
     const ids = list.map(it => (it.belongs === 'me' ? me : it.belongs) || '');
@@ -57,13 +58,15 @@ export function cabinSnapshot(level) {
     fl: [lamp.slot ? level.entrances.indexOf(lamp.slot.entrance) : -1, r(lamp.charge * 100)], // which sill, how charged up
     ...Object.fromEntries(OWN.map(([key, kind]) => [key, whose(level.own[kind])])),
     ct: level.crates.mask,   // which crates are open
-    sv: r(level.stove.open * 100), // how far open the stove's door is
+    fi: level.fish.looks,    // what has been caught
+    wk: level.workings.map(w => r(w.open * 100)), // how far open the stove's door is, the freezer's lid...
+    pl: level.pulley.told,   // what's on the pulley's tray, and is it being taken
+    sp: level.spiders.told,  // those in the attic: have they been fed, are they awake, and where
     out: [...d.out],         // who is dead until morning
     cr: d.creatures.map(cr => [
       cr.root.visible ? 1 : 0, ...packV(cr.root.position), r(cr.root.rotation.y * 1000),
       idx(ANIMS, cr._wanted), idx(CREATURE_STATES, cr.state), cr.seq | 0,
     ]),
-    tm: t ? [t.group.visible ? 1 : 0, ...packV(t.group.position), r(t.group.rotation.y * 1000)] : null,
   };
 }
 
@@ -76,7 +79,6 @@ export class CabinMirror {
     this.sync = sync;
     this.snap = null;
     this.creatureBufs = level.director.creatures.map(() => new SampleBuffer(20));
-    this.tmBuf = new SampleBuffer(20);
     this.doorTargets = level.entrances.map(e => e.model.openness);
     this.lastState = level.director.clock.state;
     this.localDoors = [];
@@ -86,7 +88,6 @@ export class CabinMirror {
     this.lampPredicted = this.lidsPredicted = 0; // until (ms): you just moved or fired the big flashlight, or opened a crate
     // Hide the creatures until the host says where they are.
     for (const cr of level.director.creatures) cr.root.visible = false;
-    if (level.director.teammate) level.director.teammate.group.visible = false;
   }
 
   /** You just changed this slot yourself (placed or nailed a board): trust that for a moment. */
@@ -111,7 +112,7 @@ export class CabinMirror {
     // Clock and power.
     const [index, tip, st, reason, night] = s.c;
     const phaseChanged = index !== c.index;
-    c.night = cleanNight(night ?? c.night);
+    c.night = cleanNight(night ?? c.night, c.lengthScale);
     c.index = Math.max(0, Math.min(index | 0, PHASES.length - 1));
     c.timeInPhase = tip / 1000;
     c.state = CLOCK_STATES[st] || 'running';
@@ -160,7 +161,7 @@ export class CabinMirror {
       });
     });
 
-    // The big flashlight on its sill, whose hammer and flashlight are whose, the crates, the stove's door.
+    // The big flashlight on its sill, whose hammer and flashlight are whose, the crates, the stove's door and the like.
     const lamp = level.flashlight;
     if (Array.isArray(s.fl) && this.lampPredicted <= now && !lamp.mine) {
       const e = level.entrances[s.fl[0]];
@@ -169,11 +170,13 @@ export class CabinMirror {
     }
     for (const [key, kind] of OWN) if (Array.isArray(s[key])) level.own[kind].forEach((it, i) => { it.belongs = typeof s[key][i] === 'string' && s[key][i] ? s[key][i] : null; });
     if (Number.isInteger(s.ct)) level.crates.mask = s.ct | (this.lidsPredicted > now ? level.crates.mask : 0);
-    if (Number.isFinite(s.sv)) level.stove.settle(s.sv / 100);
+    if (Array.isArray(s.fi)) level.fish.looks = s.fi;
+    if (Array.isArray(s.wk)) level.workings.forEach((w, i) => { if (Number.isFinite(s.wk[i])) w.settle(s.wk[i] / 100); });
+    if (Array.isArray(s.pl)) level.pulley.hears(s.pl);
+    if (Array.isArray(s.sp)) level.spiders.hears(s.sp, t);
 
-    // Creatures and the thing pretending to be a teammate: buffered, drawn smoothly.
+    // Creatures: buffered, drawn smoothly.
     if (Array.isArray(s.cr)) s.cr.forEach((row, i) => { if (Array.isArray(row)) this.creatureBufs[i]?.push(t, row); });
-    if (Array.isArray(s.tm)) this.tmBuf.push(t, s.tm);
   }
 
   /** Runs in place of the cabin's own update on every player except the host. */
@@ -193,7 +196,7 @@ export class CabinMirror {
 
     // Look and lights.
     d._applyLook();
-    level.setLamps(d.powerOn && c.state !== 'won', d.flicker);
+    level.setLamps(d.powerOn, d.flicker);
 
     // Doors glide to where the host has them (except one you're swinging yourself).
     level.entrances.forEach((e, ei) => {
@@ -231,17 +234,6 @@ export class CabinMirror {
       // Footsteps and murmurs are worked out for your own ears.
       cr._sounds(dt, { ears: player.headPos });
     });
-    const t = d.teammate;
-    if (t) {
-      const br = this.tmBuf.bracket(at);
-      if (br) {
-        const [vis, x, y, z, ro] = br.k > 0.5 ? br.b : br.a;
-        t.group.visible = !!vis;
-        t.group.position.set(x / MM, y / MM, z / MM);
-        t.group.rotation.y = ro / 1000;
-        t.hand.position.y = 0.55 + Math.sin(d.time * 6) * 0.12;
-      }
-    }
 
     // Boards being hit shake.
     for (const it of level.items) {
@@ -265,6 +257,7 @@ export class CabinMirror {
     level._electrics(dt);
     // Boards, hammers, the big flashlight: you feel and hear what you do at once; the host makes it count.
     level._handiwork(dt);
+    level.spiders.update(dt);
     level._yourself(dt);
   }
 }

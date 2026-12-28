@@ -18,8 +18,9 @@ const NAIL_X = BOARD_SIZE.w * 0.4;  // how far out from the middle of a plank it
 const NAIL_REACH = 0.15;            // a blow lands on a nail this far to either side of it, along the plank
 const NAIL_OUT = 0.042, NAIL_IN = 0.005; // how far a nail's head stands off the wood, before and after
 const DRAWN = 0.05;                 // ...and when the claw has drawn it right out
+const ADRIFT = 180;                 // seconds that something floats about in the lake before it's caught in the weeds
 
-let boardMat, brokenMat, handleMat, metalMat, nailMat, nailGeo, hammerGeo;
+let boardMat, brokenMat, handleMat, metalMat, nailMat, hammerGeo;
 function mats() {
   if (boardMat) return;
   boardMat = PS1.material({ map: tex('Planks', 1, 0.25), color: 0xd8c4a0 });
@@ -58,6 +59,8 @@ export class Grabbable {
     this.restHeight = 0.02; // from the middle of it down to what it's lying on
     this.falling = 0;       // seconds since you let go of it
     this.bumped = 0;        // how hard it just hit something, in metres a second (for the sound)
+    this.floats = false;    // in the lake: does it, or does it go to the bottom?
+    this.adrift = 0;        // seconds it has been floating about
   }
 
   /** How far a point is from touching it. */
@@ -84,16 +87,27 @@ export class Grabbable {
 
   /**
    * Falling, once you've let go of it: it bumps off walls and furniture, tips over as it drops and
-   * comes to rest flat on what it lands on.
+   * comes to rest flat on what it lands on. In the lake it sinks to the bottom, or it floats, and washes up on the bank.
    */
   updateLoose(dt, level) {
     this.bumped = 0;
     if (this.heldBy || this.slot) this.hover = 0;
     else if (this.hover > 0 && (this.hover -= dt) <= 0) this.resting = false; // nobody took it: it drops
-    if (this.heldBy || this.resting) { this.falling = 0; return; }
-    const o = this.object, p = o.position, v = this.velocity;
-    this.falling += dt;
-    v.y -= 9.81 * dt;
+    if (this.heldBy || this.resting) { this.falling = this.adrift = 0; return; }
+    const o = this.object, p = o.position, v = this.velocity, water = level.waterAt?.(p.x, p.z) ?? -Infinity, wet = p.y < water;
+    if (wet) {
+      this.falling = 0;
+      v.multiplyScalar(Math.exp(-(this.floats ? 2 : 3.5) * dt));
+      if (this.floats) {
+        this.adrift += dt;
+        v.y += ((water - p.y) * 40 - v.y * 6) * dt;
+        const [x, z] = level.driftAt(p.x, p.z);
+        v.x += x * dt; v.z += z * dt;
+      } else v.y -= 2.4 * dt;
+    } else {
+      this.falling += dt;
+      v.y -= 9.81 * dt;
+    }
     // Over on its side.
     this._flat(_q);
     const tipped = o.quaternion.angleTo(_q);
@@ -104,10 +118,10 @@ export class Grabbable {
       p.addScaledVector(v, dt / n);
       held = this._bump(level.world) || held;
     }
-    const ground = level.groundAt(p.x, p.z) + this.restHeight;
+    const ground = level.groundAt(p.x, p.z, p.y) + this.restHeight;
     if (p.y < ground) { p.y = ground; if (v.y < 0) v.y = 0; held = true; }
     if (held) v.multiplyScalar(Math.exp(-9 * dt)); // scraping along
-    if ((held && tipped < 0.06 && v.length() < 0.35) || this.falling > 4) {
+    if ((held && tipped < 0.06 && v.length() < 0.35) || this.falling > 4 || this.adrift > ADRIFT) {
       this.layFlat();
       if (this.falling > 4) p.y = ground;
       v.set(0, 0, 0);
@@ -139,15 +153,15 @@ export class Grabbable {
   }
 }
 
+/** A plank. (What there is of it to see is drawn by Planks, below.) */
 export class Board extends Grabbable {
   constructor(parent) {
-    mats();
-    const { w, h, d } = BOARD_SIZE;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d, 3, 1, 1), boardMat);
-    mesh.rotation.order = 'YXZ';
-    parent.add(mesh);
-    super(mesh, 'board', [[[0, 0, 0], [w / 2, h / 2, d / 2]]],
+    const { w, h, d } = BOARD_SIZE, plank = new THREE.Object3D();
+    plank.rotation.order = 'YXZ';
+    parent.add(plank);
+    super(plank, 'board', [[[0, 0, 0], [w / 2, h / 2, d / 2]]],
       [-0.52, -0.26, 0, 0.26, 0.52].flatMap((x) => [[x, 0.06, 0], [x, -0.06, 0]]));
+    this.floats = true;
     this.nails = [];
     this.home = 0;    // which of its nails are in: 1 the left one, 2 the right one
     this.drawn = [0, 0]; // and how far each has been pulled out again
@@ -180,10 +194,8 @@ export class Board extends Grabbable {
       return;
     }
     if (!this.nails.length) {
-      nailGeo ||= [new THREE.CylinderGeometry(0.0055, 0.004, 0.05, 5).translate(0, -0.028, 0), new THREE.CylinderGeometry(0.015, 0.013, 0.007, 7)];
       for (const side of [-1, 1]) {
-        const n = new THREE.Group();
-        for (const g of nailGeo) n.add(new THREE.Mesh(g, nailMat));
+        const n = new THREE.Object3D();
         n.position.x = side * NAIL_X;
         n.rotation.set(-Math.PI / 2, 0, 0); // its head toward you: the plank's -Z faces the room
         this.object.add(n);
@@ -222,15 +234,50 @@ export class Board extends Grabbable {
 
   breakApart() {
     this.broken = true;
-    this.object.material = brokenMat;
     this.object.scale.x = 0.55;
   }
 
   /** A whole board again (a new night's supplies). */
   repair() {
     this.broken = false;
-    this.object.material = boardMat;
     this.object.scale.x = 1;
+  }
+}
+
+/** All the planks there are, and all the nails in them, each drawn in one go. (With the windows boarded up they'd be a hundred meshes.) */
+export class Planks {
+  constructor(parent, boards) {
+    mats();
+    const { w, h, d } = BOARD_SIZE, wood = new THREE.BoxGeometry(w, h, d, 3, 1, 1);
+    const nail = mergeGeometries([new THREE.CylinderGeometry(0.0055, 0.004, 0.05, 5).translate(0, -0.028, 0), new THREE.CylinderGeometry(0.015, 0.013, 0.007, 7)]);
+    const each = (geo, mat, most) => {
+      const mesh = new THREE.InstancedMesh(geo, mat, most);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      parent.add(mesh);
+      return mesh;
+    };
+    this.boards = boards;
+    this.whole = each(wood, boardMat, boards.length);
+    this.broken = each(wood, brokenMat, boards.length);
+    this.nails = each(nail, nailMat, boards.length * 2);
+  }
+
+  /** Just before each frame is drawn. */
+  draw() {
+    const { whole, broken, nails } = this;
+    whole.count = broken.count = nails.count = 0;
+    for (const b of this.boards) {
+      if (!b.object.visible) continue;
+      const mesh = b.broken ? broken : whole;
+      b.object.updateWorldMatrix(true, true);
+      mesh.setMatrixAt(mesh.count++, b.object.matrixWorld);
+      for (const n of b.nails) nails.setMatrixAt(nails.count++, n.matrixWorld);
+    }
+    for (const mesh of [whole, broken, nails]) {
+      mesh.visible = mesh.count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 }
 

@@ -5,9 +5,11 @@
 //   game's sounds: it comes from the right direction, fades with distance, and sounds muffled
 //   through the cabin walls. Voices are levelled and lifted first, so they're easy to hear
 //   over the game (see "How loud voices are" below), and there's a volume setting for them.
-// - Every headset keeps a handful of short clips of what each player said (in memory only,
-//   never uploaded or saved). When the host says "the creature copies Sam from over there",
-//   each headset plays one of its clips of Sam from that spot.
+// - Whoever is dead until morning can't be heard by anyone alive. The dead hear each other, though,
+//   close by, wherever they are (see remote-players.js).
+// - Every headset keeps a handful of short clips of what each player said while they were alive (in
+//   memory only, never uploaded or saved). When the host says "the creature copies Sam from over
+//   there", each headset plays one of its clips of Sam from that spot.
 // - Voice levels (0..1) drive the avatars' eyes, and so does the tone of your own voice (tone.js), which each
 //   headset works out for itself and tells the others.
 //
@@ -15,12 +17,13 @@
 
 import { Tone } from './tone.js';
 
+const LONGEST = 4; // seconds a clip can be
 const RECORDER_JS = `
 // Cuts a voice into utterances: starts when someone speaks, ends after a short silence.
 class ClipRecorder extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.max = Math.floor(sampleRate * 4);   // longest clip: 4 s
+    this.max = Math.floor(sampleRate * ${LONGEST});
     this.buf = new Float32Array(this.max);
     this.pre = new Float32Array(Math.floor(sampleRate * 0.15)); // keep the start of the word
     this.preLen = 0;
@@ -74,6 +77,8 @@ registerProcessor('clip-recorder', ClipRecorder);
 `;
 
 const MAX_CLIPS = 6;
+const APART = 8;  // seconds at least between one clip of somebody and the next, so that they aren't all from the same moment
+const AGED = 15;  // and one this fresh isn't played yet: it would only be an echo
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 // ---------- How loud voices are ----------
@@ -193,7 +198,7 @@ export class Voice {
     this.muted = false;
     this.mic = null;
     this.onMic = null;   // called with the mic stream once we have it
-    this.peers = new Map(); // id -> {stream, el, nodes, level, clips, occluded}
+    this.peers = new Map(); // id -> {stream, el, nodes, level, clips: [{buf, at}], newest first, uncopied: see setCopied, occluded}
     this.blocked = new Set(); // players you've muted: you don't hear them at all
     this.local = { level: 0, nodes: null, clips: [] };
     this.tone = new Tone();
@@ -291,12 +296,13 @@ export class Voice {
     analyser.fftSize = this._long.length;
     src.connect(analyser); // measured, never played back to you
     this.local.nodes = { src, analyser };
-    this._recorder((buf) => this._keepClip(this.local.clips, buf)).then((rec) => {
+    this._recorder((buf) => this._keepClip(this.local, buf)).then((rec) => {
       if (rec) { src.connect(rec); this.local.nodes.rec = rec; }
     });
   }
 
   addPeer(id, stream) {
+    const { clips = [], uncopied } = this.peers.get(id) ?? {}; // (back again: it still knows what they said)
     this.removePeer(id);
     // Chrome only feeds a remote WebRTC stream into Web Audio while a media element plays it.
     let el = null;
@@ -306,7 +312,7 @@ export class Voice {
       el.srcObject = stream;
       el.play?.().catch(() => {});
     }
-    const p = { stream, el, nodes: null, level: 0, clips: this.peers.get(id)?.clips || [], occluded: false, dist: 0 };
+    const p = { stream, el, nodes: null, level: 0, clips, uncopied, occluded: false, dist: 0 };
     this.peers.set(id, p);
     this._attachPeer(id, p);
   }
@@ -322,7 +328,7 @@ export class Voice {
     const chain = makeVoiceChain(c, this._bus);
     src.connect(chain.input);
     p.nodes = { src, analyser, ...chain };
-    this._recorder((buf) => this._keepClip(p.clips, buf)).then((rec) => {
+    this._recorder((buf) => this._keepClip(p, buf)).then((rec) => {
       if (rec && p.nodes) { src.connect(rec); p.nodes.rec = rec; }
     });
   }
@@ -336,9 +342,17 @@ export class Voice {
     this.peers.delete(id);
   }
 
-  _keepClip(list, buf) {
-    list.unshift(buf);
-    if (list.length > MAX_CLIPS) list.length = MAX_CLIPS;
+  _keepClip({ clips, uncopied = -Infinity }, buf) {
+    const at = this._audio.ctx.currentTime;
+    if (at - uncopied < LONGEST + 0.5 || at - (clips[0]?.at ?? -Infinity) < APART) return;
+    clips.unshift({ buf, at });
+    if (clips.length > MAX_CLIPS) clips.length = MAX_CLIPS;
+  }
+
+  /** Every frame: is what somebody says just now ('self': you) kept to be copied? The dead aren't. */
+  setCopied(id, on) {
+    const p = id === 'self' ? this.local : this.peers.get(id);
+    if (p && !on) p.uncopied = this._audio?.ctx.currentTime ?? 0;
   }
 
   // ---------- every frame ----------
@@ -377,7 +391,7 @@ export class Voice {
     if (p?.nodes && on) p.nodes.gain.gain.setTargetAtTime(0, this._audio.ctx.currentTime, 0.02);
   }
 
-  /** Silence a player who isn't in the same place as you (another level, or loading). */
+  /** Silence a player who isn't in the same place as you (another level, or loading), or who's dead when you aren't. */
   setPeerAudible(id, on) {
     const p = this.peers.get(id);
     if (p?.nodes && !on) p.nodes.gain.gain.setTargetAtTime(0, this._audio.ctx.currentTime, 0.05);
@@ -407,7 +421,8 @@ export class Voice {
 
   // ---------- mimicry ----------
 
-  clipCount(id) { return (id === 'self' ? this.local.clips : this.peers.get(id)?.clips)?.length || 0; }
+  _clips(id) { return (id === 'self' ? this.local : this.peers.get(id))?.clips ?? []; }
+  clipCount(id) { return this._clips(id).length; }
 
   /**
    * Play one of our clips of a player from somewhere in the world.
@@ -417,11 +432,11 @@ export class Voice {
    */
   playMimic(id, pos, { pick = Math.random(), rate = 0.94, occluded = false } = {}) {
     const a = this._audio;
-    const clips = id === 'self' ? this.local.clips : this.peers.get(id)?.clips;
-    if (!a || !clips?.length || this.blocked.has(id)) return false;
+    const clips = !a || this.blocked.has(id) ? [] : this._clips(id).filter(({ at }) => a.ctx.currentTime - at > AGED);
+    if (!clips.length) return false;
     const c = a.ctx;
     const src = c.createBufferSource();
-    src.buffer = clips[Math.floor(pick * clips.length) % clips.length];
+    src.buffer = clips[Math.floor(pick * clips.length) % clips.length].buf;
     src.playbackRate.value = rate; // a little slow: almost right
     // The same way in as a real voice (so just as loud), a little duller even in the open.
     const chain = makeVoiceChain(c, this._bus);

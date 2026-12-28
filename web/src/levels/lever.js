@@ -5,6 +5,7 @@
 // Everyone sees it go down while somebody pulls at it. Whoever it catches for tells the game.
 import * as THREE from 'three';
 import { textPanel } from './common.js';
+import { learned } from '../game/lessons.js';
 
 export const SWING = 0.9;     // radians from level: up this far at OFF, down as far at ON
 export const CATCHES = 0.95;  // how far down it has to come, 0 (up) to 1 (down)
@@ -178,13 +179,14 @@ export class Lever {
     this.auto = false;
     this.leaning = 0;
     this.waits = WAITS;
+    learned('generator');
     this.level.director.restorePower();
   }
 
   _says(near, held, xr) {
-    this.label.visible = near;
+    this.label.visible = near && !(this.waits > 0);
     if (!near) return;
-    const text = this.waits > 0 ? 'It caught' : !xr ? 'F: pull it down' : held ? 'All the way down' : 'Grip it and pull it down';
+    const text = !xr ? 'F: pull it down' : held ? 'All the way down' : 'Grip it and pull it down';
     if (text !== this.text) { this.text = text; this.label.set([text]); }
   }
 

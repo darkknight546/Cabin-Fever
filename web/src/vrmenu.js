@@ -1,17 +1,19 @@
 // The in-headset menu: press Y on the left controller. It opens in front of you at chest height
-// with big buttons you slap with either hand: Resume, your mic and how loud other players'
+// with what to do about now written at the top (nothing out there tells you), and under it
+// big buttons you slap with either hand: Resume, your mic and how loud other players'
 // voices are (when voice chat is available), one to hold down if you're stuck (unstuck.js), and Back to
 // the campfire. Playing alone, the night is paused while it's open (but not while you hold that one);
 // with others in the room it goes on without you, and leaving the night takes everyone back to camp (the
 // night is shared), so the button says so.
 import * as THREE from 'three';
-import { textPanel } from './levels/common.js';
+import { textPanel, wrapped } from './levels/common.js';
 import { HOLD } from './unstuck.js';
 
 const _inv = new THREE.Matrix4();
 const _p = new THREE.Vector3();
 const IDLE = 0x3b2b1d, LIT = 0x8a5a2a;
 const PALM = 0.04, DRIFT = 0.13; // metres a hand can be off a button and still be on it, and once it's holding one down
+const LINE = 0.032;              // how high a line of that writing at the top is
 
 export class VRMenu {
   /** unstuck: what the button to hold down is for (unstuck.js) */
@@ -26,8 +28,9 @@ export class VRMenu {
     this.board = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1, 0.02), new THREE.MeshBasicMaterial({ color: 0x14110e, fog: false }));
     this.group.add(this.board);
     this.title = textPanel(0.56, 0.09, { px: 512, bg: null, font: '46px Georgia, serif' });
-    this.title.material.fog = false;
-    this.group.add(this.title);
+    this.hint = textPanel(0.56, 3.5 * LINE, { px: 640, bg: null, fg: '#d8c8a8', font: '25px system-ui, sans-serif', line: LINE });
+    this.title.material.fog = this.hint.material.fog = false;
+    this.group.add(this.title, this.hint);
     this.buttons = [];
     this.resume = this._button('Resume', () => this.close());
     this.mic = this._button('Turn on voice chat', () => this._toggleMic());
@@ -85,19 +88,20 @@ export class VRMenu {
   /** Others are in the room with you right now. */
   get _together() { return (this.ctx.multiplayer?.session?.peerCount || 0) > 0; }
 
-  /** Stack the buttons that apply under the title, and size the board to fit. */
-  _layout() {
+  /** Stack the buttons that apply under the title and that many lines, and size the board to fit. */
+  _layout(lines) {
     this._label(this.back, this._together && !this.ctx.level?.isLobby ? 'Everyone back to camp' : 'Back to the campfire');
     const { offered } = this.unstuck;
     const shown = [this.resume, ...(this._voice ? [this.mic, this.voices] : []), ...(offered ? [this.stuck] : []), this.back];
     this.mic.mesh.visible = this.voices.mesh.visible = !!this._voice;
     this.stuck.mesh.visible = offered;
-    const gap = 0.14;
-    const height = 0.12 + shown.length * gap;
+    const gap = 0.14, says = lines ? lines * LINE + 0.015 : 0;
+    const height = 0.12 + says + shown.length * gap;
     this.board.scale.y = height;
     const top = height / 2;
     this.title.position.set(0, top - 0.065, 0.012);
-    shown.forEach((b, i) => b.mesh.position.set(0, top - 0.17 - i * gap, 0.03));
+    this.hint.position.set(0, top - 0.097 - says / 2, 0.012);
+    shown.forEach((b, i) => b.mesh.position.set(0, top - 0.17 - says - i * gap, 0.03));
     if (this._voice) {
       this._label(this.mic, this._voice.micText());
       this._label(this.voices, this._voice.voiceVolumeText());
@@ -110,16 +114,18 @@ export class VRMenu {
     const p = this.ctx.player;
     if (!this.ctx.renderer.xr.isPresenting) return;
     this.unstuck.reset();
-    this._layout();
+    const [now, , todo] = this.ctx.level?.statusLines?.() ?? [], lines = todo ? wrapped(todo, 48) : [];
+    const word = this._together ? 'Menu' : 'Paused';
+    this.title.set([this.ctx.level?.isLobby || !now ? word : `${word} · ${now}`]);
+    this.hint.set(lines);
+    this.hint.visible = lines.length > 0;
+    this._layout(lines.length);
     const fwd = p.headDir.clone().setY(0);
     if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
     fwd.normalize();
     this.group.position.copy(p.headPos).addScaledVector(fwd, 0.48).add(_p.set(0, -0.3, 0));
     this.group.lookAt(p.headPos); // its face (+Z) toward you, tilted up
     this.group.updateMatrixWorld(true);
-    const lines = this.ctx.level?.statusLines?.() || [];
-    const word = this._together ? 'Menu' : 'Paused';
-    this.title.set([this.ctx.level?.isLobby || !lines[0] ? word : `${word} · ${lines[0]}`]);
     // A hand already inside a button when the menu opens doesn't press it.
     for (const b of this.buttons) for (const h of p.hands) b.inside[h.name] = this._inside(b, h.position);
     this.group.visible = true;

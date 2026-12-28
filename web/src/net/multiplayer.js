@@ -12,8 +12,7 @@ import { NetSession } from './session.js';
 import { P2PTransport } from './transport-p2p.js';
 import { Voice, VOICE_VOLUMES } from './voice.js';
 import { RemotePlayers } from './remote-players.js';
-import { GameSync, cleanLength } from './sync.js';
-import { cleanNight } from '../game/round.js';
+import { GameSync } from './sync.js';
 import { addRoomBoard } from './room-board.js';
 import { randomRoomCode, cleanRoomCode } from './codec.js';
 
@@ -41,7 +40,6 @@ export class Multiplayer {
     this.code = cleanRoomCode(this._get('cf-room')) || this._newCode();
     this.name = this._get('cf-name') || this._set('cf-name', `${NAMES[Math.floor(Math.random() * NAMES.length)]} ${10 + Math.floor(Math.random() * 90)}`);
     this.board = null;
-    this.known = new Map(); // players we've announced: id -> name
     this.hudTimer = 0;
 
     const relay = params.get('relay'); // own relay instead of the public ones (testing)
@@ -59,7 +57,7 @@ export class Multiplayer {
     this.sync = new GameSync(ctx, this.session, {
       voice: this.voice,
       remotes: this.remotes,
-      load: (kind, o) => (kind === 'cabin' ? start(cleanLength(o?.ls), cleanNight(o?.n), o?.s) : lobby()),
+      load: (kind, { ls, n, s }) => (kind === 'cabin' ? start(ls, n, s) : lobby()),
     });
     ctx.startMatch = (ls, n) => this.sync.requestLevel('cabin', { ls, n });
     ctx.goLobby = () => this.sync.requestLevel('lobby');
@@ -142,7 +140,6 @@ export class Multiplayer {
     this.opening = null;
     const old = s.room;
     this.code = this._newCode();
-    this.known = new Map();
     this._flash(`Room ${old} was already in use, so your room is now ${this.code}.`);
     this.board?._say(`Room ${old} was taken. Your new code: ${this.code}`);
     this.joinRoom(this.code, { open: true });
@@ -239,15 +236,7 @@ export class Multiplayer {
   }
 
   _peersChanged() {
-    if (this._codeTaken()) return;
-    const here = new Map(this.session.activePeers().map(p => [p.id, p.name]));
-    for (const [id, name] of here) if (!this.known.has(id)) this.sync._banner('', `${name} is here`);
-    for (const [id, name] of this.known) {
-      if (!this.session.peers.has(id)) this.sync._banner('', `${name} left`);
-      else if (!here.has(id)) here.set(id, name); // still connected, just quiet for a moment
-    }
-    this.known = here;
-    this._refresh();
+    if (!this._codeTaken()) this._refresh();
   }
 
   _bindMenu() {

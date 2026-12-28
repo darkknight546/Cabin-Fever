@@ -117,3 +117,20 @@ test('a screech cuts off whatever that monster was in the middle of, and nobody 
   [...sfx.voices].at(-1).src.onended();
   assert.equal(sfx.voices.size, 2, 'and it is forgotten once it is over');
 });
+
+test('above and under water, all there is to hear goes through one ceiling on its way out', async () => {
+  const to = new Map(), param = () => ({ value: 0, setTargetAtTime() {} });
+  const node = (is) => ({ is, gain: param(), frequency: param(), Q: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), connect(next) { to.set(this, next); return next; } });
+  const was = globalThis.AudioContext, out = node('out');
+  globalThis.AudioContext = class { constructor() { Object.assign(this, { currentTime: 0, destination: out }); } createGain() { return node('gain'); } createBiquadFilter() { return node('filter'); } createDynamicsCompressor() { return node('ceiling'); } async resume() {} };
+  try {
+    const sfx = new Sfx(null), path = (n) => { const all = []; for (; n; n = to.get(n)) all.push(n); return all; };
+    sfx.load = () => {};
+    await sfx.unlock();
+    for (const from of [sfx.master, sfx.deep.water]) {
+      const way = path(from), top = way.find((n) => n.is === 'ceiling');
+      assert.ok(way.at(-1) === out && top, 'to your ears, by way of the ceiling');
+      assert.ok(top.threshold.value < 0 && top.ratio.value >= 12);
+    }
+  } finally { globalThis.AudioContext = was; }
+});

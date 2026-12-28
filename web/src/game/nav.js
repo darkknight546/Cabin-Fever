@@ -267,15 +267,48 @@ export class FloorMap {
   }
 }
 
+/**
+ * A floor with another one under it, and one flight of stairs between them. To whoever asks the way it's like one
+ * FloorMap, but that they say how high up they are (y) and where they're going is.
+ */
+export class Storeys {
+  /**
+   * @param upper, lower  a FloorMap of each
+   * @param stairs  [top, foot]: {x, z} just before the first step down, and just past the last
+   * @param on      (p) => where that is: 'stairs', 'lower' or 'upper'
+   */
+  constructor(upper, lower, stairs, on) { Object.assign(this, { upper, lower, stairs, on }); }
+
+  isOpen(x, z) { return this.upper.isOpen(x, z); }
+
+  nearest(p) { return (this.on(p) === 'lower' ? this.lower : this.upper).nearest(p); }
+
+  path(from, to) {
+    const a = this.on(from), b = this.on(to), [top, foot] = this.stairs, end = { x: to.x, z: to.z };
+    if (a === b) return a === 'stairs' ? [end] : this[a].path(from, to);
+    const first = a === 'stairs' ? [] : this[a].path(from, a === 'upper' ? top : foot);
+    if (b === 'stairs') return [...first, end];
+    const last = b === 'upper' ? top : foot;
+    return [...first, last, ...this[b].path(last, to)];
+  }
+}
+
 /** Getting about in and out of the cabin: across its floor, round its outside, through its doors. */
 export class Ways {
   /**
    * @param nav     see planRoute
-   * @param floor   a FloorMap of the inside
+   * @param floor   a FloorMap of the inside (or Storeys)
    * @param doors   [{door: what it is, inside: {x, z}, middle: {x, z}, outside: {x, z}, passable: (goingOut) => bool}]
    * @param inside  (p) => is this point inside the cabin?
+   * @param round   (from, to) => the points to visit out of doors, to go round whatever else there is (a lake)
+   * @param land    (p) => the nearest to there that it could stand
    */
-  constructor({ nav, floor, doors, inside }) { Object.assign(this, { nav, floor, doors, inside }); }
+  constructor({ nav, floor, doors, inside, round = (a, b) => [b], land = (p) => p }) { Object.assign(this, { nav, floor, doors, inside, round, land }); }
+
+  _outdoors(from, to) {
+    let at = from;
+    return planRoute(from, to, this.nav).flatMap((p) => { const way = this.round(at, p); at = p; return way; });
+  }
 
   /** Is this right by the cabin, or on its porch (where nothing goes in a straight line)? */
   close(p) { return inBox(this.nav.box, p); }
@@ -302,15 +335,15 @@ export class Ways {
   route(from, to) {
     const a = this.inside(from), b = this.inside(to);
     if (a && b) return this.floor.path(from, to);
-    if (!a && !b) return planRoute(from, to, this.nav);
+    if (!a && !b) return this._outdoors(from, to);
     let best = null, shortest = Infinity;
     for (const d of this.doors) {
       if (!d.passable(a)) continue;
       const [first, last] = a ? [d.inside, d.outside] : [d.outside, d.inside];
       const way = [
-        ...(a ? this.floor.path(from, first) : planRoute(from, first, this.nav)),
+        ...(a ? this.floor.path(from, first) : this._outdoors(from, first)),
         { x: d.middle.x, z: d.middle.z, door: d.door, outward: a }, { x: last.x, z: last.z, through: true },
-        ...(b ? this.floor.path(last, to) : planRoute(last, to, this.nav))];
+        ...(b ? this.floor.path(last, to) : this._outdoors(last, to))];
       let len = 0, p = from;
       for (const q of way) { len += dist(p, q); p = q; }
       if (len < shortest) { shortest = len; best = way; }
