@@ -229,6 +229,22 @@ test('on the roof you are out of the house, also right over them', async () => {
   assert.ok([...spiders.bodies.values()].every((b) => !b.reach && !(b.cover > 0)));
 });
 
+test('from the ceiling they drop onto the floor, not into it; and off somebody out of doors they are gone', async () => {
+  const { spiders, turns, run, step } = await cabin({ at: OUTSIDE }), { brood } = spiders;
+  turns('midnight');
+  run(24);
+  const some = brood.list.filter((m) => m.is === 1).slice(0, 90), drop = (m, x, y, z, v) => { m.climber.pos.set(x, y, z); brood._drop(m, 0, v, 0); };
+  assert.equal(some.length, 90, 'most of them are about');
+  some.forEach((m, i) => drop(m, -1 + (i % 10) * 0.2, 2.7, 1 + Math.floor(i / 10) * 0.2, -0.02 * i));
+  let low = Infinity;
+  step(72 * 2, () => { for (const m of some) low = min(low, m.climber.pos.y); });
+  assert.ok(some.every((m) => m.is === 1), 'all of them are down');
+  assert.ok(low > FLOOR, `one got to ${(low - FLOOR).toFixed(3)} m over the floor`);
+  some.slice(0, 20).forEach((m, i) => drop(m, -1 + i * 0.1, 1, IN_Z + 0.2, 0));
+  step(36);
+  for (const m of some.slice(0, 20)) assert.ok(m.climber.pos.y > H, `one is at ${m.climber.pos.toArray().map((v) => v.toFixed(2))}`); // (another one comes out of the attic)
+});
+
 test('a blow with the hammer throws a big one back, and three of them keep it off for a while', async () => {
   const { spiders, director, turns, run, level, sounds, step, player } = await cabin({ at: OUTSIDE });
   turns('midnight');
