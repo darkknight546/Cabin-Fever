@@ -5,17 +5,18 @@
 // know (spiders.js): whether they're asleep, coming down, all over the house or going back, and who has them on them.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
-import { H } from '../levels/cabin-build.js';
-import { Climber, REACH as FAR, turnTo } from './shell.js';
+import { FLOOR, H } from '../levels/cabin-build.js';
+import { Climber, turnTo, inRooms } from './shell.js';
 
 export const LOW = 0.018;       // metres from what they stand on to their middle
 const STRIDE = 0.1;             // metres one gets on (one of size 1) with a step of every leg
 const AIR = 0.42, LIFT = 0.02;  // the part of that for which a leg is in the air, and how high
 const SIZES = [0.6, 1.5];       // how big they are, by their legs: 1 is 0.17 m across
 const FALLS = 9.8;
+const LANDS = LOW + 0.03;       // metres from the floor that a falling one is down
 const ROUND = 0.17;             // metres from the middle of somebody they're on
 
-const { min, max, sin, cos, PI, hypot, random } = Math;
+const { min, max, sin, cos, ceil, PI, hypot, random } = Math;
 const TAU = 2 * PI;
 const V = () => new THREE.Vector3();
 const _v = V(), _w = V(), _x = V(), _q = V(), _a = V(), _b = V(), _o = V(), _to = V();
@@ -117,6 +118,7 @@ export class Brood {
    */
   update(dt, now) {
     for (const b of now.bodies) { b.had = b.on; b.on = 0; }
+    this.prey = now.bodies.filter((b) => b.reach);
     for (const m of this.list) this._one(m, dt, now);
     this._draw();
   }
@@ -142,8 +144,11 @@ export class Brood {
       b.on++;
       Object.assign(m, { is: IN.on, who: b, limb: m.i % 5, along: 0, climbs: 1, round: random() * TAU, gets: 0 });
       m.from.copy(pos);
-    } else if (now.stage === 'home') this._home(m, dt, now);
-    else this._about(m, dt, now);
+    } else {
+      if (now.stage === 'home') this._home(m, dt, now); else this._about(m, dt, now);
+      // (At the foot of something thin it can get in between that and the floor: not any further.)
+      if (m.is === IN.walk && pos.y < FLOOR - 0.01 && !inRooms(pos.x, pos.y, pos.z, 0.05)) climber.put(pos.setY(FLOOR + LOW), _v.copy(climber.ahead));
+    }
   }
 
   /** How many get onto somebody: more and more of them. */
@@ -154,7 +159,7 @@ export class Brood {
   _drop(m, x, y, z) { m.is = IN.fall; m.who = null; m.v.set(x, y, z); }
 
   _about(m, dt, now) {
-    const { climber } = m, { pos, up } = climber, prey = now.bodies.filter((b) => b.reach);
+    const { climber } = m, { pos, up } = climber, { prey } = this;
     if (m.scared > 0) { climber.roam(2.2 * dt, dt, random); this._ran(m, 2.2 * dt); return; }
     // Through the trapdoor some of them simply drop. And so do some from the ceiling, right over somebody.
     if (up.y < -0.8 && pos.y > 1.5 && random() < dt * (now.stage === 'come' ? 0.9 : prey.some((b) => this._near(b, pos) < 0.7) ? 1.5 : 0)) {
@@ -192,16 +197,23 @@ export class Brood {
   _fall(m, dt, now) {
     const { climber } = m, { pos, up, ahead } = climber, { shell } = this.net;
     m.v.y -= FALLS * dt;
-    pos.addScaledVector(m.v, dt);
     turnTo(up, UP, 9 * dt);
     climber.straighten();
     this._ran(m, 1.2 * dt); // (its legs going all the way down)
-    const far = shell.at(pos, _w);
-    if (m.v.y < 0 && far < LOW + 0.03 && (_w.y > 0.2 || far < LOW)) {
+    // (A little at a time: from the ceiling it gets so fast that it would be through the floor between two frames.)
+    const steps = ceil(m.v.length() * dt / (LANDS - LOW));
+    let lands = false;
+    for (let i = 0; i < steps && !lands; i++) {
+      pos.addScaledVector(m.v, dt / steps);
+      const far = shell.at(pos, _w);
+      lands = m.v.y < 0 && far < LANDS && (_w.y > 0.2 || far < LOW);
+    }
+    const inside = inRooms(pos.x, pos.y, pos.z);
+    if (lands && inside) {
       climber.put(pos, _v.copy(ahead));
       m.is = IN.walk;
       m.short = Infinity; m.lost = 0;
-    } else if (pos.y < -2.4 || (far >= FAR && pos.y < 0.02)) { // out of the house on somebody: that one is gone, and another comes out of the attic
+    } else if (!inside && (lands || pos.y < FLOOR)) { // out of the house on somebody: that one is gone, and another comes out of the attic
       m.is = IN.sleep;
       m.curl = 1;
       pos.copy(m.nest.pos); up.copy(m.nest.up); ahead.copy(m.nest.ahead);

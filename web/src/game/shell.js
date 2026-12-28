@@ -31,7 +31,8 @@ const ROOMS = [
   [STAIRS.x0, STAIRS.x1, CELLAR.floor, FLOOR, STAIRS.z0, STAIRS.z1],
   [STAIRS.x0, CELLAR.x1, CELLAR.floor, FLOOR, CELLAR.z0, CELLAR.z1],
 ];
-const inRooms = (x, y, z) => ROOMS.some(([x0, x1, y0, y1, z0, z1]) => x > x0 && x < x1 && y > y0 && y < y1 && z > z0 && z < z1);
+/** Is this in one of them, or no more than `spare` metres into a wall? */
+export const inRooms = (x, y, z, spare = 0) => ROOMS.some(([x0, x1, y0, y1, z0, z1]) => x > x0 - spare && x < x1 + spare && y > y0 && y < y1 && z > z0 - spare && z < z1 + spare);
 
 // The cells reach a little further than the rooms.
 const CX = 36, CY = 28, CZ = 30, CORNER = { x: -5.4, y: -2.7, z: -4.5 };
