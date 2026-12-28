@@ -462,9 +462,9 @@ try {
   // ---------- up on the roof ----------
   // (In a headset you get up there hand over hand. Cedar, at a screen, is held up there.)
   await get(cedar, () => {
-    const { level, player } = window.__ctx, own = player._updateDesktop, z = level.roof.drops[1].z - 1.1, up = level.roof.top(z).y - 0.3; // over the porch
+    const { level, player } = window.__ctx, own = player._updateDesktop, z = level.roof.drops[1].z - 1.1, y = level.roof.top(z).y - 0.3; // over the porch
     window.__go(player.headPos.clone().set(0.6, 0, z));
-    player._updateDesktop = function (dt) { own.call(this, dt); for (const at of [this.rig.position, this.loco.root, this.headPos, this.loco.head]) at.y += up; };
+    player._updateDesktop = function (dt) { own.call(this, dt); const up = y - this.rig.position.y; for (const at of [this.rig.position, this.loco.root, this.headPos, this.loco.head]) at.y += up; };
   });
   await waitFor(birch, (id) => { const h = window.__ctx.net.allHeads().find((x) => x.id === id); return h && window.__ctx.level.onRoof(h.pos); }, cedarId, 'Cedar is up on the roof');
   await get(birch, (id) => { // one that has been in, and is after Cedar
