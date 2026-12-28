@@ -610,9 +610,10 @@ try {
   await Promise.all([[birch, 'Up there it is taken, and they have been fed'], [cedar, 'For Cedar as well']].map(([page, what]) => waitFor(page, () => window.__ctx.level.spiders.fed && !window.__ctx.level.fish.all.some((f) => f.caught), null, what, 30000)));
   await waitFor(cedar, () => window.__ctx.level.pulley.taken === null && window.__ctx.level.pulley.open === 0, null, 'The tray comes back, with nothing on it', 40000);
   // The next night nobody has fed them. Birch is outside, Cedar isn't.
-  await get(birch, () => { const L = window.__ctx.level, { clock } = L.director; clock.night = 4; L.spiders.fed = false; clock.skipTo('nightfall'); clock.timeInPhase = clock.duration - 1.5; window.__go(L.pulley.middle.clone().set(1.2, 0, 7.6)); });
+  await get(birch, () => { const L = window.__ctx.level, { clock } = L.director; clock.night = 4; L.spiders.fed = false; clock.skipTo('nightfall'); clock.timeInPhase = clock.duration - 6; window.__go(L.pulley.middle.clone().set(1.2, 0, 7.6)); });
   await get(cedar, () => window.__go(window.__ctx.level.pulley.middle.clone().set(0.9, 0, 1.3)));
-  await waitFor(cedar, () => /COMING DOWN/.test(document.querySelector('#banner').textContent) && window.__ctx.level.spiders.holds, null, 'Midnight: Cedar is told that they are coming down');
+  await waitFor(cedar, () => { const { spiders } = window.__ctx.level; return spiders.stage === 'restless' && spiders.bigs.filter((b) => b.awake).length > 5; }, null, 'Just before midnight they wake up over their heads, in both games');
+  await waitFor(cedar, () => window.__ctx.level.spiders.holds, null, 'Midnight: the cabin is theirs');
   await waitFor(cedar, () => window.__ctx.level.attic.hatch.open > 2.5 && window.__ctx.level.spiders.brood.list.filter((m) => m.climber.pos.y < 2.5).length > 20, null, 'The trapdoor flies open, and they pour into the cabin', 20000);
   await Promise.all([
     waitFor(birch, (id) => window.__ctx.level.director.out.has(id), cedarId, 'They get Cedar', 40000),

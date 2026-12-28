@@ -7,6 +7,7 @@ import { ATTIC, FLOOR, H, IN_X, IN_Z, PITCH, STAIRS, underY } from '../src/level
 import { CELLAR } from '../src/levels/cellar.js';
 import { Trail } from '../src/game/shell.js';
 import { cabinSnapshot, CabinMirror } from '../src/net/cabin-sync.js';
+import { WAKES } from '../src/game/spiders.js';
 
 const { abs, max, min } = Math;
 const BY_THE_DOOR = V(1.2, FLOOR + 0.6, 3), OUTSIDE = V(1.2, 0.6, 7.6), UP_THERE = V(1.2, ATTIC.floor + 0.6, 0.3);
@@ -105,24 +106,77 @@ test('nor do they want anything in the short game, or before day 3', async () =>
   }
 });
 
-test('you are told in time: on the morning, at dusk, at nightfall, and once more half a minute before midnight', async () => {
-  const { spiders, director, turns, run, told, player } = await cabin({ at: OUTSIDE });
-  director.clock.timeInPhase = 0;
+const OF_THEM = /attic|fish|fed|hungry|theirs|coming down|awake/i;
+
+test('you are told how to feed them, in the morning, and never what they are up to', async () => {
+  const { spiders, director, turns, run, told, player } = await cabin({ at: OUTSIDE }), { clock } = director;
+  clock.timeInPhase = 0;
   run(12);
-  assert.match(told.at(-1), /SOMETHING LIVES IN THE ATTIC.*fish/);
-  assert.match(director.statusLines()[2], /wants a fish/);
-  turns('dusk');
-  assert.match(told.at(-1), /Nobody has fed them/);
-  turns('nightfall');
-  assert.match(told.at(-1), /come down at midnight/);
-  director.clock.timeInPhase = director.clock.duration - 31;
+  assert.deepEqual(told.filter((t) => OF_THEM.test(t)), ['Feed the attic every day before midnight: lay a fish on the stone in the middle of the cabin, and pull down the rope.']);
+  assert.match(director.statusLines()[2], /wants a fish/, 'and your wrist says so all day');
   told.length = 0;
-  run(3);
-  assert.deepEqual(told, ['THEY ARE HUNGRY Half a minute until midnight. Get out of the cabin!']);
+  for (const phase of ['dusk', 'nightfall']) { turns(phase); run(3); }
+  clock.timeInPhase = clock.duration - 50;
+  run(49);
   turns('midnight');
-  assert.match(told.at(-1), /THEY ARE COMING DOWN/);
+  run(30);
   assert.match(director.statusLines()[2], /Keep out/);
   assert.ok(spiders.holds && !player.watching);
+  assert.ok(!told.some((t) => OF_THEM.test(t)), told.join(' | '));
+});
+
+test('once you have fed them yourself you are not told how any more', async () => {
+  const kept = new Map(), was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) } });
+  try {
+    for (const [mine, again] of [[false, true], [true, false]]) { // (somebody else does it, and then you)
+      const { level, director, run, told, step } = await cabin({ at: OUTSIDE }), { pulley } = level, fish = level.fish.land(0);
+      director.clock.timeInPhase = 0;
+      fish.object.position.set(0, 0.6, -0.05);
+      assert.ok(pulley.tray.take(fish, mine));
+      pulley.open = 2.6;
+      step(1);
+      assert.ok(pulley.taken !== null, 'it is taken');
+      director.clock.night = 4;
+      level.restock();
+      run(12);
+      assert.equal(told.filter((t) => OF_THEM.test(t)).length, again ? 1 : 0, mine ? 'you did it' : 'you only saw it');
+    }
+  } finally { if (was) Object.defineProperty(globalThis, 'localStorage', was); else delete globalThis.localStorage; }
+});
+
+test('without a fish they wake up one by one before midnight, louder and louder; with one they go back to sleep', async () => {
+  const { spiders, director, turns, run, all, loops, sounds, heard, stand, level } = await cabin(), { clock } = director, { bigs } = spiders;
+  const loud = () => loops.get('spider_swarm') ?? 0, awake = () => bigs.filter((b) => b.awake).length, asleep = poses(all());
+  turns('nightfall');
+  clock.timeInPhase = clock.duration - WAKES - 2;
+  run(1.8);
+  assert.ok(spiders.stage === 'asleep' && !sounds().length && !loud(), 'not a sound until then');
+  const at = [];
+  for (let i = 0; i < 3; i++) { run(11); at.push([loud(), awake()]); }
+  assert.ok(at.every(([l, n], i) => l > (at[i - 1]?.[0] ?? 0.05) && n > (at[i - 1]?.[1] ?? 0)), JSON.stringify(at));
+  assert.ok(!spiders.holds && !spiders.awake && spiders.hungry && level.attic.hatch.open === 0);
+  assert.ok(sounds().includes('spider_hiss') && sounds().includes('spider_scurry'));
+  assert.ok(all().every((p) => p.y > H), 'they are all still up there');
+  // Fed at the last moment...
+  spiders.fed = true;
+  run(0.2);
+  assert.ok(run(12, () => spiders.stage === 'asleep') < 12);
+  assert.deepEqual(poses(all()), asleep);
+  assert.ok(!loud());
+  heard.length = 0;
+  turns('midnight');
+  run(20);
+  assert.ok(spiders.stage === 'asleep' && !sounds().length, 'they sleep through the night');
+  // ...or not at all.
+  spiders.fed = false;
+  clock.skipTo('nightfall');
+  clock.timeInPhase = clock.duration - 3;
+  stand(OUTSIDE);
+  run(2.5);
+  assert.equal(spiders.stage, 'restless');
+  turns('midnight');
+  assert.ok(spiders.stage === 'stir' && spiders.holds && bigs.every((b) => b.awake));
 });
 
 test('not fed, they come down at midnight, and whoever stays inside is dead', async () => {
@@ -185,7 +239,7 @@ test('outside they let you be. The house is theirs until the sun is up, and then
   assert.deepEqual(sounds(), []);
   assert.ok(![...loops].some(([name, volume]) => OURS.test(name) && volume > 0));
   assert.equal(level.attic.hatch.open, 0, 'and it is shut');
-  assert.ok(spiders.hungry && /feeding again/.test(told.at(-1)), 'and hungry again');
+  assert.ok(spiders.hungry && /^Feed the attic/.test(told.at(-1)), 'and hungry again');
 });
 
 test('stay about up there after dark, any night, and you wake them; but only up there', async () => {
@@ -196,7 +250,7 @@ test('stay about up there after dark, any night, and you wake them; but only up 
   run(4);
   assert.equal(spiders.stage, 'asleep');
   assert.ok(run(6, () => spiders.awake) < 6);
-  assert.match(told.at(-1), /THEY ARE AWAKE/);
+  assert.ok(!told.some((t) => OF_THEM.test(t)), told.join(' | '));
   assert.ok(!spiders.holds, 'it is not the house they are after');
   run(2);
   // Down again in time, and they settle.

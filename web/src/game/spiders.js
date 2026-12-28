@@ -6,6 +6,9 @@
 // everybody in the cabin, they can go wherever there's something to walk on, and there's no driving them out: the
 // house is theirs until the sun is up. Outside they don't go. Then they go back up, and sleep.
 //
+// Nothing tells you that but themselves. In the last moments before midnight they wake, one after the other, and
+// you hear it over your head, more and more of it. A fish still puts them to sleep then.
+//
 // And whoever stays about up there after dark wakes them too, any night. Then it's only that one they're after, and
 // only up there.
 //
@@ -17,6 +20,7 @@ import { ATTIC, H, HATCH, underY } from '../levels/cabin-build.js';
 import { overHatch } from '../levels/attic.js';
 import { seeded } from '../levels/build.js';
 import { isNight } from './round.js';
+import { knows } from './lessons.js';
 import { Shell, Net, Trail } from './shell.js';
 import { Dolls, HIGH } from './dolls.js';
 import { Spider } from './spider.js';
@@ -24,13 +28,15 @@ import { Brood, LOW } from './brood.js';
 
 export const HUNGRY_FROM = 3; // the day from which on they want feeding
 const BEFORE = ['day', 'dusk', 'nightfall'];
-/** What they're at, all of them together: they stir, come down (or are after somebody in the attic), have the house, go home. */
-export const STAGES = ['asleep', 'stir', 'come', 'hold', 'home'];
+/** What they're at, all of them together: they stir, come down (or are after somebody in the attic), have the house, go home. Restless, they're only just waking up, each in its place. */
+export const STAGES = ['asleep', 'stir', 'come', 'hold', 'home', 'restless'];
 const STIRS = 3.2, COMES = 16, GOES = 13; // seconds those take: stirring, until the house is theirs, until they're all back at the most
 const STARTLED = 6;   // seconds somebody can stay about up there after dark
 const EMPTY = 4;      // ...and seconds after that one is gone (or dead) that they settle down again
 
-const REMINDS = 9, LAST = 30; // seconds into the day, and before midnight, that everybody is told that they want feeding
+export const WAKES = 40; // seconds before midnight that the first of them wakes, if they've had nothing: the last one does with a few to go
+const TEACHES = 9;    // seconds into a day that they want feeding, until you're told how that goes
+const HOW = 'Feed the attic every day before midnight: lay a fish on the stone in the middle of the cabin, and pull down the rope.';
 
 const SMALL = 180;    // how many small ones there are
 const MANY = 11;      // so many of them right by you, and in this many seconds they're all over you: that's the end of you
@@ -53,7 +59,7 @@ const { min, max, floor, hypot, random } = Math;
 const V = () => new THREE.Vector3();
 const _v = V(), _w = V();
 const idOf = (head) => head.id ?? 'me';
-const RED = '#ff5040', WARM = '#ffb070';
+const WARM = '#ffb070';
 const rand = (a, b) => a + (b - a) * random();
 
 export class Spiders {
@@ -65,8 +71,7 @@ export class Spiders {
     this.out = false;       // it's the whole house they're after, not only somebody up there
     this.startled = 0;      // seconds somebody has been about up there
     this.quiet = 0;         // seconds there has been nobody left up there
-    this.reminds = REMINDS; // seconds into a day until everybody hears what those want
-    this.last = LAST;       // ...and before midnight, for the last time
+    this.taught = 0;        // the last day that you've been told how to feed them
     this.rustles = V(); this.shrills = V(); // where that's heard from
     this.bodies = new Map(); // whoever they can get at, by id: {id, head, hands, floor, cover: 0 to 1, how much the small ones are all over them}
     this.bigs = null;
@@ -88,32 +93,24 @@ export class Spiders {
     this.fed = true;
   }
 
-  /** The tray is back, with nothing on it (the host's game). */
-  emptied() { this._say('', 'Nothing is left of it, not even bones. They will sleep tonight.'); }
-
-  _say(title, text, color) { this.level.ctx.player.banner(title, text, color); }
+  /** Every morning that they want it, until you've done it once. (Each headset sees to its own player.) */
+  _teach() {
+    const { clock, level } = this;
+    if (this.taught === clock.night || !clock.is('day') || clock.timeInPhase < TEACHES) return;
+    this.taught = clock.night;
+    if (this.hungry && !knows('feed')) level.forYou(() => level.ctx.player.banner('', HOW, WARM));
+  }
 
   // ---------- the night (the host's game) ----------
 
   /** A new day: they're asleep, and hungry again. */
   morning() {
     this.fed = false;
-    this.reminds = REMINDS;
-    this.last = LAST;
     this._to('asleep');
   }
 
-  /** Another part of the night has begun. Returns what everybody ought to be told, if that's about them: [title, text, colour]. */
-  phaseBegan(phase) {
-    if (!this.wants || this.fed) return null;
-    switch (phase) {
-      case 'dusk': return ['Dusk', 'Nobody has fed them yet. Lay a fish on the stone and pull it up to the attic, before midnight.', WARM];
-      case 'nightfall': return ['Nightfall', 'They have still had nothing. Without a fish they come down at midnight, and you had better be out of the cabin.', WARM];
-      case 'midnight': this.wake(true); return ['THEY ARE COMING DOWN', 'Nobody fed them. Get out of the cabin! It is theirs until sunrise.', RED];
-      case 'deepnight': return ['Deep night', 'The cabin is still theirs. Stay together out here, and hold out until the sun comes up.', WARM];
-      default: return null;
-    }
-  }
+  /** Another part of the night has begun. */
+  phaseBegan(phase) { if (phase === 'midnight' && this.wants && !this.fed) this.wake(true); }
 
   /** Something woke them. out: they want the whole house. */
   wake(out) {
@@ -133,7 +130,8 @@ export class Spiders {
     return this.hungry ? 'Something in the attic wants a fish: on the stone, and up to it. Before midnight.' : null;
   }
 
-  get awake() { return this.stage !== 'asleep'; }
+  /** Up and about? (Not while they're only waking.) */
+  get awake() { return this.stage !== 'asleep' && this.stage !== 'restless'; }
 
   /** Is the house theirs just now, or about to be? */
   get holds() { return this.out && (this.stage === 'stir' || this.stage === 'come' || this.stage === 'hold'); }
@@ -145,20 +143,16 @@ export class Spiders {
   }
 
   _turn(dt, living) {
-    const { clock, level } = this, { attic } = level, up = living.filter((h) => attic.holds(h.pos));
-    if (this.last > 0 && this.hungry && clock.is('nightfall') && clock.timeLeft < LAST) {
-      this.last = 0;
-      this._say('THEY ARE HUNGRY', 'Half a minute until midnight. Get out of the cabin!', RED);
-    }
-    if (this.reminds > 0 && (this.reminds -= dt) <= 0 && this.hungry && clock.is('day')) {
-      if (clock.night === HUNGRY_FROM) this._say('SOMETHING LIVES IN THE ATTIC', 'It wants a fish from the lake, every day from now on. Lay it on the stone and pull it up there before midnight.', WARM);
-      else this._say('', 'They want feeding again: a fish on the stone, and up to the attic, before midnight.', WARM);
-    }
+    const { clock, level } = this, { attic } = level, up = living.filter((h) => attic.holds(h.pos)), restless = this.stage === 'restless';
     switch (this.stage) {
       case 'asleep':
+      case 'restless': {
+        const waking = this.hungry && clock.is('nightfall') && clock.timeLeft < WAKES;
         this.startled = up.length && isNight(clock.phase.id) && clock.state === 'running' ? this.startled + dt : 0;
-        if (this.startled > STARTLED) { this.startled = 0; this._woken(up); }
+        if (this.startled > STARTLED) { this.startled = 0; this.wake(false); }
+        else if (waking !== restless) { this._to(waking ? 'restless' : 'home'); if (waking) this.since = WAKES - clock.timeLeft; }
         break;
+      }
       case 'stir': if (this.since > STIRS && this.ready) this._to('come'); break;
       case 'come':
         this.quiet = up.length ? 0 : this.quiet + dt;
@@ -166,12 +160,6 @@ export class Spiders {
         break;
       case 'home': if (this.since > GOES || (this.since > 3 && this.bigs.every((b) => !b.awake) && this.brood.resting)) { this.out = false; this._to('asleep'); } break;
     }
-  }
-
-  /** Somebody has woken them up there. */
-  _woken(up) {
-    this.wake(false);
-    for (const h of up) this.level.director._bannerFor(h.id, 'THEY ARE AWAKE', 'Get out of the attic!', RED);
   }
 
   /** They have got somebody. */
@@ -184,12 +172,7 @@ export class Spiders {
   hit(i) {
     const b = this.bigs?.[i];
     if (!b) return;
-    if (this.stage === 'asleep') { // (that wakes the lot)
-      const { attic, director } = this.level;
-      this._woken(director.living().filter((h) => attic.holds(h.pos)));
-      return;
-    }
-    b.hit();
+    if (this.awake) b.hit(); else this.wake(false); // (that wakes the lot)
   }
 
   /** The hammer swung through the small ones here: those round it run for it, and so do some of those on somebody near. */
@@ -214,7 +197,7 @@ export class Spiders {
   _began(stage) {
     if (!this.bigs) this._settleIn();
     const { hatch } = this.level.attic;
-    for (const c of this.solid) c.enabled = stage === 'asleep';
+    for (const c of this.solid) c.enabled = !this.awake;
     if (stage === 'stir') for (const b of this.bigs) b.stir();
     if (stage === 'come' && this.out) hatch.fling();
     if (stage === 'asleep') {
@@ -328,10 +311,15 @@ export class Spiders {
     this.time = (this.time ?? 0) + dt;
     if (!this.bigs) this._settleIn();
     this.since += dt;
-    this.prepare(this.awake ? HURRY : TIE);
+    this.prepare(this.awake || this.stage === 'restless' ? HURRY : TIE);
+    this._teach();
     const living = director.living();
     if (!mirror) this._turn(dt, living);
-    if (!this.awake) { for (const b of this.bigs) b.hold(dt, living); return; }
+    if (!this.awake) {
+      if (this.stage === 'restless') this._wakens(dt);
+      for (const b of this.bigs) b.hold(dt, living);
+      return;
+    }
 
     const bodies = this._bodies(living), prey = bodies.filter((b) => b.reach);
     this._chase(dt, prey);
@@ -348,11 +336,14 @@ export class Spiders {
     this._felt();
   }
 
-  /** This game has just taken over the night from the one that ran it. */
-  resume() {
-    this.reminds = this.clock.is('day') ? REMINDS - this.clock.timeInPhase : 0;
-    for (const b of this.bigs ?? []) b.resume();
+  /** One after the other they uncurl. None of them goes anywhere yet. (Each headset knows when.) */
+  _wakens(dt) {
+    for (const b of this.bigs) if (b.awake) b.t += dt; else if (this.since > WAKES * b.i / this.bigs.length) b.stir();
+    this._heard(dt);
   }
+
+  /** This game has just taken over the night from the one that ran it. */
+  resume() { for (const b of this.bigs ?? []) b.resume(); }
 
   /** The big one nearest to here, if that's no further than so many metres, or -1. */
   nearest(p, far) {
@@ -366,8 +357,14 @@ export class Spiders {
 
   // ---------- what there is to hear and feel of them ----------
 
+  /** How much the small ones rustle that are still in their places: more and more of it, until they set off. */
+  get rustle() {
+    const { stage, since } = this;
+    return stage === 'restless' ? 0.6 * min(1, since / WAKES) : stage === 'stir' ? 1 : stage === 'come' ? max(0, 1 - since / 4) : 0;
+  }
+
   _heard(dt) {
-    const { sfx, player } = this.level.ctx, ear = player.headPos, { list } = this.brood;
+    const { sfx, player } = this.level.ctx, ear = player.headPos, { list } = this.brood, { rustle } = this, waking = this.stage === 'restless' ? min(1, this.since / WAKES) : 1;
     this.ticks = (this.ticks ?? 0) - dt;
     this.runs = (this.runs ?? 0) - dt;
     this.laughs = (this.laughs ?? rand(6, 14)) - dt;
@@ -377,23 +374,22 @@ export class Spiders {
       let all = 0, n = 0;
       const mid = _v.set(0, 0, 0);
       for (const m of list) {
-        if (!m.is) continue;
-        const d = m.climber.pos.distanceTo(ear);
-        if (d > CARRY.small) continue;
-        const k = 1 / (0.4 + d * d);
-        mid.addScaledVector(m.climber.pos, k); all += k; n++;
+        const stirs = m.is ? 1 : rustle, d = m.climber.pos.distanceTo(ear);
+        if (!stirs || d > CARRY.small) continue;
+        const k = stirs / (0.4 + d * d);
+        mid.addScaledVector(m.climber.pos, k); all += k; n += m.is ? 1 / 45 : stirs / 120;
       }
       if (all) this.rustles.copy(mid.divideScalar(all));
-      sfx.loop('spider_swarm', all ? min(1, n / 45) : 0, 0.5, this.rustles);
+      sfx.loop('spider_swarm', min(1, n), 0.5, this.rustles);
       this.close = this.bigs.filter((b) => b.awake).map((b) => ({ b, d: b.doll.pos.distanceTo(ear) })).sort((x, y) => x.d - y.d).slice(0, 2); // the two you hear most of
       const { b: near, d: far } = this.close[0] ?? { b: null, d: CARRY.big };
       if (near) this.shrills.copy(near.doll.head);
-      sfx.loop('spider_shrill', 0.45 * max(0, 1 - far / CARRY.big), 0.6, this.shrills);
+      sfx.loop('spider_shrill', 0.45 * waking * max(0, 1 - far / CARRY.big), 0.6, this.shrills);
     }
     if (this.runs <= 0) {
       this.runs = rand(0.12, 0.4);
       const m = list[floor(random() * list.length)];
-      if (m.is && m.climber.pos.distanceTo(ear) < 4) sfx.play('spider_scurry', m.climber.pos, { volume: 0.5, rate: rand(0.95, 1.25) });
+      if ((m.is || random() < 0.5 * rustle) && m.climber.pos.distanceTo(ear) < 4) sfx.play('spider_scurry', m.climber.pos, { volume: 0.5, rate: rand(0.95, 1.25) });
     }
     for (const { b, d } of this.close ?? []) { // their feet
       b.quiet = (b.quiet ?? 0) - dt;
@@ -404,7 +400,7 @@ export class Spiders {
     for (const b of this.bigs) {
       if (b.state === b.said) continue;
       b.said = b.state;
-      if (HISSES.includes(b.state)) sfx.play('spider_hiss', null, { of: b, volume: b.state === 'stir' ? 0.6 : 1, rate: rand(0.75, 0.95) });
+      if (HISSES.includes(b.state)) sfx.play('spider_hiss', null, { of: b, volume: b.state === 'stir' ? 0.3 + 0.3 * waking : 1, rate: rand(0.75, 0.95) });
     }
     if (this.laughs <= 0) {
       this.laughs = rand(9, 22);
