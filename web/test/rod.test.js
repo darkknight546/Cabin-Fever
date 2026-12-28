@@ -94,7 +94,7 @@ test('something tries the hook, takes it, and is on if you pull up then and ther
 });
 
 test('all you are told is how it is done, near the water, and each thing only until you have done it', async () => {
-  const kept = new Map(), lines = (g) => g.told.filter((s) => !/^[A-Z]{3}/.test(s)); // (the parts of the day have titles)
+  const kept = new Map(), lines = (g) => g.told.filter((s) => !/^There are planks/.test(s)); // (that's about the cabin)
   globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
   try {
     for (const all of [[/^Hold the trigger, swing the rod/, /^When the float goes under/, /^Turn the crank/, /^Take it off the hook/], []]) {

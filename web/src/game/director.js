@@ -5,8 +5,8 @@
 // The rules that matter:
 //  - A monster getting into the cabin isn't the end. But once one is in, it's after you until it gets
 //    light, whether the lights are on or not: in there, up on the roof, and round the yard while they
-//    are. One that hasn't been in goes for nobody, and none of them ever follows anyone down the path to
-//    the generator (mayChase).
+//    are. One that hasn't been in goes for nobody, and nor does one that has been locked out again, till it
+//    has broken in once more. None of them ever follows anyone down the path to the generator (mayChase).
 //  - Whoever it gets hold of is out until morning: they can go about and look on, but not touch
 //    anything. When everyone is dead the night is lost, and there's the defeat screen (defeat.js). So
 //    playing alone, being caught is the end of it.
@@ -21,6 +21,8 @@
 //    it hasn't been, the cabin is no place to be from midnight on, for anyone. Then everybody is
 //    outside, and so the others leave the cabin alone and go for them round the yard and up on the roof,
 //    without having been in, but not all at once.
+//  - Nobody is told what's going on: that you hear and see. All there is to read is how something is done, when
+//    it's time to do it and until you've done it once (CabinLevel.teach).
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { RoundClock, Outages, PHASES, tuning, crawlerActive, isNight, reached } from './round.js';
@@ -58,7 +60,6 @@ const idOf = (head) => head.id ?? 'me';
 const ca = new THREE.Color(), cb = new THREE.Color(), cw = new THREE.Color(0xe8f0ff);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const mixHex = (a, b, t, out) => out.copy(ca.setHex(a)).lerp(cb.setHex(b), t);
-const RED = '#ff5040', WARM = '#ffd9a0';
 
 const STRAYED = 9.2, HOME = 6.2; // metres from the walls of the cabin: out here the Stilt follows you, back here it lets you go
 const YARD = 6.5;             // metres from the walls, about where the trees begin: what has been in the cabin comes after you this far
@@ -104,7 +105,7 @@ export class Director {
     this._applyLook();
     this._ambience();
     noteNightStarted(this.clock.night, lengthScale);
-    this._dayBanner();
+    level.teach('boards');
   }
 
   /** What starts afresh with every new day. */
@@ -120,8 +121,6 @@ export class Director {
     this.noise = new Map();         // ...how many seconds of running the Stilt has heard from them
     this.lingered = new Map();      // ...and how long they've been about outside, near the cabin
     this.warned = new Set();        // players already told something is following them tonight
-    this.alarmed = -Infinity;       // when everyone was last told that one got in
-    this.climbed = -Infinity;       // ...and those on the roof that one is coming up
     this.empty = 0;                 // seconds there has been nobody left alive
   }
 
@@ -140,15 +139,6 @@ export class Director {
   get night() { return this.clock.night; }
   get creatures() { return [...this.attackers, this.stilt, this.crawler]; }
 
-  _dayBanner() {
-    const { night: n, lastNight } = this.clock;
-    const sub = n === 3 ? 'Something new comes tonight, for the doors. Learn where the bolts and switches are.'
-      : lastNight ? 'The last day. Make every board count.'
-      : n === 6 ? 'From tonight on they come two at a time as soon as it is midnight.'
-      : this.clock.phase.hint;
-    this.ctx.player.banner(`DAY ${n}`, sub);
-  }
-
   // ---------- players ----------
 
   /** Every player's head in this match, yours first (just yours when playing alone). */
@@ -160,20 +150,22 @@ export class Director {
   /** The ones who are still alive tonight. */
   living() { return this._heads().filter((h) => !this.out.has(idOf(h))); }
 
-  /** A message for one player (in multiplayer the others don't see it). */
-  _bannerFor(id, title, sub, color) {
-    if (this.ctx.net && id) this.ctx.net.bannerFor(id, title, sub, color);
-    else this.ctx.player.banner(title, sub, color);
+  /** How something is done, for whoever it concerns: each of them sees it only if they've never done it (CabinLevel.teach). */
+  _teach(lesson, heads = this.living()) {
+    for (const h of heads) if (this.ctx.net && h.id) this.ctx.net.teach(h.id, lesson); else this.level.teach(lesson);
   }
+
+  /** Those who are in the cabin. */
+  _inside() { return this.living().filter((h) => this.level.isInside(h.pos)); }
 
   statusLines() {
     const c = this.clock;
-    if (c.state === 'won') return [`Night ${c.night}`, c.lastNight ? `You survived all ${c.nights}` : 'Sunrise', c.lastNight ? '' : `Day ${c.night + 1} is coming`];
+    if (c.state === 'won') return [`Night ${c.night}`, c.lastNight ? `You survived all ${c.nights}` : 'Sunrise', ''];
     if (c.state === 'lost') return [`Night ${c.night}`, c.lostReason, ''];
     const s = Math.ceil(c.timeLeft), mm = Math.floor(s / 60), ss = String(s % 60).padStart(2, '0');
-    const hint = this.out.has(this.ctx.player.id) ? 'You are dead until sunrise. Only the dead can hear you.'
+    const hint = this.out.has(this.ctx.player.id) ? 'Until sunrise you can go about and look on. Only others who are dead can hear you.'
       : this.level.spiders.hint
-      ?? (this.powerOn ? c.phase.hint : 'The generator is down. Shake your flashlight, follow the wire, and do not run for long: the Stilt will hear you.');
+      ?? (this.powerOn ? c.phase.hint : 'Shake your flashlight and follow the wire from behind the cabin to the generator. Pull its lever all the way down, and do not run out there.');
     return [c.is('day') ? `Day ${c.night}` : `Night ${c.night} · ${c.phase.name}`, `${mm}:${ss}`, hint];
   }
 
@@ -185,7 +177,6 @@ export class Director {
     this.powerOn = true;
     this.outages.restored();
     this.ctx.sfx.play('power_on', this.level.breakers.pos);
-    this.ctx.player.banner('', 'The power is back on.', '#b8e0a8');
     // The din of it starting up drives off whatever followed you out there. Not for long, if you ran.
     const at = this.level.generator.pos;
     if (flat(this.stilt.position, at) < 24) this.stilt.driveOff(at, this.raging ? 3 : 12);
@@ -197,7 +188,7 @@ export class Director {
     this.powerOn = false;
     this.flicker = 0;
     this.ctx.sfx.play('power_off', this.level.breakers.pos);
-    this.ctx.player.banner('THE GENERATOR BROKE DOWN', 'No lamps, no shock switches. Take your own flashlight and follow the wire out back. Do not run for long out there: the Stilt will hear you.', RED);
+    this._teach('generator');
   }
 
   _power(dt) {
@@ -267,20 +258,20 @@ export class Director {
       onRoof: (p) => level.onRoof(p),
       // The stretch of wall nearest to it that it could climb up by, if there's none of the others on it or on the way there.
       wayUp: (cr) => [...level.climbs].filter((w) => !this.creatures.some((c) => c !== cr && c.wall === w)).sort((a, b) => Math.abs(a.x - cr.position.x) - Math.abs(b.x - cr.position.x))[0],
-      climbing: () => this._climbing(),
       mayChase: (cr, head) => this.mayChase(cr, head),
       // A Hollow at a window.
       strike: (e, by) => level.strike(e, by),
       wayOut: (p) => [...windows].sort((a, b) => cost(a, p) - cost(b, p))[0],
+      boardedUp: () => windows.every((e) => e.model.boardCount),
       windowNear: (p, by = null) => windows.filter((e) => !this._taken(e, by)).sort((a, b) => flat(a.center, p) - flat(b.center, p))[0],
       clawAt: (e) => level.claw(e),
       overSill: (e) => { if (level.flashlight.slot?.entrance === e) level.flashlight.knockOff(); },
       // The crawler at a lock.
-      pickingAt: (e) => this._warn(`Something is picking the lock on the ${e.name}!${this.powerOn && e.shock.ready ? ' Flick the switch beside it.' : ''}`),
-      unlocked: (e) => { if (e.model.locked) level.toggleLock(e, false); this._warn(`The ${e.name} is unlocked. Shove it shut and lock it!`); },
+      pickingAt: () => this._teach('lock', this._inside()),
+      unlocked: (e) => { if (e.model.locked) level.toggleLock(e, false); },
+      easing: () => this._teach('shove', this._inside()),
       moveDoor: (e, open) => level._setDoorOpen(e, open),
       shoveOn: (e) => level.shoveOn(e),
-      shoved: (e) => this._warn(`You shut the ${e.name} on it! Bolt it, or shock it while it is at the lock.`),
       // From inside they work the bolt and pull the door open: true while it's coming open.
       openDoor: (e, dt) => {
         if (e.model.boardCount) return false;
@@ -289,8 +280,7 @@ export class Director {
         return true;
       },
       noteVisit: (e) => this.brain.noteVisit(e.id, this.time - e.lastWatched < 4),
-      comingIn: (e) => { this.ctx.sfx.play('board_break', e.center); this._warn(`It's coming in through the ${e.name}!`); },
-      gotIn: (e) => this._gotIn(e),
+      comingIn: (e) => this.ctx.sfx.play('board_break', e.center),
       near: (head) => this._followed(head),
     };
   }
@@ -316,10 +306,11 @@ export class Director {
   _taken(e, by = null) { return this.attackers.some((a) => a !== by && a.entrance === e) || this.crawler.isAt(e); }
 
   /**
-   * May it go for this player? Only what has been in the cabin goes for anybody. In there and up on the roof
-   * nobody is safe from it, nor in the yard while the lights are on. But nothing leaves the cabin after someone on
-   * their way to the generator, and nothing follows anyone into the woods, lights or no lights. (Whoever only
-   * hangs about out there in the dark isn't on their way anywhere.)
+   * May it go for this player? Only what has been in the cabin goes for anybody (and once it's locked out again it
+   * hasn't: see hollow.js and crawler.js). In there and up on the roof nobody is safe from it, nor in the yard
+   * while the lights are on. But nothing leaves the cabin after someone on their way to the generator, and nothing
+   * follows anyone into the woods, lights or no lights. (Whoever only hangs about out there in the dark isn't on
+   * their way anywhere.)
    * While those out of the attic have the cabin, there's no getting into that. Then they go for whoever is out
    * there with them, and whoever is still inside they leave to those.
    */
@@ -341,22 +332,6 @@ export class Director {
     }
   }
 
-  _warn(text) { this.ctx.player.banner('', text, '#ff8a70'); }
-
-  /** One of them is inside. That isn't the end of it. */
-  _gotIn(e) {
-    if (this.time - this.alarmed < 8) return;
-    this.alarmed = this.time;
-    this.ctx.player.banner('IT GOT IN', `Through the ${e.name}. It will hunt you until sunrise.`, RED);
-  }
-
-  /** One of them is on its way up the wall: whoever is up on the roof is told. */
-  _climbing() {
-    if (this.time - this.climbed < 8) return;
-    this.climbed = this.time;
-    for (const h of this.living()) if (this.level.onRoof(h.pos)) this._bannerFor(h.id, '', 'It is climbing up after you!', RED);
-  }
-
   /**
    * The big flashlight has gone off at this window. A Hollow that gets it in the eyes, there or a little
    * way out, reels and runs for its life. The crawler only laughs.
@@ -376,12 +351,11 @@ export class Director {
     if (lit(this.crawler)) this.crawler.say('crawler_laugh', { volume: 1.1 });
   }
 
-  /** The first time each night the Stilt gets close behind someone, they feel it. */
+  /** The first time each night the Stilt gets close behind someone, they hear it. */
   _followed(head) {
     if (this.warned.has(idOf(head))) return;
     this.warned.add(idOf(head));
     this.stilt.say('stilt_spotted', { volume: 0.8 });
-    this._bannerFor(head.id, '', 'Something is following you.');
   }
 
   /**
@@ -396,11 +370,8 @@ export class Director {
     const { spiders } = this.level;
     const what = !by ? 'The lake' : by === this.crawler ? 'The crawler' : by === this.stilt ? 'The Stilt' : by === spiders ? 'The spiders' : 'A Hollow';
     this.out.add(id);
-    const left = this.living().length;
-    if (left) {
-      for (const h of others) this._bannerFor(h.id, '', `${what} got ${name}. ${left > 1 ? `${left} of you are still alive.` : this.out.has(idOf(h)) ? 'One of you is still alive.' : 'You are the last one alive.'}`, RED);
-      return;
-    }
+    if (by) this.ctx.sfx.play('hollow_falls', who.pos); // (whoever is near hears a body fall)
+    if (this.living().length) return;
     const where = !by ? 'and it keeps what it gets' : by === this.stilt ? 'in the woods' : by === spiders && !spiders.out ? 'in the attic' : this.level.onRoof(who.pos) ? 'up on the roof' : !this.level.isInside(who.pos) ? 'outside the cabin' : this.powerOn ? 'in the cabin' : 'in the dark';
     this._lose(others.length ? `Everyone is dead. ${what} got ${name} last.` : `${what} got you ${where}.`);
   }
@@ -439,7 +410,6 @@ export class Director {
       this.ctx.player.banner('SUNRISE', `You made it through all ${c.nights} nights.`);
       this.endTimer = 16;
     } else {
-      this.ctx.player.banner('SUNRISE', `Night ${c.night} survived.`);
       this.dayTimer = 14;
     }
   }
@@ -461,7 +431,7 @@ export class Director {
     this._applyLook();
     this.ctx.player.fadeTo(0, 2);
     this.ctx.sfx.play('phase_change');
-    this._dayBanner();
+    this._teach('boards');
   }
 
   // ---------- every frame ----------
@@ -510,8 +480,7 @@ export class Director {
 
   phaseBegan() {
     this.ctx.sfx.play('phase_change');
-    const { id, name, hint } = this.clock.phase;
-    this.ctx.player.banner(...(this.level.spiders.phaseBegan(id) ?? [name, hint]));
+    this.level.spiders.phaseBegan(this.clock.phase.id);
     this._ambience();
   }
 
@@ -612,7 +581,7 @@ export class Director {
 
   /**
    * The Stilt listens to somebody out there. It takes a good while for it to be sure that they're running, and
-   * going quietly for a bit makes up for some of it. Half way there, they get wind of it. True: it's sure.
+   * going quietly for a bit makes up for some of it. Half way there, they can hear that it has stopped. True: it's sure.
    */
   _listens(head, running, dt) {
     if (this.raging) return false; // (it's after somebody already)
@@ -623,7 +592,6 @@ export class Director {
     if (n.heard > HEARS / 2 && !n.told) {
       n.told = true;
       this.stilt.say('stilt_listens');
-      this._bannerFor(head.id, '', 'Something in the woods has stopped to listen. Slow down.', WARM);
     }
     return n.heard > HEARS;
   }
@@ -634,9 +602,6 @@ export class Director {
     this.raging = true;
     this.noise.clear(); // (once it has let them go, everyone has all that time again)
     this.stilt.enrage();
-    this._bannerFor(head.id, 'IT HEARD YOU RUN', 'The Stilt is coming for you. Get out of the woods!', RED);
-    const name = this.ctx.net?.nameOf(this.strayed) ?? 'someone';
-    for (const h of this._heads()) if (idOf(h) !== this.strayed) this._bannerFor(h.id, '', `${name} ran in the woods, and the Stilt heard it. It is after them.`, RED);
   }
 
   /**

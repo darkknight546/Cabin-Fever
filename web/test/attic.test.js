@@ -173,7 +173,7 @@ test('everyone else sees it move', async () => {
   const a = await under(), b = await under(), still = { pos: V(), quat: new THREE.Quaternion(), grip: 0, trigger: 0 };
   const pose = ({ level }) => unpackPose(packPose({ t: 1, lv: 'cabin:1', head: still, left: still, right: still, voice: 0, workings: level.workings.flatMap((w, i) => (w.mine === null ? [] : [[i, w.mine]])) })).workings;
   const i = a.level.workings.indexOf(a.hatch);
-  b.ctx.net = { working: (k) => pose(a).find(([n]) => n === k)?.[1] ?? null, leverPull: () => 0, doorShove: () => 0, torchOf: () => 0, remotes: { touchedBy: () => null }, allHeads: () => [{ id: b.player.id, pos: b.player.headPos, dir: b.player.headDir, me: true }], privately: (fn) => fn(), bannerFor() {} };
+  b.ctx.net = { working: (k) => pose(a).find(([n]) => n === k)?.[1] ?? null, leverPull: () => 0, doorShove: () => 0, torchOf: () => 0, remotes: { touchedBy: () => null }, allHeads: () => [{ id: b.player.id, pos: b.player.headPos, dir: b.player.headDir, me: true }], privately: (fn) => fn() };
   a.reach('right', V(0.15, H - 0.12, -0.1), 20);
   a.step(70, (k) => { a.palm('right', a.arc(1, -0.3 + 2.1 * k / 70)); b.step(1); });
   assert.equal(pose(a)[0]?.[0], i);

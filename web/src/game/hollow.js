@@ -10,7 +10,9 @@
 // One that hasn't been in yet leaves you alone, wherever it meets you. Who it may go for once it has is up to
 // the director (mayChase): it won't follow you down the path to the generator. With nobody left it goes back
 // in, stands at a window and looks out at you until you come home. And up on the roof you're no safer: it
-// crawls up there after you (climber.js).
+// crawls up there after you (climber.js). But once it's outside and has to break in again, whether that's because
+// everyone it was after has got in or because every window has been boarded up, it starts all over: till it's in
+// once more it goes for nobody.
 //
 // The one thing it can't bear is the big flashlight in its face. While it's still at the window, or not
 // yet all the way over the sill, that sends it reeling back, screeching, hands over its mask, and it's off
@@ -98,11 +100,12 @@ export class Hollow extends Climber {
   constructor(level, sfx) {
     super(level, sfx, HOLLOW);
     this.entrance = null; // the window it's at (or on its way to)
-    this.gotIn = false;   // it has been inside: now it hunts until it gets light
+    this.gotIn = false;   // it has been inside: now it hunts, until it gets light or it has to break in again
     this.climbT = 1;      // how far through a window, 0 to 1
     this.climbing = 0;    // how much its body is held for that
     this.across = 0;      // metres of the way through that its feet have been moved on already
     this.watch = 0;       // seconds it goes on standing at this window, looking out
+    this.grabbing = undefined; // whoever it's reaching for just now (their id)
     this.carried = 0;     // how much of how it's held is up to the clip
     this.reel = null;     // the big flashlight has got it: how it's going (see dazzle)
     this._since.Dazzled = this._since.FallOut = 9;
@@ -301,9 +304,10 @@ export class Hollow extends Climber {
    * @param ctx  heads, sight, world, ears (see creature.js), and: isInside(p), mayChase(this, head): may it
    *   go for them?, ways (nav.js: its own, with no way through any door), wayOut(p): the easiest window to
    *   break out by, strike(e), comingIn(e): the way is open and here it comes, overSill(e): across that sill,
-   *   gotIn(e): and in it is, noteVisit(e), windowNear(p, this): one nobody else is at, caught(head), pace:
+   *   noteVisit(e), windowNear(p, this): one nobody else is at, caught(head), pace:
    *   how fast it comes for you indoors, onRoof(p), wayUp(this): the wall it could climb to get up there,
-   *   climbing(this): and up it goes, infested: it won't go in there tonight, the spiders have it (spiders.js)
+   *   boardedUp(): is there a board across every window?, infested: it won't go in there tonight, the spiders have
+   *   it (spiders.js)
    */
   update(dt, ctx) {
     this.animate(dt, ctx.heads);
@@ -465,9 +469,7 @@ export class Hollow extends Climber {
     this.steer.face(e.center);
     this._blows(dt, this.strikeEvery, () => ctx.strike(e, this));
     if (e.model.breached) this._comeIn(ctx);
-    else if (this.timer > 0) return;
-    else if (this.gotIn) { this.entrance = null; this._pursue(); } // it doesn't give up: round to another window
-    else this.leave();
+    else if (this.timer <= 0) this.leave();
   }
 
   /** Strikes every so often; `land` is what each blow does. */
@@ -521,15 +523,16 @@ export class Hollow extends Climber {
     this.play('Idle');
     this.state = 'inside';
     if (this.leaveAfter) this.leave(this.leaveAfter);
-    else if (s.inward) this._indoors(ctx, s.entrance);
+    else if (s.inward) this._indoors();
     else if (this.gotIn) { this.timer = 0; this._pursue(); } // out after them
     else this.leave();
   }
 
   // ---------- after you ----------
 
-  _indoors(ctx, e) {
-    ctx.gotIn(e);
+  /** In it is, and it lets everybody know. */
+  _indoors() {
+    this.say('hollow_strike', { volume: 1.2 });
     this.entrance = null;
     this.timer = GATHERS;
     this._pursue();
@@ -547,6 +550,7 @@ export class Hollow extends Climber {
   _pursue() {
     this.state = 'hunt'; // (this.timer: how long it still gathers itself first)
     this.strikeIn = -1;
+    this.grabbing = undefined;
     this.exit = null;
     this._afresh();
   }
@@ -586,14 +590,17 @@ export class Hollow extends Climber {
   _hunt(dt, ctx) {
     const p = this.root.position, inside = ctx.isInside(p);
     if (this._gathering(dt, ctx)) return;
-    if (this.strikeIn >= 0) { // reaching for them
+    if (this.strikeIn >= 0 && this.grabbing !== undefined) { // reaching for them
       const prey = ctx.heads.find((h) => h.id === this.grabbing);
       this.steer.halt(dt);
       if (prey) this.steer.face(prey.pos);
       this.strikeIn -= dt;
-      if (this.strikeIn < 0 && prey && flat(prey.pos, p) < REACH + 0.35 && this._reaches(prey, ctx)) { this.timer = AFTER; ctx.caught(prey); }
+      if (this.strikeIn >= 0) return;
+      this.grabbing = undefined;
+      if (prey && flat(prey.pos, p) < REACH + 0.35 && this._reaches(prey, ctx)) { this.timer = AFTER; ctx.caught(prey); }
       return;
     }
+    if (this.gotIn && !inside && !ctx.infested && ctx.boardedUp()) { this._goBack(ctx, p); return; } // locked out
     const prey = this._prey(ctx), above = !!prey && ctx.onRoof(prey.pos);
     if (!prey && !this.aloft) { if (this.gotIn && !ctx.infested) this._waits(dt, ctx, inside); else this.leave(); return; }
     this.entrance = null;
@@ -610,7 +617,7 @@ export class Hollow extends Climber {
     if (this.noWay) this._goBack(ctx, prey.pos); // they're in there and it's out here
   }
 
-  /** In again, by the window nearest to there (it won't touch a door, shut or open). */
+  /** It has to break in again, by the window nearest to there (it won't touch a door, shut or open). Till then it goes for nobody. */
   _goBack(ctx, there) {
     const e = ctx.windowNear(there, this);
     if (e) this.visitAgain(e); else this.leave();
@@ -628,7 +635,7 @@ export class Hollow extends Climber {
   }
 
   visitAgain(e) {
-    Object.assign(this, { entrance: e, visitKind: 'attack', attackSeconds: 30, strikeEvery: Math.min(this.strikeEvery || 2, 2), speed: 1.8 });
+    Object.assign(this, { gotIn: false, entrance: e, visitKind: 'attack', attackSeconds: 30, strikeEvery: Math.min(this.strikeEvery || 2, 2), speed: 1.8 });
     this.state = 'approach';
     this._afresh();
   }
@@ -729,7 +736,8 @@ export class Hollow extends Climber {
       this._afresh();
     }
     const e = this.exit;
-    if (!this._travel(dt, e.inside, speed, ctx, { reach: 0.15 })) return;
+    if (!this._keepTo(dt, e.inside, speed, ctx)) return;
+    this.steer.halt(dt);
     this.steer.face(e.center);
     if (e.model.boardCount) { this._blows(dt, 1.3, () => { if (e.model.boardCount) ctx.strike(e, this); }); return; }
     this.exit = null;

@@ -182,7 +182,6 @@ export class Climber extends Walker {
     steer.yawGoal = this.wall.yaw;
     if (steer.speed > 0.3 || Math.abs(angleDiff(root.rotation.y, steer.yawGoal)) > 0.12) return;
     this._clamber();
-    ctx.climbing?.(this);
   }
 
   /** Up it goes. */

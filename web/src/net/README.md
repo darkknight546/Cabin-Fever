@@ -66,6 +66,8 @@ the microphone and connections to other players.
   director hands the living ones (`director.living()`) to the creatures: anyone looking freezes a
   Hollow, each creature reacts to the nearest player, and the Stilt follows whoever strayed farthest.
 - `ctx.net.privately(fn)`: sounds, banners and fades inside `fn` are for this headset alone.
+- `ctx.net.teach(id, lesson)`: one player should be told how to do this now. Their own headset has the words, and
+  knows whether they've done it before (`CabinLevel.teach`, `game/lessons.js`).
 - `ctx.net.doorShove(id)`: how hard the other players push that door shut, together.
   `ctx.net.leverPull()`: how far one of them has the generator's lever down. `ctx.net.torchOf(id)`: what is
   left in their flashlight. `ctx.net.rodsOut()`: the lines that other players have out (`Fishing.mine` in `game/rod.js`).

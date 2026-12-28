@@ -51,11 +51,9 @@ THREE.DefaultLoadingManager.onLoad = () => { pendingLoads = 0; };
 let switching = false;
 let levelStarted = performance.now();
 let wasLoading = false;
-let onTheWay = 'Lighting the campfire...'; // what it says while the next place loads
-function switchLevel(make, saying) {
+function switchLevel(make) {
   if (switching) return;
   switching = true;
-  onTheWay = saying;
   menu.close();
   build.close();
   ctx.player.fadeTo(1, 0.4);
@@ -71,13 +69,13 @@ function switchLevel(make, saying) {
   }, 450);
 }
 
-/** Fade to black with a message in front of your eyes until the level is ready (at most 15 s). */
+/** It's black in front of your eyes until the level is ready (at most 15 s), and says that it's loading. */
 function updateLoading(now) {
   const loading = switching || (pendingLoads > 0 && now - levelStarted < 15000);
   if (loading && !wasLoading) ctx.player.fadeTo(1, 0.3);
   if (!loading && wasLoading) ctx.player.fadeTo(0, 0.8);
   wasLoading = loading;
-  ctx.player.setLoading(loading && renderer.xr.isPresenting ? onTheWay : null);
+  ctx.player.setLoading(loading && renderer.xr.isPresenting ? 'Loading...' : null);
 }
 
 const unstuck = new Unstuck(ctx);
@@ -94,8 +92,8 @@ ctx.onBuildButton = (id = 'hammer') => {
   else ctx.level?.equip?.(id);
 };
 /** Start a run of nights at the cabin (night: carry on from a later night; seed: with the supply crates where someone else has them). */
-ctx.startMatch = (lengthScale, night = 1, seed) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night, seed }), 'Walking to the cabin...');
-ctx.goLobby = () => { switchLevel(() => new LobbyLevel(ctx), 'Back to the campfire...'); lookForUpdate(3000); };
+ctx.startMatch = (lengthScale, night = 1, seed) => switchLevel(() => new CabinLevel(ctx, { lengthScale, night, seed }));
+ctx.goLobby = () => { switchLevel(() => new LobbyLevel(ctx)); lookForUpdate(3000); };
 /** Pick up the run from the night you reached last time (saved on this device). */
 ctx.carryOn = () => { const p = loadProgress(); ctx.startMatch(p.lengthScale, p.night); };
 /** From the menu: in a match, end it; at the campfire, put you back by the fire (never stuck). */

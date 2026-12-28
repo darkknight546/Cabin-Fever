@@ -14,7 +14,7 @@
 // out: the dead hear each other and nobody alive hears them, and the night is lost for everyone once
 // everyone is dead, until someone tries it again; a guest can go fishing, and everyone sees what comes
 // up; and a guest can feed what lives in the attic, which on a day that nobody does comes down at
-// midnight, on everyone's game at once.
+// midnight, on everyone's game at once. And all that while nobody is told anything but how something is done.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -95,6 +95,11 @@ const browser = await chromium.launch({
   ],
 });
 
+/** All there is to read in front of you while you play: how something is done, and why what you've just tried didn't work. */
+const HOW = [/^There are planks/, /^Follow the wire/, /^When you hear scraping/, /^Put both hands on the door/, /^Until sunrise you can go about/, /^Feed the attic every day/, /^F: cast/, /^When the float goes/, /^Hold F to reel/, /^Stop reeling/, /^E: take it/,
+  /^WASD: swim/, /^Hold Space to kick/, /^Hit the ends/, /^That one is in/, /^That is .* on the keyboard for your own/, /^Nothing had hold/, /^The bolt touches/, /^No power/, /^The breakers are fine/, /^You have /];
+const said = [];
+
 const pages = [];
 async function player(name, query = '', savedRoom = '') {
   const context = await browser.newContext({ viewport: { width: 480, height: 320 }, permissions: ['microphone'] });
@@ -106,6 +111,7 @@ async function player(name, query = '', savedRoom = '') {
   await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, body: '', contentType: 'text/css' }));
   const page = await context.newPage();
   page.on('pageerror', (err) => console.log(`  [${name} page error] ${err.message}`));
+  page.on('console', (msg) => { if (/^\[said\] /.test(msg.text())) said.push(`${name}: ${msg.text().slice(7)}`); });
   page.on('console', (msg) => { if (msg.type() === 'error' && !/avatar\.js|Failed to load resource/.test(msg.text())) console.log(`  [${name}] ${msg.text()}`); });
   await page.goto(base + query);
   await page.evaluate((n) => { localStorage.setItem('cf-name', n); }, name);
@@ -120,6 +126,8 @@ async function player(name, query = '', savedRoom = '') {
     requestAnimationFrame(frame);
     renderer.render = (...a) => { if (draws) render.apply(renderer, a); };
     ctx.multiplayer.setName(n);
+    const { onBanner } = ctx;
+    ctx.onBanner = (...text) => { console.log(`[said] ${text.filter(Boolean).join(' ')}`); onBanner(...text); };
     window.__way = (id) => ctx.level.entrances.find((e) => e.id === id);                      // a door or window
     window.__go = (pos) => { ctx.player.loco.teleport(pos.clone()); ctx.player.rig.position.copy(pos); }; // there, with whatever you're holding
     window.__hold = (it) => { it.heldBy = 'desktop'; it.resting = true; ctx.player.desktopHeld = it; };   // in your hands
@@ -479,8 +487,6 @@ try {
     const h = window.__ctx.level.director.attackers[0], { on, limbs } = h.climb;
     return h._wanted === 'Clamber' && on && h.position.y > 1 && limbs.every((l) => l.air || l.end.getWorldPosition(l.at.clone()).distanceTo(l.at) < 0.06);
   }, null, 'A Hollow that is after them comes up the back wall, and Cedar sees it holding on with hands and feet');
-  const told = (page) => get(page, () => /climbing up after you/.test(document.querySelector('#banner').textContent));
-  check(await told(cedar) && !await told(birch), 'Cedar is told, and nobody else');
   await waitFor(cedar, () => { const h = window.__ctx.level.director.attackers[0]; return h.aloft && h._wanted === 'Walk' && h.position.distanceTo(window.__ctx.player.headPos) < 3; }, null, 'It comes over the top at Cedar', 20000);
   await get(cedar, () => window.__ctx.level.hitMonster(0));
   await waitFor(cedar, () => window.__ctx.level.director.attackers[0]._wanted === 'Leap', null, "Cedar's hammer drives it off the roof");
@@ -507,7 +513,7 @@ try {
     h._setOut();
     h.gotIn = true;
     h._comeFrom(e.inside, e.center.clone().addScaledVector(e.normal, -4));
-    h._indoors(d._knows(h), e);
+    h._indoors();
   };
   await get(birch, letIn);
   await waitFor(cedar, () => { const h = window.__ctx.level.director.attackers[0]; return h.root.visible && ['inside', 'hunt'].includes(h.state); }, null, 'A Hollow is in the cabin, and Cedar sees it coming');
@@ -515,7 +521,7 @@ try {
   await waitFor(birch, (id) => window.__ctx.level.director.out.has(id), cedarId, 'With the lights on it gets hold of Cedar', 40000);
   await get(birch, () => window.__ctx.level.director.attackers[0].hide());
   await waitFor(cedar, () => window.__ctx.player.watching, null, "Cedar is dead, and Cedar's own game knows");
-  await waitFor(cedar, () => /YOU ARE DEAD/.test(document.querySelector('#banner').textContent), null, 'And says so');
+  await waitFor(cedar, () => /Until sunrise you can go about/.test(document.querySelector('#banner').textContent), null, 'And says what Cedar can do until morning');
   await cedar.waitForTimeout(500);
   check(!await get(birch, lost) && !await get(cedar, lost) && !await get(birch, () => window.__ctx.player.watching), 'Birch is alive, so the night goes on');
   await waitFor(birch, (id) => { const r = window.__ctx.net.remotes.get(id); return r.present && !r.avatar.visible; }, cedarId, "Birch doesn't see Cedar any more");
@@ -632,6 +638,9 @@ try {
   await birch.waitForTimeout(1600);
   await get(birch, () => window.__ctx.goLobby());
   await waitFor(cedar, () => !window.__ctx.level.director, null, 'Birch goes back to camp and Cedar comes along');
+
+  const others = said.filter((s) => !HOW.some((how) => how.test(s.slice(s.indexOf(': ') + 2))));
+  check(said.length > 5 && !others.length, `In all that time there was nothing to read but how something is done (${said.length} lines${others.map((s) => ` | ${s}`).join('')})`);
 } finally {
   await browser.close();
   await relay.close();

@@ -121,7 +121,7 @@ test('out where it is deep something has you by the ankle, until you kick free o
 });
 
 test('all you are told is how to swim and how to kick free, until you have done it once', async () => {
-  const kept = new Map();
+  const kept = new Map([['cabinFever.learned.v1', '["boards"]']]);
   globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
   try {
     for (const all of [[/^Pull the water back with your arms/, /^Kick free/], []]) {

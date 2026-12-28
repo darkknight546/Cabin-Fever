@@ -2,13 +2,14 @@
 // times in a row in the long game and five in the short one. And when the power fails. Plain logic, no
 // three.js, so it can be tested on its own.
 
+// hint: what to do about now, in the Y menu and on the page.
 export const PHASES = [
-  { id: 'day', name: 'Day', duration: 420, hint: 'Find planks and fishing rods in the supply crates out in the woods. The path leads to the lake.' },
-  { id: 'dusk', name: 'Dusk', duration: 90, hint: 'Last light. Board up the cabin.' },
-  { id: 'nightfall', name: 'Nightfall', duration: 90, hint: 'Strange noises and sightings begin.' },
-  { id: 'midnight', name: 'Midnight', duration: 150, hint: 'It is testing your defenses.' },
-  { id: 'deepnight', name: 'Deep night', duration: 150, hint: 'Power failures. False alarms. It wants in.' },
-  { id: 'sunrise', name: 'Sunrise', duration: 0, hint: 'You survived the night.' },
+  { id: 'day', name: 'Day', duration: 420, hint: 'Planks and fishing rods are in the orange crates out in the woods. The path leads to the lake.' },
+  { id: 'dusk', name: 'Dusk', duration: 90, hint: 'Board up the windows and throw the bolts on the doors.' },
+  { id: 'nightfall', name: 'Nightfall', duration: 90, hint: 'Clamp the big flashlight to a window sill. Its flash drives off a Hollow at that window.' },
+  { id: 'midnight', name: 'Midnight', duration: 150, hint: 'Where a board has come off a window, nail up a new one.' },
+  { id: 'deepnight', name: 'Deep night', duration: 150, hint: 'A good blow with the hammer drives off what has got in.' },
+  { id: 'sunrise', name: 'Sunrise', duration: 0, hint: '' },
 ];
 const ORDER = PHASES.map((p) => p.id);
 

@@ -412,7 +412,7 @@ export class LobbyLevel extends Level {
       'Hollows come through the windows. The big flashlight clamps onto any sill: pull its trigger, and the flash sends them running.',
       'From night 3 the crawler picks the locks on the doors. Throw the bolt again, or flick the switch by the door while it has hold of the lock. If the door gives, shove it shut.',
       'If the lights die, follow the glowing wire from behind the cabin to the generator, take hold of its lever and pull it all the way down. The woods are pitch dark: shake your flashlight to power it. And never run for long: in the end the Stilt hears it, and then nothing stops it.',
-      `A run is ${nightsIn(1)} long nights or ${nightsIn(0.5)} short ones in the same cabin. If one gets in it hunts you until sunrise, up on the roof too, but never down the path. Whoever it catches is dead until then, and only the dead can hear them. When everyone is dead, the night is lost.`,
+      `A run is ${nightsIn(1)} long nights or ${nightsIn(0.5)} short ones in the same cabin. If one gets in it hunts you, up on the roof too, but never down the path. Shut it out again and it has to break in once more before it comes after you outside. Whoever it catches is dead until sunrise, and only the dead can hear them. When everyone is dead, the night is lost.`,
       'To begin, throw the log or the sticks into the fire.',
     ]);
     sheet(-0.318, 0.578, 0.595, 0.48, 'THE LAKE', [
@@ -480,8 +480,6 @@ export class LobbyLevel extends Level {
     const at = new THREE.Vector3(FIRE.x, 0.5, FIRE.z);
     this.ctx.sfx.play('fire_catch', at, { volume: 1 });
     this.ctx.sfx.play('fire_crackle', at, { volume: 0.9 });
-    const sub = opt.carry ? `Night ${loadProgress().night}. The fire takes it.` : 'The fire takes it. Night is coming.';
-    this.ctx.player.banner(opt.title, sub, '#ffd9a8');
     return true;
   }
 
@@ -542,8 +540,8 @@ export class LobbyLevel extends Level {
   }
 
   statusLines() {
-    if (this.chosen) return ['Campfire', OPTIONS[this.chosen.id].title, 'Night is coming...'];
-    return ['Campfire', 'Throw the log into the fire', `for ${nightsIn(1)} long nights, or the sticks for ${nightsIn(0.5)} short ones`];
+    if (this.chosen) return ['Campfire', OPTIONS[this.chosen.id].title, ''];
+    return ['Campfire', 'Throw the log into the fire', `The log is for ${nightsIn(1)} long nights, the sticks are for ${nightsIn(0.5)} short ones.`];
   }
 
   dispose(scene) {
