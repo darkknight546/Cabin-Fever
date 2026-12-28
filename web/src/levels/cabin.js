@@ -660,8 +660,9 @@ export class CabinLevel extends Level {
   _lamps(b) {
     this.lamps = [];
     const beam = H - 0.2, S = solids(b, this);
-    for (const x of [-2.6, 2.6]) {
-      const y = 2.16, z = 0.0;
+    // (One towards the back and one towards the front: in line with the stone in the middle, neither would light either side of that.)
+    for (const [x, z] of [[-2.6, -1.3], [2.6, 1.3]]) {
+      const y = 2.16;
       b.add('paint', new THREE.CylinderGeometry(0.005, 0.005, beam - (y + 0.13), 3), xform([x, (beam + y + 0.13) / 2, z]), 0x141414);
       S.round('paint', 0.02, 0.02, 0.04, xform([x, y + 0.13, z]), 0x1e1e1e, 6);
       S.round('paint', 0.16, 0, 0.1, xform([x, y + 0.06, z]), 0x30443a, 12); // enamel shade

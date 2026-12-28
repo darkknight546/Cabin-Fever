@@ -199,7 +199,7 @@ export class CabinMirror {
 
     // Look and lights.
     d._applyLook();
-    level.setLamps(d.powerOn && c.state !== 'won', d.flicker);
+    level.setLamps(d.powerOn, d.flicker);
 
     // Doors glide to where the host has them (except one you're swinging yourself).
     level.entrances.forEach((e, ei) => {

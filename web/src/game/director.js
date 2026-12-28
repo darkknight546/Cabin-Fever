@@ -429,6 +429,7 @@ export class Director {
     this._ambience();
     this.out.clear(); // everyone is back
     this.raging = false;
+    this.flicker = 0;
     for (const c of this.creatures) c.leave(); // back to wherever they came from, on foot
     this.level.spiders.leave();
     this.teammate.group.visible = false;
@@ -475,7 +476,7 @@ export class Director {
       // Sunrise: the light comes up while they go. Then on to the next day, or back to camp.
       this.sunriseT = Math.min(1, this.sunriseT + dt / 6);
       this._applyLook();
-      this.level.setLamps(false);
+      this.level.setLamps(this.powerOn); // (they're on by day as well: going out now, they'd leave the room darker than it was)
       this._monsters(dt);
       if (this.endTimer >= 0) {
         this.endTimer -= dt;

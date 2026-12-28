@@ -157,7 +157,7 @@ test('at night the woods are all but black, except for the cable to follow; roun
 });
 
 test('it gets light towards the end of the night, and at sunrise it stays that way', async () => {
-  const g = await game({ night: 2 }), { director, ctx } = g, { clock } = director, light = () => director.hemi.intensity * PS1.uniforms.uShade.value.x + ctx.scene.background.r;
+  const g = await game({ night: 2 }), { director, ctx } = g, { clock } = director, light = () => director.hemi.intensity * PS1.uniforms.uShade.value.x + ctx.scene.background.r + g.level.lamps[0].light.intensity;
   g.quiet('deepnight');
   g.step(1);
   const dark = light();
@@ -165,7 +165,7 @@ test('it gets light towards the end of the night, and at sunrise it stays that w
   let was = 0, falls = 0;
   g.step(72 * 9, () => { const now = light(); falls = Math.max(falls, was - now); was = now; });
   assert.equal(clock.state, 'won');
-  assert.ok(was > dark * 3, `${dark.toFixed(2)} at night, ${was.toFixed(2)} at sunrise`);
+  assert.ok(was > dark + 0.8, `${dark.toFixed(2)} at night, ${was.toFixed(2)} at sunrise`);
   assert.ok(falls < 0.01, `it never gets darker again (by ${falls.toFixed(2)})`);
 });
 
