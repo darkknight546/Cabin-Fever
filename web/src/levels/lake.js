@@ -13,7 +13,7 @@ import { tex } from './common.js';
 import { Batch, box, log, xform, seeded, solids, noiseColors, projectUV, between } from './build.js';
 import { GroundCollider } from '../collision.js';
 import {
-  WATER, LAKE, CELL, HOLE, DOCK, DOCK_YAW, LADDER, PATH_WIDE,
+  WATER, LAKE, CELL, HOLE, DOCK, DOCK_SIGN, DOCK_YAW, LADDER, PATH_WIDE,
   fromBank, bankAt, bedAt, onDock, hasDock, overLake, lakePath,
 } from './lake-layout.js';
 import { PORCH } from './cabin-build.js';
@@ -29,6 +29,7 @@ const MIST = { long: 8, short: 8, high: 8.5, thick: 0.8 }; // how far past the b
 const MURK = { lost: 0.31, dark: 0.16 }; // how fast things get lost in the water, and how fast the light goes, per metre
 const NEAR = 30;            // from this near to the bank you can see into the water
 const DEEP_SIGHT = 15;      // and under it nothing is to be seen any further off than this
+const MIST_SIGHT = 24;      // nor in the thick of the mist than this
 // The colours of it by day and in the dead of night, as they're seen on the screen: the mist, and the water just under the surface.
 const COLOR = {
   mist: [new THREE.Color().setRGB(0.5, 0.545, 0.49), new THREE.Color().setRGB(0.062, 0.088, 0.078)],
@@ -243,8 +244,7 @@ export class Lake {
     signpost(b, level, this.group, { x: px - 1.75, z: pz + 0.3, yaw: Math.atan2(px - qx, pz - qz) + 0.25 }, {
       wide: 0.62, tall: 0.34, high: 0.82, lines: [{ text: '\u2190 LAKE', y: 0.33, size: 0.36 }, { text: 'be back before dark', y: 0.76, size: 0.2, color: '#a03a28', font: '"Comic Sans MS", "Chalkboard SE", cursive', tilt: -0.03 }],
     });
-    const [sx, sz] = onDock(DOCK.from - 1.1, 1.75);
-    signpost(b, level, this.group, { x: sx, z: sz, yaw: DOCK_YAW - 0.35 }, {
+    signpost(b, level, this.group, { x: DOCK_SIGN[0], z: DOCK_SIGN[1], yaw: DOCK_YAW - 0.35 }, {
       wide: 0.78, tall: 0.5, high: 0.86, lean: 0.08, lines: [{ text: 'MERCY LAKE', y: 0.2, size: 0.21 }, { text: 'NO SWIMMING', y: 0.5, size: 0.22 }, { text: 'they are not asleep', y: 0.83, size: 0.15, color: '#a03a28', font: '"Comic Sans MS", "Chalkboard SE", cursive', tilt: 0.03 }],
     });
   }
@@ -390,7 +390,7 @@ export class Lake {
     this.wet = d > 0 && eye.y < WATER;
     if (!seen) return fogFar;
     this.drowned.draw(eye, dir, this.wet);
-    fogFar = min(fogFar, this.wet ? DEEP_SIGHT : lerp(fogFar, 24, smooth(this.inMist, 0.25, 0.6)));
+    fogFar = min(fogFar, this.wet ? DEEP_SIGHT : lerp(fogFar, MIST_SIGHT, smooth(this.inMist, 0.25, 0.6)));
     const bed = this.wet ? 26 : fogFar; // (its edge would show: it's darker down there than straight ahead)
     for (const t of this.tiles) { const { center, radius } = t.geometry.boundingSphere; t.visible = hypot(center.x - eye.x, center.z - eye.z) - radius < bed; }
 
