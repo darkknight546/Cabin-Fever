@@ -7,10 +7,14 @@
 //
 // Out of breath by day you wake up washed ashore. By night you're dead until sunrise.
 //
+// None of that is written out in front of you: you hear it, see it and feel it. All you're told is how to swim and
+// how to kick, until you've done it once (lessons.js).
+//
 // Of the others in there you hear and see what your own headset makes of where their heads are.
 import * as THREE from 'three';
 import { WATER, DOCK, fromBank, bedAt, overLake, onDock } from '../levels/lake-layout.js';
 import { isNight } from './round.js';
+import { knows, learned } from './lessons.js';
 
 const { min, max, hypot, random, PI, sin, cos } = Math;
 const smooth = THREE.MathUtils.smoothstep, clamp = THREE.MathUtils.clamp;
@@ -29,7 +33,7 @@ const GRIP = { pull: 3.2, days: 3.4, kick: 1.7, kicks: { day: 3, night: 7 }, bac
 const DROWNS = 1.6;           // seconds it takes to go black
 const LATE = 3;               // ...and how long you wait for word from whoever runs the game that you're dead
 const BUBBLES = 48, BUBBLE = 0x9fc4b4;
-const PALE = '#9fd8c4', RED = '#ff5040';
+const PALE = '#9fd8c4';
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
@@ -52,7 +56,8 @@ export class Swim {
     this.late = 0;
     this.kicking = [false, false];
     this.loud = {};         // how loud each of the sounds that go on all the time is
-    this.told = new Set();
+    this.told = new Set();  // how to do what, this match
+    this.swum = 0;          // seconds you've pulled yourself through it
     this.others = new Map(); // whoever else is in it, by their id: {at, soaked, under: for how long, next: seconds till you hear them again}
     this._bubbles();
   }
@@ -81,14 +86,13 @@ export class Swim {
     player.murk = alive && this.under ? smooth(SHORT - this.air, 0, SHORT) * 0.82 : max(0, player.murk - dt * 0.8);
   }
 
-  /** Something said to you alone, once. */
-  _tell(key, text, color = PALE) {
-    if (this.told.has(key)) return;
-    this.told.add(key);
-    this._say('', text, color);
+  /** How something is done, said to you alone: once a match, until you know. hands: in a headset, keys: at a keyboard. */
+  _teach(what, hands, keys) {
+    if (this.told.has(what) || knows(what)) return;
+    this.told.add(what);
+    const { player, renderer } = this.level.ctx;
+    this.level.forYou(() => player.banner('', renderer?.xr?.isPresenting ? hands : keys, PALE));
   }
-
-  _say(...words) { this.level.forYou(() => this.level.ctx.player.banner(...words)); }
 
   // ---------- in and out of it ----------
 
@@ -109,13 +113,13 @@ export class Swim {
       }
     }
     if (next.cough > 0 && (next.cough -= dt) <= 0) sfx.play('cough', eye, { volume: 0.7 });
+    const arms = player.loco.strokes.some((s) => s > 0.7), pace = hypot(v.x, v.z);
     if (!player.watching) {
-      if (this.under) this._tell('under', 'Do not breathe in. Pull with your arms to swim, and get out.');
-      else if (this.inIt > 7) this._tell('cloak', 'Your cloak is drinking the water. It is getting heavy.');
+      if (this.under) this._teach('swim', 'Pull the water back with your arms to swim. Push it down to come up.', 'WASD: swim. Space: come up.');
+      if (soaked > 0.6 && (arms || player.keys.has('Space')) && (this.swum += dt) > 3) learned('swim');
     }
     // Wading along, and pulling yourself through it.
     if (soaked < 0.02 || this.under) return;
-    const arms = player.loco.strokes.some((s) => s > 0.7), pace = hypot(v.x, v.z);
     next.stroke -= dt * (arms ? 1.1 : soaked < 0.6 ? min(2, pace * 0.9) : 0);
     if (next.stroke > 0) return;
     next.stroke = rand(0.7, 1.1);
@@ -172,7 +176,6 @@ export class Swim {
       sfx.play('bubbles', mouth, { volume: 0.5, rate: rand(0.85, 1.15), wet: true });
       this._burst(mouth, short ? 10 : 6);
     }
-    if (this.air < 0.3) this._tell('air', 'You are out of breath!', '#ff8a70');
     if (this.air > 0) return;
     this.air = 0;
     this.drowning = dt;
@@ -194,7 +197,6 @@ export class Swim {
     const { player, sfx } = this.level.ctx, [x, z] = onDock(DOCK.from - 1.3, -0.5);
     player.teleport(new THREE.Vector3(x, 0, z));
     this.level.forYou(() => player.fadeTo(0, 2.4));
-    this._say('YOU WAKE UP ON THE BANK', 'Something let go of you. This time.', PALE);
     sfx.play('cough', player.headPos, { volume: 0.9 });
   }
 
@@ -211,7 +213,7 @@ export class Swim {
       sfx.play('under_scream', feet(1.4), { wet: true, volume: 1.2 });
       sfx.play('splash_in', eye, { volume: 0.8 });
       this._burst(feet(0.8), 24);
-      this._say('', 'Something has you by the ankle! Kick free of it: hard strokes with your arms!', RED);
+      this._teach('kick', 'Kick free: hard strokes with your arms!', 'Hold Space to kick free!');
       return;
     }
     // Each time a hand gets going, hard, it's a kick. (On a keyboard: keep hold of Space.)
@@ -223,6 +225,7 @@ export class Swim {
     if ((hold.felt -= dt) <= 0) { hold.felt = 0.12; for (const h of player.hands) player.buzz(h, 0.35 + 0.4 * random(), 60); }
     if (kicks >= 1) { sfx.play('under_chain', feet(1.5), { wet: true, volume: 0.9, rate: rand(1, 1.3) }); for (const h of player.hands) player.buzz(h, 1, 90); }
     if (hold.kicks > 0 && deep > DEEP * 0.6 && (this.atNight || hold.t < GRIP.days)) return;
+    if (hold.kicks <= 0) learned('kick');
     this.held = null;
     this.next.grab = rand(...GRIP.back);
     this._burst(feet(1), 20);

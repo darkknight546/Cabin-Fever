@@ -81,7 +81,6 @@ test('out of breath by day: it goes black, and you wake up on the bank', async (
   assert.ok(n * DT > BREATH - 1 && n * DT < BREATH + 4, `${(n * DT).toFixed(1)} s`);
   assert.ok(fromBank(player.headPos.x, player.headPos.z) < -0.5, 'on dry land');
   assert.ok(player.headPos.distanceTo(from) > 10);
-  assert.ok(g.told.some((t) => /WAKE UP ON THE BANK/.test(t)));
   assert.equal(level.director.clock.state, 'running');
   g.step(seconds(3));
   assert.ok(player.fade.material.opacity < 0.05, 'you can see again');
@@ -97,7 +96,6 @@ test('out of breath by night you are dead: alone, that is the end of it', async 
   assert.equal(level.director.clock.state, 'lost');
   assert.match(level.director.clock.lostReason, /lake/);
   g.step(seconds(8)); // ...and nothing about it wakes you up again
-  assert.ok(!g.told.some((t) => /WAKE UP/.test(t)));
   assert.ok(!level.swim.under);
 });
 
@@ -110,7 +108,6 @@ test('out where it is deep something has you by the ankle, until you kick free o
   s.dread = 0.9; s.next.grab = 0.2;
   g.step(seconds(0.6));
   assert.ok(s.held && level.swim.water.pull > 1);
-  assert.ok(g.told.some((t) => /by the ankle/.test(t)));
   const y = player.headPos.y;
   g.step(seconds(1));
   assert.ok(player.headPos.y < y - 0.5, `down you go: ${(y - player.headPos.y).toFixed(2)} m in a second`);
@@ -121,6 +118,35 @@ test('out where it is deep something has you by the ankle, until you kick free o
     return !s.held;
   });
   assert.ok(!s.held && pulls * DT < 9, `free after ${(pulls * DT).toFixed(1)} s of it`);
+});
+
+test('all you are told is how to swim and how to kick free, until you have done it once', async () => {
+  const kept = new Map();
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
+  try {
+    for (const all of [[/^Pull the water back with your arms/, /^Kick free/], []]) {
+      const g = await game({ seed: 5 }), { player, told, level: { swim: s } } = g;
+      g.quiet('midnight');
+      told.length = 0;
+      g.stand(out(21, 2, WATER - 0.3), YAW);
+      s.next.grab = 1e9;
+      swim(g, 9);
+      s.dread = 0.9; s.next.grab = 0.2;
+      g.step(seconds(0.6));
+      assert.ok(s.held);
+      g.step(seconds(12), (i) => {
+        const k = 0.5 + 0.5 * cos(i * DT * 2 * PI * 1.6);
+        for (const [name, side] of [['left', -0.3], ['right', 0.3]]) g.palm(name, player.loco.root.clone().add(V(side, 0.05 + 0.75 * k, -0.25)));
+        return !s.held;
+      });
+      assert.ok(!s.held);
+      s.next.grab = 1e9;
+      g.step(seconds(BREATH - 2), () => s.air < 0.1); // (nor that you're out of breath)
+      assert.ok(s.air < 0.1);
+      assert.equal(told.length, all.length, told.join(' | '));
+      all.forEach((what, i) => assert.match(told[i], what));
+    }
+  } finally { delete globalThis.localStorage; }
 });
 
 test('nothing gets you in the shallows, and the dread goes again on land', async () => {
