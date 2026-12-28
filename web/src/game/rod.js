@@ -13,10 +13,11 @@ import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { loadProp } from '../models.js';
 import { Grabbable } from './items.js';
-import { KINDS, LOOKS } from './fish.js';
+import { LOOKS } from './fish.js';
 import { fetchFish } from './fish-models.js';
 import { WATER, fromBank, bedAt, hasDock } from '../levels/lake-layout.js';
 import { isNight } from './round.js';
+import { knows, learned } from './lessons.js';
 
 export const RODS = 4;
 const { min, max, abs, sin, cos, exp, sqrt, hypot, atan2, floor, PI } = Math, random = () => Math.random(); // (looked up each time: a test can load the dice)
@@ -46,7 +47,8 @@ const CRANK_REACH = 0.13, CRANK_SLIPS = 0.34;
 const SEEN = [8.5, 15];      // metres off that you begin to lose sight of the red of the float in the mist, and that you have
 const SPOTS = 15;            // points along the line that's drawn
 const THICK = 0.0011, THIN = 0.0006; // half as wide as it is, and at least this much for each metre that it's away from you
-const PALE = '#9fd8c4', RED = '#ff5040';
+const NEAR = 7;              // metres from the water that you're told how to cast it
+const PALE = '#9fd8c4';
 
 /**
  * What lives in the lake, in the order of KINDS (fish.js): how likely it is to take the hook by day and by night, how
@@ -186,7 +188,7 @@ export class Fishing {
     this.level = level;
     this.rods = Array.from({ length: RODS }, (_, i) => new Rod(level, i));
     this.time = 0;
-    this.said = new Set();
+    this.said = new Set();   // how to do what, this match (lessons.js)
     this.running = 0;        // how loud the reel runs
     this.heavy = 40;         // seconds till something else than a fish could be on the hook
   }
@@ -224,7 +226,7 @@ export class Fishing {
   /** One in your own hands. */
   _mine(rod, hand, dt) {
     const { player } = this.level.ctx, held = player.frozen ? 0 : hand ? hand.trigger : player.keys.has('KeyF') ? 1 : 0, squeeze = held > 0.5, began = squeeze && !rod.squeezed, ended = !squeeze && rod.squeezed;
-    this._say('take', hand ? 'Hold the trigger, swing the rod, and let go to cast it.' : 'F: cast it where you look.');
+    if (rod.mode === 'in' && fromBank(player.headPos.x, player.headPos.z) > -NEAR) this._teach('cast', 'Hold the trigger, swing the rod, and let go to cast it.', 'F: cast it where you look.');
     rod.told = null;
     rod._tip(rod.tip);
     // How fast you're moving the tip about (not how fast you are).
@@ -234,7 +236,7 @@ export class Fishing {
     rod.runs = 0;
     if (rod.snapped > 0) rod.snapped -= dt;
     // Whoever has taken it off the hook has it now.
-    if (rod.fish && rod.fish.heldBy !== 'line') { rod.fish = null; this._windIn(rod); this.level.ctx.sfx.play('fish_wet', rod.end, { volume: 0.7 }); }
+    if (rod.fish && rod.fish.heldBy !== 'line') { if (player.hands.some((h) => h.held === rod.fish)) learned('unhook'); rod.fish = null; this._windIn(rod); this.level.ctx.sfx.play('fish_wet', rod.end, { volume: 0.7 }); }
 
     if (rod.mode === 'in' && hand && began && rod.snapped <= 0) { rod.mode = 'armed'; this._buzz(rod, 0.25, 30); this._sfx('reel_click', rod.tip, 0.5); }
     if (rod.mode === 'armed' && ended) this._cast(rod);
@@ -343,7 +345,8 @@ export class Fishing {
     this._sfx('plop', rod.end, clamp(0.35 + hard * 0.09, 0.4, 1), { near: 3 });
     this.level.lake.ring(rod.end.x, rod.end.z, 1);
     rod.wait = rand(...WAITS);
-    this._say('wait', 'Wait. When the float goes under, pull the rod up!');
+    learned('cast');
+    this._teach('hook', 'When the float goes under, pull the rod up.', 'When the float goes under, F: pull the rod up.');
   }
 
   // ---------- reeling in ----------
@@ -435,7 +438,6 @@ export class Fishing {
       rod.drag = new THREE.Vector3(sin(a), 0, cos(a));
       this._sfx('plop', p, 0.9, { rate: 0.75, near: 3 });
       this.level.lake.ring(p.x, p.z, 1);
-      this._say('bite', 'Pull up!', RED);
       return;
     }
     if ((rod.wait -= dt * (this.atNight ? 1.25 : 1)) > 0) return;
@@ -462,7 +464,8 @@ export class Fishing {
     this._buzz(rod, 1, 180);
     this._sfx('plop', rod.end, 1, { rate: 0.6, near: 3 });
     this.level.lake.ring(rod.end.x, rod.end.z, 1);
-    this._say('hooked', this.level.ctx.renderer?.xr?.isPresenting ? 'It is on! Turn the crank with your other hand, or hold the trigger. When it pulls, let it run.' : 'It is on! Hold F to reel it in. When it pulls, let it run.', RED);
+    learned('hook');
+    this._teach('reel', 'Turn the crank with your other hand, or hold the trigger. When it pulls, let it run.', 'Hold F to reel it in. When it pulls, let it run.');
   }
 
   /** (A guest's game: here's the one the host has given you. Is there still a line it's on?) */
@@ -525,7 +528,7 @@ export class Fishing {
     this._sfx('line_snap', rod.tip, 1);
     this._buzz(rod, 1, 160);
     rod.whip.multiplyScalar(-2);
-    if (rod.catch?.kind >= 0) this._say('snap', 'The line broke. Do not reel while it pulls.');
+    if (rod.catch?.kind >= 0) this._teach('slack', 'Stop reeling while it pulls, or the line breaks.');
     this._letSlip(rod);
     this._windIn(rod);
     rod.snapped = 2.2; // (you tie on another)
@@ -557,8 +560,9 @@ export class Fishing {
     this._sfx('fish_soul', p, 0.8, { near: 1.5 });
     this.level.lake.ring(p.x, p.z, 1);
     this._buzz(rod, 0.8, 150);
-    const name = KINDS[c.kind]?.name;
-    this._say(`up${c.kind}`, this.level.ctx.renderer?.xr?.isPresenting ? `You have caught ${name}. Take it off the hook with your other hand.` : `You have caught ${name}. E: take it off the hook.`);
+    learned('reel');
+    if (this.said.has('slack')) learned('slack');
+    this._teach('unhook', 'Take it off the hook with your other hand.', 'E: take it off the hook.');
   }
 
   /** It hangs there, and doesn't want to. */
@@ -609,6 +613,7 @@ export class Fishing {
     const rod = player.desktopHeld;
     if (rod?.kind !== 'rod' || rod.mode !== 'up' || !rod.fish) return false;
     const { fish } = rod;
+    learned('unhook');
     rod.fish = null;
     this._windIn(rod);
     player.desktopHeld = fish;
@@ -696,10 +701,12 @@ export class Fishing {
 
   // ---------- what you're told, hear and feel ----------
 
-  _say(key, text, color = PALE) {
-    if (this.said.has(key)) return;
-    this.said.add(key);
-    this.level.forYou(() => this.level.ctx.player.banner('', text, color));
+  /** How something is done, said to you alone: once a match, until you've done it. hands: in a headset, keys: at a keyboard. */
+  _teach(what, hands, keys = hands) {
+    if (this.said.has(what) || knows(what)) return;
+    this.said.add(what);
+    const { player, renderer } = this.level.ctx;
+    this.level.forYou(() => player.banner('', renderer?.xr?.isPresenting ? hands : keys, PALE));
   }
   _sfx(name, at, volume = 1, opts = {}) { this.level.ctx.sfx.play(name, at, { volume, ...opts }); }
   _buzz(rod, strength, ms) { const h = this._in(rod); if (h && h !== true) this.level.ctx.player.buzz(h, strength, ms); }

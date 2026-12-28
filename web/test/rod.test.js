@@ -59,7 +59,7 @@ test('the float goes where you swing the rod to: out into the mist, not out of s
 });
 
 test('something tries the hook, takes it, and is on if you pull up then and there', async () => {
-  const g = await angler(), { rod, level, player, told } = g;
+  const g = await angler(), { rod, level, player } = g;
   g.cast();
   const t = g.bite();
   assert.ok(t > WAITS[0] - 1 && t < WAITS[1] + 9, `after ${t.toFixed(0)} s`);
@@ -76,7 +76,6 @@ test('something tries the hook, takes it, and is on if you pull up then and ther
   assert.ok(fish.caught && fish.heldBy === 'line' && fish.object.visible && level.fish.all.includes(fish));
   assert.ok(g.play() < 40);
   assert.equal(rod.mode, 'up', 'out of the water it comes');
-  assert.ok(told.some((s) => s.includes(KINDS[fish.species].name)), 'and you are told what it is');
   g.step(120);
   assert.ok(fish.object.position.y > WATER + 0.3 && fish.object.position.distanceTo(rod.tip) < 0.9, 'there it hangs');
   assert.ok(g.unhook() === fish && player.left.held === fish, 'your other hand has it');
@@ -92,6 +91,39 @@ test('something tries the hook, takes it, and is on if you pull up then and ther
   fish.resting = false;
   g.step(200);
   assert.ok(!fish.caught && !fish.object.visible, 'back where it came from');
+});
+
+test('all you are told is how it is done, near the water, and each thing only until you have done it', async () => {
+  const kept = new Map(), lines = (g) => g.told.filter((s) => !/^[A-Z]{3}/.test(s)); // (the parts of the day have titles)
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
+  try {
+    for (const all of [[/^Hold the trigger, swing the rod/, /^When the float goes under/, /^Turn the crank/, /^Take it off the hook/], []]) {
+      const g = await angler(), { rod } = g;
+      g.cast();
+      rod.wait = 0.3;
+      g.bite();
+      g.step(15);
+      g.yank();
+      g.play();
+      assert.equal(rod.mode, 'up');
+      g.step(30);
+      g.unhook();
+      g.step(3);
+      const said = lines(g);
+      assert.equal(said.length, all.length, said.join(' | '));
+      all.forEach((what, i) => assert.match(said[i], what));
+    }
+    kept.clear();
+    const g = await game({ seed: 5 }), rod = g.level.fishing.rods[0];
+    g.quiet('day');
+    g.stand(V(0, 1.2, 9));
+    rod.object.visible = true;
+    rod.object.position.copy(g.player.right.position);
+    g.squeeze('right');
+    assert.ok(g.player.right.held === rod);
+    g.step(100);
+    assert.deepEqual(lines(g), [], 'nothing about it at the cabin');
+  } finally { delete globalThis.localStorage; }
 });
 
 test('a strong one breaks the line if you just go on reeling, and not if you let it run', async () => {

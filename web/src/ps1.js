@@ -77,15 +77,15 @@ export function openSky() {
 }
 
 const _e = new THREE.Vector3(), _d = new THREE.Vector3();
-/** How much of what's at b you'd see from a, through the mist between them: 1 all of it, 0 nothing. (The same sum as in the shader.) */
-export function throughMist(a, b) {
-  if (!(uniforms.uMist.value > 0)) return 1;
+/** How much of what's at b you'd see from a, through the mist between them: 1 all of it, 0 nothing. (The same sum as in the shader.) thick: how thick it is, if not as it's drawn. */
+export function throughMist(a, b, thick = uniforms.uMist.value) {
+  if (!(thick > 0)) return 1;
   const e = _e.copy(a).sub(uniforms.uMistAt.value).applyMatrix3(uniforms.uMistTo.value), d = _d.copy(b).sub(a), far = d.length();
   d.applyMatrix3(uniforms.uMistTo.value);
   const A = d.dot(d), B = e.dot(d), C = e.dot(e) - 1, D = B * B - A * C;
-  if (D <= 0 || A < 1e-12) return A < 1e-12 && far > 0 ? Math.exp(uniforms.uMist.value * Math.min(0, C) * far) : 1;
+  if (D <= 0 || A < 1e-12) return A < 1e-12 && far > 0 ? Math.exp(thick * Math.min(0, C) * far) : 1;
   const clamp = (t) => Math.min(1, Math.max(0, t)), t0 = clamp((-B - Math.sqrt(D)) / A), t1 = clamp((-B + Math.sqrt(D)) / A);
-  return Math.exp(-uniforms.uMist.value * far * (-C * (t1 - t0) - B * (t1 * t1 - t0 * t0) - A * (t1 ** 3 - t0 ** 3) / 3));
+  return Math.exp(-thick * far * (-C * (t1 - t0) - B * (t1 * t1 - t0 * t0) - A * (t1 ** 3 - t0 ** 3) / 3));
 }
 /** How thick the mist is right here: 0 none, 1 as in the middle of the lake. */
 export function mistAt(p) {

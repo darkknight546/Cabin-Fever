@@ -23,12 +23,12 @@ export const LOOKS = 16;   // how many ways there are to be one kind: a bit bigg
  * lies on its back (a ray), all the others lie on their side.
  */
 export const KINDS = [
-  { id: 'mourner', name: 'the Mourner', size: [0.14, 0.25, 0.53] },          // a carp with a weeping face, and hands for fins
-  { id: 'gullet', name: 'the Gullet', size: [0.15, 0.23, 0.56] },            // all teeth, and somebody looking out of its throat
-  { id: 'veil', name: 'the Veil', size: [0.44, 0.12, 0.68], flat: true },    // a ray, and all of its belly a face
-  { id: 'wick', name: 'the Wick', size: [0.2, 0.24, 0.38] },                 // what glows in front of its mouth is a little person
-  { id: 'choir', name: 'the Choir', size: [0.12, 0.13, 0.79] },              // an eel, blind, with mouths all along it
-  { id: 'vessel', name: 'the Vessel', size: [0.14, 0.2, 0.34] },             // swollen: there's somebody in there, and they're pushing
+  { id: 'mourner', size: [0.14, 0.25, 0.53] },               // a carp with a weeping face, and hands for fins
+  { id: 'gullet', size: [0.15, 0.23, 0.56] },                // all teeth, and somebody looking out of its throat
+  { id: 'veil', size: [0.44, 0.12, 0.68], flat: true },      // a ray, and all of its belly a face
+  { id: 'wick', size: [0.2, 0.24, 0.38] },                   // what glows in front of its mouth is a little person
+  { id: 'choir', size: [0.12, 0.13, 0.79] },                 // an eel, blind, with mouths all along it
+  { id: 'vessel', size: [0.14, 0.2, 0.34] },                 // swollen: there's somebody in there, and they're pushing
 ];
 
 const LAST = 0.06;    // how much life there always is in one

@@ -30,6 +30,7 @@ const MURK = { lost: 0.31, dark: 0.16 }; // how fast things get lost in the wate
 const NEAR = 30;            // from this near to the bank you can see into the water
 const DEEP_SIGHT = 15;      // and under it nothing is to be seen any further off than this
 const MIST_SIGHT = 24;      // nor in the thick of the mist than this
+const HIDDEN = 0.12;        // less of something than this comes through the mist: you can't make it out
 // The colours of it by day and in the dead of night, as they're seen on the screen: the mist, and the water just under the surface.
 const COLOR = {
   mist: [new THREE.Color().setRGB(0.5, 0.545, 0.49), new THREE.Color().setRGB(0.062, 0.088, 0.078)],
@@ -66,6 +67,7 @@ export class Lake {
     this.burning = 1;     // how brightly the lantern does
     this.wet = false;     // your head is under water
     this.inMist = 0;      // how deep in the mist you are, 0 to 1
+    this.thick = MIST.thick; // and how thick it is just now
     this._bed();
     this._way(b);
     this._dock();
@@ -359,6 +361,7 @@ export class Lake {
     const flicker = (0.82 + 0.1 * sin(this.time * 9.1) * sin(this.time * 3.7) + 0.08 * Math.random()) * (1 - 0.55 * this.haunts.hush); // (it burns low when there's something out there)
     this.burning = flicker;
     this.shine.value.w = flicker * lerp(0.35, 1, this.level.director.dark);
+    this.thick = MIST.thick * lerp(1, 1.15, this.level.director.dark) * (0.94 + 0.16 * sin(this.time * 0.05) * sin(this.time * 0.033 + 2)); // (it comes and goes)
     this.ringNow.value = this.time;
     this.rings.visible = this.time < this.ringsTill;
     this.flame.material.color.setRGB(1 * flicker, 0.5 * flicker, 0.16 * flicker);
@@ -377,13 +380,16 @@ export class Lake {
     return true;
   }
 
+  /** Does the mist hide what's there from somebody whose eyes are here? (Anybody's: it's the same mist for all of them.) */
+  hides(eyes, at) { return PS1.throughMist(eyes, at, this.thick) < HIDDEN; }
+
   /** Just before each frame is drawn: what of it you could see, and what you see it through. dir: where you look (null: all round). Returns how far off you can still make anything out. */
   draw(eye, dir, fogFar) {
     const { uMist, uWater, uMurk } = PS1.uniforms, scene = this.level.ctx.scene, dark = this.level.director.dark;
     const out = hypot(eye.x - LAKE.x, eye.z - LAKE.z) - LAKE.long - MIST.long; // metres till the mist, or less
     const seen = out < fogFar;
     this.group.visible = seen;
-    uMist.value = seen ? MIST.thick * lerp(1, 1.15, dark) * (0.94 + 0.16 * sin(this.time * 0.05) * sin(this.time * 0.033 + 2)) : 0; // (it comes and goes)
+    uMist.value = seen ? this.thick : 0;
     this.inMist = seen ? PS1.mistAt(eye) : 0;
     // Where you can look into the water, it's told how; anywhere else there could be a cellar at that depth.
     const d = seen ? fromBank(eye.x, eye.z) : -Infinity;
