@@ -24,21 +24,23 @@ the microphone and connections to other players.
   your own headset, and the host confirms (a bolted or boarded door on the host's game won't swing open).
 - **The host** sends a world snapshot 10 times a second: items, the clock, power, boards, nails,
   doors, the switches beside them, the stove's door, whose hammer and flashlight is whose, open
-  crates, who is dead, creatures and the fake teammate (`sync.js`, `cabin-sync.js`). It also sends its
+  crates, who is dead, and the creatures (`sync.js`, `cabin-sync.js`). It also sends its
   sounds (one that comes from a creature follows that creature on every headset), banners, fades and
   haptic hits. Footsteps and murmurs are worked out on each headset, from where that player is.
 - **Eyes.** `tone.js` listens to your own microphone, on your own headset, and makes a mood of how
   loud, high and lively you are. Only the mood goes out, for your avatar's eyes. A hammer that hits
   another player does nothing but give them hurt eyes, on every headset.
 - **Dead until morning.** Whoever a monster catches is in the host's `director.out` until sunrise. The
-  monsters ignore them, the host refuses what they ask for, and nobody sees their figure, but their
-  voice still carries. Each headset sees to its own player (`CabinLevel._yourself`): out of everyone's
-  way, able to look on, touching nothing. The night is lost when nobody is left.
+  monsters ignore them, the host refuses what they ask for, and nobody alive sees or hears them. The
+  dead see each other, and hear each other close by wherever they are (`remote-players.js`). Each
+  headset sees to its own player (`CabinLevel._yourself`): out of everyone's way, able to look on,
+  touching nothing. The night is lost when nobody is left.
 - **Voice.** Voice is proximity chat. Each voice plays from that player's head through HRTF 3D
   audio, is muffled through walls and fades out past 15 to 27 m (`voice.js`, `occlusion.js`).
-  Each headset keeps up to 6 short clips per speaker, in memory only. At midnight and deep night
-  the creature replays them from outside, and the fake teammate calls out in a real player's
-  voice. Players can mute each other on the room board; your own mic is on the board and in the Y menu.
+  Each headset keeps up to 6 short clips per speaker, in memory only, and none of what the dead say. At
+  midnight and deep night something round the cabin replays them: the director says when and from where
+  (`Director.voiceSpot`), and `ctx.net.mimic(at)` whose, for everyone. Players can mute each other on
+  the room board; your own mic is on the board and in the Y menu.
 
 ## Hooks into the game
 

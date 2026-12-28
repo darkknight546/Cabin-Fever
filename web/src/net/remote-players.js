@@ -1,6 +1,7 @@
 // The other players: their cloaked figures, heads and hands, drawn slightly in the past so
 // they move smoothly between network updates, and their voices placed at their heads. Someone who's
-// dead until morning can't be seen, only heard.
+// dead until morning can't be seen or heard by anyone alive. The dead do see each other, crosses for
+// eyes, and can talk among themselves wherever they are.
 import * as THREE from 'three';
 import { unpackPose } from './codec.js';
 import { ClockSync, SampleBuffer, lerpV, slerpQ, lerp } from './interp.js';
@@ -10,6 +11,7 @@ import { wallBetween } from './occlusion.js';
 const DELAY_MS = 110;      // draw others this far in the past (two updates at 20 per second)
 const HIDE_AFTER_MS = 3000; // no updates for this long: they've frozen or dropped, hide them
 const LINGERS = 1.6;       // seconds you still see somebody where a monster has got them, crosses for eyes
+const BESIDE = 2;          // metres: no further off than this one of the dead sounds to another
 
 const _a = new THREE.Vector3();
 
@@ -117,10 +119,10 @@ export class RemotePlayers {
   /**
    * @param {number} dt
    * @param {string} myLevel  level key of the local player; others elsewhere are hidden and muted
-   * @param {Set} [out]  the ids of those who are dead until morning
+   * @param {Set} [out]  the ids of those who are dead until morning (you too, perhaps)
    */
   update(dt, myLevel, out = null) {
-    const t = this.now();
+    const t = this.now(), gone = !!out?.has(this.ctx.player?.id);
     this._occludeTimer -= dt;
     const checkWalls = this._occludeTimer <= 0;
     if (checkWalls) this._occludeTimer = 0.15;
@@ -131,8 +133,10 @@ export class RemotePlayers {
       p.present = fresh && !!p.latest && p.latest.lv === myLevel;
       p.dead = out?.has(p.id) ? p.dead + dt : 0;
       p.avatar.dead = p.dead > 0;
-      p.avatar.visible = p.present && p.dead < LINGERS;
-      if (!p.present) { this.voice?.setPeerAudible(p.id, false); continue; }
+      p.avatar.visible = p.present && (p.dead < LINGERS || gone);
+      this.voice?.setCopied(p.id, !p.dead);
+      if (!p.present || (p.dead && !gone)) this.voice?.setPeerAudible(p.id, false);
+      if (!p.present) continue;
 
       const at = p.clock.offset === null ? p.latest.t : t - p.clock.offset - DELAY_MS;
       const br = p.buf.bracket(at);
@@ -142,13 +146,18 @@ export class RemotePlayers {
       p.headPos.copy(pose.head.pos);
       p.headQuat.copy(pose.head.quat);
       p.headDir.set(0, 0, -1).applyQuaternion(p.headQuat);
-      if (!p.dead) p.avatar.setPose(pose); // (they walk on, but not their body)
+      if (!p.dead || (gone && p.dead >= LINGERS)) p.avatar.setPose(pose); // (they walk on, but not their body: only the dead see where they've got to)
       const { mood, strength, tone } = pose;
       p.avatar.setVoice({ level: Math.max(pose.voice || 0, this.voice?.level(p.id) || 0), mood, strength, tone });
       p.avatar.update(dt);
 
-      if (this.voice && me) {
+      if (this.voice && me && (!p.dead || gone)) {
         const mouth = _a.copy(p.headPos).addScaledVector(p.headDir, 0.08);
+        if (p.dead) { // neither walls nor distance between you
+          const far = me.distanceTo(mouth), near = Math.min(far, BESIDE);
+          this.voice.setPeerPosition(p.id, mouth.sub(me).multiplyScalar(near / (far || 1)).add(me), false, near);
+          continue;
+        }
         if (checkWalls) {
           // A wall between your head and theirs muffles them.
           p.dist = me.distanceTo(mouth);

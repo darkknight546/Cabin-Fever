@@ -184,7 +184,6 @@ export class Eyes {
     this.sore = 0;                // seconds a blow still hurts
     this.blink = 0;
     this.nextBlink = 2 + Math.random() * 3;
-    this.steady = false;          // (the false teammate: these don't live)
     this.beat = 0;                // the wings, how far they are through a beat
     this.flit = 0; this.nextFlit = 1; // ...which they do in bursts
     this.colours = [new THREE.Color(), new THREE.Color()];
@@ -199,7 +198,7 @@ export class Eyes {
    */
   update(dt, { level = 0, mood = 'neutral', strength = 0, tone = 0 } = {}, out = false) {
     this.t += dt;
-    const t = this.t, u = this.uniforms, still = this.steady;
+    const t = this.t, u = this.uniforms;
     this.loud = toward(this.loud, clamp(level), level > this.loud ? 25 : 6, dt);
     this.tone = toward(this.tone, clamp(tone, -1, 1), 7, dt);
     this.sore = max(0, this.sore - dt);
@@ -207,7 +206,7 @@ export class Eyes {
 
     // A blink now and then: quickly shut, a little slower open. Coming to after a blow, a few of them.
     this.nextBlink -= dt;
-    if (this.nextBlink <= 0 && !still) { this.blink = 0.19; this.nextBlink = 2.4 + Math.random() * 4; }
+    if (this.nextBlink <= 0) { this.blink = 0.19; this.nextBlink = 2.4 + Math.random() * 4; }
     if (hurts && since > OPENS.HurtR + 0.12) this.nextBlink = min(this.nextBlink, 0.24);
     this.blink = max(0, this.blink - dt);
     const lids = out || (hurts && since < OPENS.HurtR) ? 0 : this.blink > 0.12 ? (0.19 - this.blink) / 0.07 : min(1, this.blink / 0.12);
@@ -229,7 +228,6 @@ export class Eyes {
     // Each drifts about its place like a fly in the air. It trembles when it's scared, or hurt.
     const jitter = hurts ? 0.004 * exp(-since * 1.6) : now === 'scared' ? 0.0011 : now === 'angry' ? 0.0006 : 0;
     u.uDrift.value.forEach((d, i) => {
-      if (still) { d.set(0, 0, 0); return; }
       const p = t + i * 7.7, k = 0.0016 + 0.0016 * this.loud;
       d.set(k * sin(p * 1.3) + k * 0.6 * sin(p * 2.9 + 1), k * 1.4 * sin(p * 1.7 + 2) + k * 0.5 * cos(p * 3.7), 0);
       if (jitter) { d.x += jitter * sin(t * 83 + i * 2); d.y += jitter * sin(t * 97 + i); }
@@ -238,7 +236,7 @@ export class Eyes {
     // And the colour.
     const lit = [0, 0];
     this.colours.forEach((shown, i) => {
-      const c = still ? { h: 0.13, s: 0.55, l: 0.6, k: 0.8 } : moodColour(now, t, i, this.tone, this.loud);
+      const c = moodColour(now, t, i, this.tone, this.loud);
       shade(_c, c.h, c.s, c.l);
       if (now !== 'neutral' && now !== 'hurt' && now !== 'out' && strength < 1) { // a mood that's only half there
         const n = moodColour('neutral', t, i, this.tone, this.loud);
@@ -254,13 +252,13 @@ export class Eyes {
     // The wings: folded half forward and hardly stirring, then a burst of beats. When it talks they never stop.
     if ((this.nextFlit -= dt) <= 0) { this.nextFlit = 1.2 + Math.random() * 2.6; this.flit = 0.5 + Math.random() * 0.7; }
     this.flit = max(0, this.flit - dt);
-    const busy = still ? 0 : hurts ? 1 : max(min(1, this.flit * 5), min(1, this.loud * 4)), sheen = out ? 0 : lids > 0.3 || most > 0.5 ? (now === 'happy' || now === 'curious' ? 0.75 : 0.32) : 1 - 0.35 * this.loud;
+    const busy = hurts ? 1 : max(min(1, this.flit * 5), min(1, this.loud * 4)), sheen = out ? 0 : lids > 0.3 || most > 0.5 ? (now === 'happy' || now === 'curious' ? 0.75 : 0.32) : 1 - 0.35 * this.loud;
     this.beat = (this.beat + dt * (3 + busy * 72)) % (2 * PI);
-    u.uFold.value.set(0.42, still ? 0 : 0.1 + 0.42 * busy, this.beat, 1 + 0.3 * this.loud * (1 - most)); // (wider when the eyes are, so they still show)
+    u.uFold.value.set(0.42, 0.1 + 0.42 * busy, this.beat, 1 + 0.3 * this.loud * (1 - most)); // (wider when the eyes are, so they still show)
     u.uSheen.value = toward(u.uSheen.value, sheen, 14, dt);
 
     const s = this.sparkUniforms;
-    this.sparks.visible = !still && !out;
+    this.sparks.visible = !out;
     s.uClock.value = t % 1000;
     s.uWake.value = toward(s.uWake.value, clamp(this.loud * 1.3 + (now === 'neutral' ? 0 : 0.5)), 5, dt);
     s.uDizzy.value = toward(s.uDizzy.value, hurts && !out ? 1 : 0, hurts ? 16 : 4, dt);

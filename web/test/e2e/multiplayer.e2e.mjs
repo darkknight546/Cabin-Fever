@@ -351,7 +351,7 @@ try {
     window.__mimics = [];
     v.playMimic = (...a) => { const r = play(...a); window.__mimics.push([a[0], r]); return r; };
   });
-  const said = await get(ash, (id) => window.__ctx.net.mimic(null, id), birchId);
+  const said = await get(ash, (id) => window.__ctx.net.mimic(window.__ctx.level.director.voiceSpot(), id), birchId);
   check(said, 'Ash\'s game makes the creature copy Birch');
   await waitFor(birch, () => window.__mimics.some(([who, ok]) => who === 'self' && ok), null, 'Birch hears their own voice from outside');
 
@@ -374,11 +374,30 @@ try {
   ]);
   check(await get(cedar, (id) => window.__ctx.net.remotes.get(id).present && !window.__ctx.level.director.out.has(id), birchId), 'And it does Birch no harm');
 
+  // ---------- the dead talk among themselves ----------
+  const loud = (id) => window.__ctx.voice.peers.get(id)?.nodes?.gain.gain.value ?? -1;
+  const hears = ([id, on]) => { const g = window.__ctx.voice.peers.get(id)?.nodes?.gain.gain.value ?? -1; return on ? g > 0.5 : g >= 0 && g < 0.01; };
+  const cedars = await get(cedar, () => window.__ctx.multiplayer.session.id);
+  await waitFor(ash, hears, [birchId, true], 'Ash hears Birch');
+  await get(ash, (ids) => { for (const id of ids) window.__ctx.level.director.out.add(id); }, [birchId, cedars]);
+  await Promise.all([birch, cedar].map((page) => waitFor(page, () => window.__ctx.player.watching, null, 'Birch and Cedar are both dead')));
+  await Promise.all([
+    waitFor(ash, hears, [birchId, false], 'Ash, alive, hears no more of Birch'), waitFor(ash, hears, [cedars, false], 'Nor of Cedar'),
+    waitFor(birch, hears, [cedars, true], 'Birch and Cedar still hear each other'), waitFor(cedar, hears, [birchId, true], 'Both ways'),
+    waitFor(birch, hears, [ashId, true], 'And they hear Ash'),
+  ]);
+  await waitFor(birch, (id) => window.__ctx.net.remotes.get(id).avatar.visible, cedars, 'They see each other, too');
+  const before = await get(ash, () => window.__ctx.net.remotes.all().map((p) => window.__ctx.voice.peers.get(p.id)?.clips[0]?.at ?? 0));
+  await ash.waitForTimeout(3500);
+  check(JSON.stringify(before) === JSON.stringify(await get(ash, () => window.__ctx.net.remotes.all().map((p) => window.__ctx.voice.peers.get(p.id)?.clips[0]?.at ?? 0))), "And nothing they say is kept to be copied");
+  await get(ash, () => window.__ctx.level.director.out.clear());
+  await waitFor(ash, hears, [birchId, true], `Back again, and Ash hears Birch (${(await get(ash, loud, birchId)).toFixed(2)})`);
+
   // ---------- the host leaves ----------
   await ash.context().close();
   pages.splice(pages.indexOf(ash), 1);
   await waitFor(birch, () => window.__ctx.multiplayer.session.isHost && !window.__ctx.level.mirror, null, 'Birch takes over as host and keeps the night going', 20000);
-  const quiet = () => { const d = window.__ctx.level.director; d.nextVisit = d.crawlerTimer = d.outages.timer = d.nextTeammate = d.nextFalseAlarm = 1e6; };
+  const quiet = () => { const d = window.__ctx.level.director; d.nextVisit = d.crawlerTimer = d.outages.timer = d.nextVoice = d.nextFalseAlarm = 1e6; };
   await get(birch, quiet);
   await waitFor(birch, (id) => !window.__ctx.level.own.hammer.some((h) => h.belongs === id), ashId, "Ash's own hammer has gone with them");
   await waitFor(cedar, (id) => window.__ctx.multiplayer.session.hostId === id, birchId, 'Cedar now follows Birch');
@@ -391,22 +410,20 @@ try {
 
   // ---------- night 3: the crawler ----------
   const cedarId = await get(cedar, () => window.__ctx.multiplayer.session.id);
-  await get(birch, (id) => {
+  await get(birch, () => {
     const d = window.__ctx.level.director;
     d.clock.night = 3;
-    const head = d._heads().find(h => h.id === id);
-    head.pos.set(0, 1.2, 9); // out in the yard, where it hunts
-    d.crawler.hunt(head);
-  }, cedarId);
+    d.crawler.raid(window.__way('front-door'));
+  });
   await waitFor(cedar, () => window.__ctx.level.director.clock.night === 3, null, 'Cedar is on night 3 with everyone else');
   await waitFor(cedar, () => window.__ctx.level.director.crawler.root.visible, null, 'Cedar sees the crawler come out of the trees');
-  await waitFor(cedar, () => { const c = window.__ctx.level.director.crawler; return !!c.headBone && ['Stare', 'Walk', 'Run'].includes(c._wanted); }, null, "It's the real crawler model on Cedar's game, staring or coming");
+  await waitFor(cedar, () => { const c = window.__ctx.level.director.crawler; return !!c.headBone && ['Stare', 'Walk', 'Run'].includes(c._wanted); }, null, "It's the real crawler model on Cedar's game, on its way");
   await cedar.waitForTimeout(400);
   const crawlerAt = async (page) => get(page, () => window.__ctx.level.director.crawler.root.position.toArray());
   const [cb, cc] = [await crawlerAt(birch), await crawlerAt(cedar)];
   const crawlerGap = Math.hypot(cb[0] - cc[0], cb[2] - cc[2]);
   check(crawlerGap < 0.8, `The crawler is in the same place for both (${crawlerGap.toFixed(2)} m apart, drawn a moment behind)`);
-  // Everyone inside: it goes for the front door and picks the lock.
+  // It goes for the front door and picks the lock.
   await get(birch, () => window.__ctx.level.director.crawler.hide());
   await standAt(birch, 'back-door');
   await standAt(cedar, 'front-door');

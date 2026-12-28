@@ -29,7 +29,7 @@ function director({ night = 1, phase = 'midnight', players = ['me'], open = entr
   Object.assign(d, {
     clock: new RoundClock(1, night), brain: new CreatureBrain(seeded(5)), time: 100, powerOn: true, flicker: 0, endTimer: -1, dayTimer: -1, sunriseT: 0, out: new Set(),
     attackers: [monster(), monster()], stilt: monster({ arrive() {}, driveOff(p, s) { this.off = p; this.offFor = s; }, enrage() { this.enraged = (this.enraged || 0) + 1; } }), crawler: monster({ raid(e) { this.at = e; }, hunt(h) { this.after = h; } }),
-    teammate: { group: { visible: false } }, knowledge: { doors: open.filter((e) => e.kind === 'door') },
+    knowledge: { doors: open.filter((e) => e.kind === 'door') },
     level: { entrances: open, isInside: (p) => Math.abs(p.x) < 2.8 && Math.abs(p.z) < 2.3 && p.y < 2.6, onRoof: (p) => Math.abs(p.x) < 3.5 && Math.abs(p.z) < 3 && p.y > 2.6, outside: (p) => Math.hypot(Math.max(0, Math.abs(p.x) - 3), Math.max(0, Math.abs(p.z) - 2.5)), breakers: { pos: V(2.5, 1.5, -2.2) }, generator: { pos: V(17, 0, -56) }, setLamps() {}, group: new THREE.Group() },
     ctx: {
       world: new CollisionWorld(), player: { id: 'me', banner: (a, b) => said.push([null, a, b]), fadeTo() {} }, scene: { fog: { far: 30 } }, goLobby() { d.wentHome = true; },
@@ -39,7 +39,7 @@ function director({ night = 1, phase = 'midnight', players = ['me'], open = entr
     _applyLook() {},
   });
   d._newNight();
-  d.nextTeammate = d.nextVisit = d.nextFalseAlarm = 1e9;
+  d.nextVoice = d.nextVisit = d.nextFalseAlarm = 1e9;
   while (d.clock.phase.id !== phase) d.clock.skipTo(d.clock.next.id);
   if (!d.ctx.net) d._heads = () => heads;
   return { d, heads, said, heard, open };
@@ -247,6 +247,47 @@ test('on their way to the generator nobody is chased from the cabin; hanging abo
   day.heads[0].pos.set(0, 0.7, 6);
   for (let i = 0; i < 100; i++) day.d._lingering(1);
   assert.ok(!(day.d.lingered.get('me') > 0));
+});
+
+test('late at night there are voices round the cabin, and nothing there to see', () => {
+  const spots = [], { d, heads, heard, open } = director({ phase: 'midnight', players: ['me', 'birch'] });
+  Object.assign(d.ctx.net, { mimic: (at) => { spots.push(at); return true; } });
+  d.outages.update = () => false;
+  d.nextVoice = 1;
+  let quiet = 0, longest = 0;
+  for (let t = 0; t < 1500; t += 0.1) {
+    d.clock.timeInPhase = 1;
+    const n = spots.length;
+    d.update(0.1);
+    quiet = spots.length > n ? 0 : quiet + 0.1;
+    longest = Math.max(longest, quiet);
+  }
+  assert.ok(spots.length > 45 && spots.length < 110 && longest < 46, `${spots.length} times in 25 minutes, and never quiet for more than ${longest.toFixed(0)} s`);
+  for (let i = 0; i < 400; i++) spots.push(d.voiceSpot());
+  for (const p of spots) {
+    assert.ok(!d.level.isInside(p) && p.y > 0.6 && p.y < 1.5, 'out there, as high up as one of you');
+    const off = d.level.outside(p);
+    assert.ok(off < 9, `${off.toFixed(1)} m from the walls`);
+  }
+  const by = (e) => spots.filter((p) => Math.hypot(p.x - e.center.x, p.z - e.center.z) < 2.2).length;
+  for (const e of open) assert.ok(by(e) > 20, `often right outside: the ${e.name}`);
+  assert.ok(spots.some((p) => d.level.outside(p) > 4), 'and now and then from further out');
+  assert.ok(!heard.includes('voice_outside'));
+  // Not beside somebody who is out there and would see that nobody is.
+  heads[1].pos.set(-1.6, 0.7, 4);
+  for (let i = 0; i < 200; i++) { const p = d.voiceSpot(); assert.ok(Math.hypot(p.x + 1.6, p.z - 4) > 3.5); }
+  // Nobody to copy: it mutters, not so often.
+  d.ctx.net.mimic = () => false;
+  d.nextVoice = 1;
+  for (let t = 0; t < 300; t += 0.1) { d.clock.timeInPhase = 1; d.update(0.1); }
+  const n = heard.filter((x) => x === 'voice_outside').length;
+  assert.ok(n >= 5 && n <= 9, `${n} times in five minutes`);
+  // And at nightfall not at all.
+  const early = director({ phase: 'nightfall' });
+  early.d.nextVoice = 0.1;
+  early.d.outages.update = () => false;
+  for (let i = 0; i < 100; i++) { early.d.clock.timeInPhase = 1; early.d.update(0.1); }
+  assert.ok(!early.heard.includes('voice_outside'));
 });
 
 /** Somebody moves off `way` from where they are, at so many metres a second for so many seconds. */

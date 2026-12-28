@@ -44,7 +44,7 @@ export const SOUND_FILES = {
   // Events
   knock: many('stingers', ['hit_very_bassy_1']),
   door_rattle: many('stingers', ['hit_very_bassy_2']),
-  teammate: many('murmurs', ['demon_voice_1', 'demon_voice_2', 'demon_voice_3', 'demon_voice_4']),
+  voice_outside: many('murmurs', ['demon_voice_1', 'demon_voice_2', 'demon_voice_3', 'demon_voice_4']), // with nobody's to copy
   power_off: many('generator', ['power_down']),
   phase_change: many('stingers', ['hit_high_1', 'hit_high_9']),
   defeat: many('ambience', ['low_rumble']),
@@ -132,7 +132,7 @@ const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'crea
 // A monster has only the one throat. What comes out of it, and how much that matters: the next thing it says
 // cuts off the last, but it doesn't start to mutter in the middle of a screech.
 const THROAT = {
-  hollow_near: 1, stilt_near: 1, crawler_near: 1, teammate: 1,
+  hollow_near: 1, stilt_near: 1, crawler_near: 1,
   hollow_strike: 2, reach: 2, crawler_laugh: 2, crawler_hiss: 2, stilt_spotted: 2, stilt_listens: 2,
   hollow_hurt: 3, crawler_hurt: 3, stilt_hurt: 3, hollow_yelp: 4, stilt_rage: 4, stilt_howl: 5, crawler_shriek: 5, hollow_screech: 5, crawler_screech: 5,
 };

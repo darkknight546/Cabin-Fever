@@ -39,7 +39,6 @@ const OWN = [['hm', 'hammer'], ['tc', 'torch']]; // what everyone has one of, an
 export function cabinSnapshot(level) {
   const d = level.director;
   const c = d.clock;
-  const t = d.teammate;
   const lamp = level.flashlight, me = level.ctx.player.id;
   const whose = (list) => {
     const ids = list.map(it => (it.belongs === 'me' ? me : it.belongs) || '');
@@ -63,7 +62,6 @@ export function cabinSnapshot(level) {
       cr.root.visible ? 1 : 0, ...packV(cr.root.position), r(cr.root.rotation.y * 1000),
       idx(ANIMS, cr._wanted), idx(CREATURE_STATES, cr.state), cr.seq | 0,
     ]),
-    tm: t ? [t.group.visible ? 1 : 0, ...packV(t.group.position), r(t.group.rotation.y * 1000)] : null,
   };
 }
 
@@ -76,7 +74,6 @@ export class CabinMirror {
     this.sync = sync;
     this.snap = null;
     this.creatureBufs = level.director.creatures.map(() => new SampleBuffer(20));
-    this.tmBuf = new SampleBuffer(20);
     this.doorTargets = level.entrances.map(e => e.model.openness);
     this.lastState = level.director.clock.state;
     this.localDoors = [];
@@ -86,7 +83,6 @@ export class CabinMirror {
     this.lampPredicted = this.lidsPredicted = 0; // until (ms): you just moved or fired the big flashlight, or opened a crate
     // Hide the creatures until the host says where they are.
     for (const cr of level.director.creatures) cr.root.visible = false;
-    if (level.director.teammate) level.director.teammate.group.visible = false;
   }
 
   /** You just changed this slot yourself (placed or nailed a board): trust that for a moment. */
@@ -171,9 +167,8 @@ export class CabinMirror {
     if (Number.isInteger(s.ct)) level.crates.mask = s.ct | (this.lidsPredicted > now ? level.crates.mask : 0);
     if (Number.isFinite(s.sv)) level.stove.settle(s.sv / 100);
 
-    // Creatures and the thing pretending to be a teammate: buffered, drawn smoothly.
+    // Creatures: buffered, drawn smoothly.
     if (Array.isArray(s.cr)) s.cr.forEach((row, i) => { if (Array.isArray(row)) this.creatureBufs[i]?.push(t, row); });
-    if (Array.isArray(s.tm)) this.tmBuf.push(t, s.tm);
   }
 
   /** Runs in place of the cabin's own update on every player except the host. */
@@ -231,17 +226,6 @@ export class CabinMirror {
       // Footsteps and murmurs are worked out for your own ears.
       cr._sounds(dt, { ears: player.headPos });
     });
-    const t = d.teammate;
-    if (t) {
-      const br = this.tmBuf.bracket(at);
-      if (br) {
-        const [vis, x, y, z, ro] = br.k > 0.5 ? br.b : br.a;
-        t.group.visible = !!vis;
-        t.group.position.set(x / MM, y / MM, z / MM);
-        t.group.rotation.y = ro / 1000;
-        t.hand.position.y = 0.55 + Math.sin(d.time * 6) * 0.12;
-      }
-    }
 
     // Boards being hit shake.
     for (const it of level.items) {

@@ -15,6 +15,8 @@
 //    cabin never breaks.
 //  - On that walk, and at no other time, the Stilt goes by ear. Whoever keeps running out there while the
 //    generator is down has it after them, furious, until they're out of the woods.
+//  - Late at night there are voices round the cabin, out in the dark, and they sound like your friends. It's
+//    never one of them.
 import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { RoundClock, Outages, PHASES, NIGHTS, tuning, crawlerActive, isNight } from './round.js';
@@ -25,7 +27,6 @@ import { Hollow } from './hollow.js';
 import { Stilt } from './stilt.js';
 import { Crawler } from './crawler.js';
 import { noteNightStarted, noteRunWon } from './progress.js';
-import { PlayerAvatar } from '../avatar.js';
 
 // Sky and light at the START of each phase. The look blends toward the next phase's values
 // as the phase runs out. sun: the moon, at night. That only gets down to the ground round the cabin: `woods`
@@ -68,17 +69,6 @@ const GOING = new Set(['leave', 'dazzled', 'flee']); // a Hollow on its way home
 const PICKS = { 3: 4, 4: 3, 5: 2 }; // times the crawler goes at a lock before it gives, 4 s each, by night
 const EMPTY = 10;             // seconds with nobody left alive in the room before the night is lost
 
-// The false teammate's pose, in its own space (it faces +Z, toward the cabin): head tilted a
-// little too far, one hand hanging, the other raised, palm out, waving you outside.
-const TM = {
-  head: { pos: new THREE.Vector3(0, 1.6, 0), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.06, Math.PI, 0.24, 'YXZ')) },
-  wave: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-    new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, -1, 0), new THREE.Vector3(-1, 0, 0))), // fingers up, palm out
-  hang: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
-    new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1))), // fingers down, palm in
-};
-const FWD = new THREE.Vector3(0, 0, 1);
-
 export class Director {
   constructor(level, ctx, lengthScale, night = 1) {
     this.level = level;
@@ -107,7 +97,6 @@ export class Director {
     this.crawler = new Crawler(level, ctx.sfx);
     this.knowledge = this._makeKnowledge();
 
-    this._makeTeammate();
     this._applyLook();
     this._ambience();
     noteNightStarted(this.clock.night, lengthScale);
@@ -118,7 +107,7 @@ export class Director {
   _newNight() {
     this.outages = new Outages(this.clock.night, this.clock.lengthScale);
     this.nextVisit = 4;
-    this.nextTeammate = rand(25, 40);
+    this.nextVoice = rand(15, 35);
     this.nextFalseAlarm = rand(15, 25);
     this.crawlerTimer = rand(8, 16);
     this.strayed = null;            // which player the Stilt is following
@@ -140,7 +129,6 @@ export class Director {
     this.raging = false;
     if (c.state === 'won' && this.endTimer < 0) { if (c.lastNight) this.endTimer = 10; else this.dayTimer = 8; }
     for (const cr of this.creatures) cr.resume();
-    this.teammate.group.visible = false;
   }
 
   get night() { return this.clock.night; }
@@ -152,74 +140,6 @@ export class Director {
       : n === NIGHTS ? 'The last day. Make every board count.'
       : this.clock.phase.hint;
     this.ctx.player.banner(`DAY ${n}`, sub);
-  }
-
-  // ---------- the false teammate ----------
-
-  _makeTeammate() {
-    // Looks just like another player, the same hooded figure with eyes in the dark of the hood,
-    // out by the trees and waving you outside. It isn't one: its eyes never blink or stir, its head
-    // hangs a little to one side, and it's a little too tall.
-    const g = new THREE.Group();
-    g.visible = false;
-    this.level.group.add(g);
-    const figure = new PlayerAvatar(g);
-    figure.root.scale.setScalar(1.07);
-    figure.steady = true;
-    figure.setVoice({ level: 0.15 });
-    const hand = new THREE.Object3D(); // its y runs the wave (the network mirrors just this)
-    hand.position.y = 0.55;
-    g.add(hand);
-    this.teammate = {
-      group: g, hand, figure, timer: 0, watched: 0,
-      get there() { return g.visible; }, soundFrom: (out) => Object.assign(out, { x: g.position.x, y: 1.5, z: g.position.z }), // (as the monsters': creature.js)
-    };
-    this._tmPose = {
-      head: TM.head,
-      left: { pos: new THREE.Vector3(0.3, 0.86, 0.04), quat: TM.hang, grip: 0.3, trigger: 0.2 },
-      right: { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), grip: 0, trigger: 0 },
-    };
-  }
-
-  /** Pose the false teammate. Runs on everyone's game; the host only says where it stands. */
-  animateTeammate(dt) {
-    const t = this.teammate;
-    if (!t?.group.visible) return;
-    const s = THREE.MathUtils.clamp((t.hand.position.y - 0.55) / 0.12, -1, 1); // through the wave
-    const r = this._tmPose.right;
-    r.pos.set(-0.4 + s * 0.06, 1.5 - Math.abs(s) * 0.02, 0.16);
-    r.quat.setFromAxisAngle(FWD, -s * 0.35).multiply(TM.wave);
-    t.figure.setPose(this._tmPose);
-    t.figure.update(dt);
-  }
-
-  _showTeammate() {
-    const e = pick(this.level.entrances.filter((w) => w.kind === 'window'));
-    const t = this.teammate;
-    t.group.position.copy(e.center).addScaledVector(e.normal, rand(4.5, 6.5)).setY(0);
-    t.group.lookAt(e.center.x, 0, e.center.z);
-    t.group.visible = true;
-    t.timer = rand(7, 10);
-    t.watched = 0;
-    this.ctx.sfx.play('teammate', t.soundFrom({}), { volume: 0.7, of: t });
-  }
-
-  _updateTeammate(dt) {
-    const t = this.teammate;
-    if (t.group.visible) {
-      t.timer -= dt;
-      t.hand.position.y = 0.55 + Math.sin(this.time * 6) * 0.12; // waving you out
-      // It goes once anyone has looked straight at it for a while, or comes close.
-      const heads = this.living();
-      const to = new THREE.Vector3();
-      if (heads.some(h => to.copy(t.group.position).setY(0.9).sub(h.pos).length() < 22 && to.normalize().dot(h.dir) > 0.9)) t.watched += dt;
-      const near = heads.some(h => h.pos.distanceTo(t.group.position) < 3.5);
-      if (t.timer <= 0 || t.watched > 2.5 || near) t.group.visible = false;
-      this.animateTeammate(dt);
-    } else if (this.clock.is('midnight') || this.clock.is('deepnight')) {
-      this.nextTeammate -= dt;
-      if (this.nextTeammate <= 0) { this._showTeammate(); this.nextTeammate = rand(30, 50); }
-    }
   }
 
   // ---------- players ----------
@@ -244,7 +164,7 @@ export class Director {
     if (c.state === 'won') return [`Night ${c.night}`, c.lastNight ? `You survived all ${NIGHTS}` : 'Sunrise', c.lastNight ? '' : `Day ${c.night + 1} is coming`];
     if (c.state === 'lost') return [`Night ${c.night}`, c.lostReason, ''];
     const s = Math.ceil(c.timeLeft), mm = Math.floor(s / 60), ss = String(s % 60).padStart(2, '0');
-    const hint = this.out.has(this.ctx.player.id) ? 'You are dead until sunrise. Watch over the others.'
+    const hint = this.out.has(this.ctx.player.id) ? 'You are dead until sunrise. Only the dead can hear you.'
       : this.powerOn ? c.phase.hint : 'The generator is down. Shake your flashlight, follow the wire, and do not run for long: the Stilt will hear you.';
     return [c.is('day') ? `Day ${c.night}` : `Night ${c.night} · ${c.phase.name}`, `${mm}:${ss}`, hint];
   }
@@ -290,6 +210,35 @@ export class Director {
       }
     }
     this.level.setLamps(this.powerOn, this.flicker);
+  }
+
+  // ---------- voices in the dark ----------
+
+  /**
+   * Now and then, late at night, something round the cabin says what one of you has said, in your own voice
+   * (GameSync.mimic). With nobody to copy it only mutters. Every so often it does it again soon after, from
+   * somewhere else. There's nothing there to see.
+   */
+  _voices(dt) {
+    if (!this.clock.is('midnight') && !this.clock.is('deepnight')) return;
+    this.nextVoice -= dt;
+    if (this.nextVoice > 0) return;
+    const at = this.voiceSpot(), copied = this.ctx.net?.mimic(at);
+    if (!copied) this.ctx.sfx.play('voice_outside', at, { volume: 1.6 });
+    this.nextVoice = !copied ? rand(35, 60) : Math.random() < 0.35 ? rand(4, 8) : rand(20, 45);
+  }
+
+  /** Where it speaks from: right outside one of the windows and doors, or further out, but not beside anybody out there. */
+  voiceSpot() {
+    const out = this.living().filter((h) => !this.level.isInside(h.pos));
+    let best = null, clear = -1;
+    for (let i = 0; i < 8 && clear < 7; i++) {
+      const { center, normal } = pick(this.level.entrances), off = Math.random() < 0.5 ? rand(0.5, 1.5) : rand(2.5, 7), side = rand(-0.8, 0.8) * off;
+      const at = new THREE.Vector3(center.x + normal.x * off - normal.z * side, rand(0.7, 1.4), center.z + normal.z * off + normal.x * side);
+      const near = Math.min(7, ...out.map((h) => flat(h.pos, at)));
+      if (near > clear) { best = at; clear = near; }
+    }
+    return best;
   }
 
   // ---------- what the monsters are told ----------
@@ -431,7 +380,6 @@ export class Director {
 
   _lose(reason) {
     this.clock.lose(reason);
-    this.teammate.group.visible = false;
     this._ambience();
   }
 
@@ -450,7 +398,6 @@ export class Director {
     this.out.clear(); // everyone is back
     this.raging = false;
     for (const c of this.creatures) c.leave(); // back to wherever they came from, on foot
-    this.teammate.group.visible = false;
     const c = this.clock;
     if (c.lastNight) {
       noteRunWon();
@@ -521,7 +468,7 @@ export class Director {
       this._crawlerTurn(dt);
     } else if ((this.empty += dt) > EMPTY) { this._lose('Everyone is dead.'); return; } // whoever was left has gone
     this._power(dt);
-    this._updateTeammate(dt);
+    this._voices(dt);
     this._monsters(dt);
     this._applyLook();
   }

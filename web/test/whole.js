@@ -77,7 +77,7 @@ export async function game({ night = 1, seed = 5, camp = false } = {}) {
     /** It's this part of the night, and nothing comes by itself. */
     quiet(phase = null) {
       if (phase) director.clock.skipTo(phase);
-      director.nextVisit = director.crawlerTimer = director.outages.timer = director.nextTeammate = director.nextFalseAlarm = 1e9;
+      director.nextVisit = director.crawlerTimer = director.outages.timer = director.nextVoice = director.nextFalseAlarm = 1e9;
     },
     /** Your eyes are here, looking along `yaw` (0: to the back of the cabin), your hands out in front of you. keep: with what's in them. */
     stand(at, yaw = 0, { keep = false } = {}) {

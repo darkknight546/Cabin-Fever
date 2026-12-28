@@ -871,7 +871,7 @@ export class CabinLevel extends Level {
     if (!dead || !this.isInside(player.headPos)) player.teleport(this.spawn);
     this.forYou(() => {
       player.fadeTo(0, 1);
-      if (dead) player.banner('YOU ARE DEAD', 'You can go about and look on. You are back at sunrise, if somebody lives.', '#ff8a70');
+      if (dead) player.banner('YOU ARE DEAD', 'You can go about and look on, but only the dead can hear you. You are back at sunrise, if somebody lives.', '#ff8a70');
     });
   }
 
@@ -1387,7 +1387,7 @@ export class CabinLevel extends Level {
 
   update(dt) {
     // Multiplayer: on everyone but the host this cabin only mirrors the host's night.
-    if (this.mirror) { this.mirror.update(dt); this.director.animateTeammate(dt); return; }
+    if (this.mirror) { this.mirror.update(dt); return; }
     this._watched();
 
     this._doorHands(dt);

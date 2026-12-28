@@ -83,14 +83,8 @@ test("a hammer's blow screws them up, one opens before the other, and then it's 
   assert.ok(eyes.sparkUniforms.uDizzy.value < 0.05);
 });
 
-test('the false teammate has eyes that do not live, and the caught have crosses', async () => {
-  const { avatar, run, shape, shapes, eyes } = await someone();
-  eyes.steady = true;
-  const still = JSON.stringify(eyes.uniforms.uDrift.value);
-  run(15, { ...QUIET, level: 0.15 }, () => assert.equal(shape('Narrow'), 0));
-  assert.equal(JSON.stringify(eyes.uniforms.uDrift.value), still);
-  assert.equal(eyes.sparks.visible, false);
-  eyes.steady = false;
+test('the caught have crosses', async () => {
+  const { avatar, run, shapes } = await someone();
   avatar.dead = true;
   run(1, QUIET);
   assert.deepEqual(shapes(), ['Out']);
