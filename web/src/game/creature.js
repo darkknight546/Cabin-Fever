@@ -455,7 +455,7 @@ export class Walker {
   _travel(dt, goal, speed, ctx, opts = {}) {
     const p = this.root.position, land = ctx.ways.land(goal);
     if (land !== goal) { // it won't go in after you: it waits on the bank
-      if (this._travel(dt, land, speed, ctx, { reach: 0.5 })) { this._stand(dt); this.steer.face(goal); }
+      if (this._keepTo(dt, land, speed, ctx)) { this._stand(dt); this.steer.face(goal); }
       return false;
     }
     let next = this._way?.[0];
