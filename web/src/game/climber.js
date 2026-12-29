@@ -288,6 +288,13 @@ export class Climber extends Walker {
     this._drop({ x: 0, y: up, z: wall.out * Math.max(out, (eave.out + CLEAR - wall.outAt(p.z)) / down) }, 0, then);
   }
 
+  /** There's nobody for it up there any more: it lets go, unless it has pulled itself over the edge already, and once it's down it does that. True if so. */
+  _letsGo(then) {
+    if (this.state !== 'clamber' || this.root.position.y > this.wall.eave.high) return false;
+    this._comeOff(then);
+    return true;
+  }
+
   /** This game has just taken over the night, and it was on its way up, or down: on from there. True if that's so. */
   _midway(then) {
     const { position: p, rotation: { y: yaw } } = this.root;
