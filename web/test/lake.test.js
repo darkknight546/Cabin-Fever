@@ -125,6 +125,25 @@ test('whoever will not go in the water gets round it, by the shorter side, and o
   assert.equal(out.at(-1), end);
   assert.ok(Math.abs(L.toDock(out.at(-2).x, out.at(-2).z)[1]) < 0.01, 'on to it where it begins');
   assert.equal(L.roundTheLake(end, { x: 2, z: 12 }).length, 2);
+  // At the end it's wider: to a corner of that, and back from there, nobody cuts across the water.
+  const at = (s, w) => { const [px, pz] = L.onDock(s, w); return { x: px, z: pz }; };
+  for (const s of [9.8, 11, 13]) for (const w of [-2.1, -1.2, 0, 1.2, 2.1]) for (const other of [{ x: 2, z: 12 }, at(1, 0.6), at(9, -0.8), at(12.9, -2)]) {
+    for (const [a, b] of [[other, at(s, w)], [at(s, w), other]]) {
+      let p = a;
+      for (const q of L.roundTheLake(a, b)) { assert.ok(!wet(p, q), `${L.toDock(a.x, a.z).map((v) => v.toFixed(1))} to ${L.toDock(b.x, b.z).map((v) => v.toFixed(1))}`); p = q; }
+      assert.equal(p, b);
+    }
+  }
+});
+
+test('one step off the edge of the dock, and they are back on it; in the water, on it or on land they are let be', () => {
+  const go = (s, w, y) => { const [x, z] = L.onDock(s, w), p = { x, y, z }; L.keepOnDock(p); return { on: L.hasDock(p.x, p.z), moved: Math.hypot(p.x - x, p.z - z) }; };
+  for (const [s, w] of [[4, 1.1], [4, -1.1], [8, 1.3], [9.5, 1.2], [9.5, 2.1], [9.4, -2.2], [11, 2.4], [11, -2.5], [13.3, 0], [13.4, 2.4], [13.3, -2.4]]) {
+    const { on, moved } = go(s, w, L.DOCK.top);
+    assert.ok(on && moved < 0.75, `from ${s}, ${w}: ${moved.toFixed(2)} m`);
+    assert.equal(go(s, w, -1.5).moved, 0, 'one that walks along the bottom goes on');
+  }
+  for (const [s, w] of [[4, 0.9], [12, 2.2], [0.2, 1.3], [-1.6, 1.4], [8, 6]]) assert.equal(go(s, w, L.DOCK.top).moved, 0, `${s}, ${w}`);
 });
 
 test('somebody in the water is waited for on the bank beside them', () => {

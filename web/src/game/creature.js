@@ -85,7 +85,7 @@ function fleshOf(model) {
 
 export class Walker {
   /**
-   * @param {object} level  {group, world, forest, addCollider, groundAt(x, z, y, walking)}
+   * @param {object} level  {group, world, forest, addCollider, groundAt(x, z, y, walking), hemIn(p)}
    * @param {object} kind   what sort of monster (HOLLOW, STILT):
    *   name: which model it is (models.js), and which sounds it makes
    *   gaits: {Walk: metres a second its walk clip was made for, Run: ...}
@@ -518,10 +518,11 @@ export class Walker {
     this.play('Idle');
   }
 
-  /** The end of every update: turn the way it means to face, and stand on whatever is underfoot. */
+  /** The end of every update: turn the way it means to face, stop at a wall or an edge, and stand on whatever is underfoot. */
   _settle(dt) {
     this.steer.update(dt);
     const p = this.root.position;
+    this.level.hemIn?.(p);
     p.y += (this.level.groundAt(p.x, p.z, p.y + STRIDE, true) - p.y) * (1 - Math.exp(-dt * 12));
   }
 }

@@ -166,6 +166,26 @@ test('nothing gets you in the shallows, and the dread goes again on land', async
   assert.equal(level.ctx.player.loco.water, null);
 });
 
+test('out on the dock the Stilt never steps off it: not to get at you in a corner of it, nor when it turns back because you have jumped in', async () => {
+  const g = await game({ night: 2, seed: 5 }), { director } = g, { stilt } = director, p = stilt.root.position, you = out(0);
+  let got = 0;
+  g.quiet('midnight');
+  Object.assign(director, { _heads: () => [{ id: 'me', pos: you, dir: V(0, 0, -1), me: true }], _caught() { got++; } });
+  for (const [s, w] of [[12.6, 0], [12.8, 1.9], [12.8, -1.9], [10, 2], [11, 0.6]]) for (const jumps of [0, 3, 5]) { // (when it's as near as that)
+    you.copy(out(s, w, DOCK.top + 0.6));
+    stilt._comeFrom(out(0.5, 0, 0), you);
+    Object.assign(director, { strayed: 'me' });
+    Object.assign(stilt, { state: 'charge', timer: 9 });
+    let jumped = got = 0;
+    for (let i = 0; i < 40 * 12 && !got; i++) {
+      if (!jumped && hypot(p.x - you.x, p.z - you.z) < jumps) jumped = you.copy(out(16, 3 * w, WATER)).x;
+      director.update(1 / 40);
+      assert.ok(p.y > -0.3, `for somebody at ${s}, ${w}${jumped ? ' who has jumped' : ''}: it is at ${p.y.toFixed(1)} m`);
+    }
+    assert.ok(jumps ? jumped && !got : got, `${s}, ${w}: ${jumps ? 'you got away' : 'it got you'}`);
+  }
+});
+
 test('the Stilt comes to the water for you and no further, but it does come out along the dock', async () => {
   const g = await game({ seed: 5 }), { player, level, director } = g, { stilt } = director;
   g.quiet('midnight');

@@ -28,12 +28,12 @@ import { Generator, buildWire, WOODS, WIRE_START } from './generator.js';
 import { Crates } from './crates.js';
 import { Lake } from './lake.js';
 import { Unseen } from './unseen.js';
-import { WATER, overLake, fromBank, toBank, onLadder, roundTheLake, dryLand } from './lake-layout.js';
+import { WATER, overLake, fromBank, toBank, onLadder, keepOnDock, roundTheLake, dryLand } from './lake-layout.js';
 import { Dead } from './dead.js';
 import { Remains } from './remains.js';
 import { Flies } from './flies.js';
 import { Stove } from './stove.js';
-import { Cellar, CELLAR, FLIGHT, cellarGround, onStairs, storeyOf } from './cellar.js';
+import { Cellar, CELLAR, FLIGHT, cellarGround, keepInCellar, onStairs, storeyOf } from './cellar.js';
 import { Freezer } from './freezer.js';
 import { Attic } from './attic.js';
 import { Pulley, AT as PEDESTAL, STONE, TOP, MAST } from './pulley.js';
@@ -831,6 +831,9 @@ export class CabinLevel extends Level {
     if (x > PORCH.x0 && x < PORCH.x1 && z > PORCH.z0 && z < PORCH.z1) return PORCH.top;
     return overLake(x, z) ? this.lake.groundAt(x, z, y) : 0;
   }
+
+  /** Whoever walks about there can't get through the cellar's walls, or off the edge of the dock (p is moved). */
+  hemIn(p) { if (overLake(p.x, p.z)) keepOnDock(p); else if (p.y < 0 && this.isInside(p, 1)) keepInCellar(p); }
 
   /** ...and for a keyboard player who's getting out of the lake: how far up the ladder on the dock that is. null: it isn't here. */
   climbAt(x, z) { return onLadder(x, z); }

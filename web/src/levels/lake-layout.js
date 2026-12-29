@@ -85,6 +85,15 @@ export function hasDock(x, z, pad = 0) {
   return s > DOCK.from - pad && s < DOCK.to + pad && Math.abs(w) < (s > DOCK.end.from - pad ? DOCK.end.half : DOCK.half) + pad;
 }
 
+/** Whoever walks on it and has stepped over its edge is put back on it, `room` metres in from there (p, {x, y, z}, is moved). Where the water is shallow they may. */
+export function keepOnDock(p, room = 0.25) {
+  if (p.y < DOCK.top - 0.25 || hasDock(p.x, p.z) || !hasDock(p.x, p.z, 1) || bedAt(p.x, p.z) > -0.5) return;
+  const [s, w] = toDock(p.x, p.z), { half, to, end } = DOCK, within = (v, lo, hi) => max(lo + room, min(hi - room, v));
+  const walkway = [min(s, end.from), within(w, -half, half)], wide = [within(s, end.from, to), within(w, -end.half, end.half)];
+  const off = ([s1, w1]) => hypot(s1 - s, w1 - w);
+  [p.x, p.z] = onDock(...(off(walkway) < off(wide) ? walkway : wide));
+}
+
 /** Where its sign stands, to the right of where you step onto it: [x, z]. */
 export const DOCK_SIGN = onDock(DOCK.from - 1.1, 1.75);
 
@@ -139,7 +148,7 @@ export function drownedTrees(seed = 19) {
 
 const RING = Array.from({ length: 40 }, (_, i) => { const [x, z] = bankAt(i / 20 * PI, 1.07); return { x, z }; }); // about two metres out from the bank
 const inIt = (x, z) => x > HOLE[0] && x < HOLE[1] && z > HOLE[2] && z < HOLE[3] && across(x, z) < 1.03;
-const dock = (s) => { const [x, z] = onDock(s); return { x, z }; };
+const dock = (s, w = 0) => { const [x, z] = onDock(s, w); return { x, z }; };
 const gap = (a, b) => hypot(a.x - b.x, a.z - b.z);
 
 /** Is there water between these two? */
@@ -157,12 +166,19 @@ export function dryLand(p) {
   return { x, z };
 }
 
+/** From one spot on the dock to another, without cutting the corner where it gets wider. */
+function alongTheDock(a, b) {
+  const [s0, w0] = toDock(a.x, a.z), [s1, w1] = toDock(b.x, b.z), at = DOCK.end.from, wide = DOCK.half - 0.3;
+  const w = (s0 - at) * (s1 - at) < 0 ? w0 + (w1 - w0) * (at - s0) / (s1 - s0) : 0;
+  return Math.abs(w) > wide ? [dock(at, Math.sign(w) * wide), b] : [b];
+}
+
 /** The way from one place on dry land (or the dock) to another, round the lake: the spots to go by in order, the last one `b` itself. */
 export function roundTheLake(a, b) {
-  const onto = [a, b].map((p) => hasDock(p.x, p.z, 0.1) && inIt(p.x, p.z));
-  if (onto[0] && onto[1]) return [b];
-  if (onto[0]) return [dock(DOCK.from), ...roundTheLake(dock(DOCK.from), b)];
-  if (onto[1]) return [...roundTheLake(a, dock(DOCK.from)), b];
+  const onto = [a, b].map((p) => hasDock(p.x, p.z, 0.1) && inIt(p.x, p.z)), foot = dock(DOCK.from);
+  if (onto[0] && onto[1]) return alongTheDock(a, b);
+  if (onto[0]) return [...alongTheDock(a, foot), ...roundTheLake(foot, b)];
+  if (onto[1]) return [...roundTheLake(a, foot), ...alongTheDock(foot, b)];
   if (!between(a, b)) return [b];
   // To the ring, along it one way or the other, and off it again as soon as there's nothing but land ahead.
   const at = (p) => { const d = RING.map((q) => gap(p, q) + (between(p, q) ? 1e3 : 0)); return d.indexOf(min(...d)); }, i = at(a), k = at(b), n = RING.length;
