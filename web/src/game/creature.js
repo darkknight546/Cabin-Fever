@@ -125,6 +125,7 @@ export class Walker {
     this._near = [];
     this._memo = { lump: null, side: 1 };
     this._held = { x: 0, z: 0, time: 0, squeeze: 0 };
+    this._stood = { x: 0, y: NaN, z: 0, ground: 0 }; // where it was at the end of its last step, and how high the ground was there
     this._shown = null;
     this._speed = 0; this._lean = 0; this._bank = 0; this._yaw = 0;
     this.strides = 1;                // how much of its stride it takes
@@ -210,7 +211,8 @@ export class Walker {
     const speed = this.gauge.update(dt, this.root.position, this.root.rotation.y);
     this.pose?.undo();
     if (this.feet && this.blend.moving(Math.abs(speed)) < 0.02) this.blend.cue(this.feet.first);
-    this.blend?.update(dt, speed, this.gauge.gone);
+    const strides = this._along();
+    this.blend?.update(dt, speed * strides, this.gauge.gone * strides);
     this.pose?.keep();
     for (const k in this._since) this._since[k] += dt;
     this._hold(dt, speed);
@@ -222,7 +224,7 @@ export class Walker {
         on: this.afoot, groundAt: (x, z) => this._floorAt(x, z), lies: this._lies,
       });
     }
-    this._grip();
+    this._grip(dt);
     this._landings();
     this.head?.update(dt, this.gaze(heads));
     this._fitHitbox();
@@ -235,9 +237,12 @@ export class Walker {
   _floorAt(x, z) { return this.level.groundAt(x, z, this.root.position.y + STRIDE); }
   get _lies() { return null; }
 
-  /** Its whole body, once it's held as it should be, and then its hands and feet: on a wall, a roof, or in the air (climber.js). */
+  /** Its whole body, once it's held as it should be, and then its hands and feet: on a wall, a roof, the stairs, or in the air (climber.js). */
   _carry() {}
   _grip() {}
+
+  /** How far its hands and feet have to go for every metre that it gets on: up or down a slope that's more. */
+  _along() { return 1; }
 
   /** How it holds its body: into its walk, into its turns, back from a blow, forward into its own. */
   _hold(dt, speed) {
@@ -521,8 +526,11 @@ export class Walker {
   /** The end of every update: turn the way it means to face, stop at a wall or an edge, and stand on whatever is underfoot. */
   _settle(dt) {
     this.steer.update(dt);
-    const p = this.root.position;
+    const p = this.root.position, was = this._stood;
     this.level.hemIn?.(p);
-    p.y += (this.level.groundAt(p.x, p.z, p.y + STRIDE, true) - p.y) * (1 - Math.exp(-dt * 12));
+    const ground = this.level.groundAt(p.x, p.z, p.y + STRIDE, true), rose = ground - was.ground;
+    if (p.y === was.y && Math.abs(rose) < 1.2 * flat(p, was)) p.y += rose; // up and down a slope (the stairs) it goes right along with that
+    p.y += (ground - p.y) * (1 - Math.exp(-dt * 12)); // up one step it takes a moment
+    was.x = p.x; was.y = p.y; was.z = p.z; was.ground = ground;
   }
 }

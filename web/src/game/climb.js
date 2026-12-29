@@ -242,7 +242,7 @@ export class Climb {
     this.hangs = (how.hangs ?? []).map((n) => { const top = find(n); let tip = top; while (tip.children[0]) tip = tip.children[0]; return { top, tip }; });
     this.limbs = how.limbs.map(({ bones: [upper, lower, end], flat, ...l }, i) => {
       hold(flat);
-      return { ...l, arm: i < 2, side: i % 2 ? 1 : -1, upper: find(upper), lower: find(lower), end: find(end), flat: find(end).getWorldQuaternion(new THREE.Quaternion()).premultiply(inverse), spot: new THREE.Vector3(), held: new THREE.Quaternion(), at: new THREE.Vector3(), turn: new THREE.Quaternion() };
+      return { ...l, arm: i < 2, side: i % 2 ? 1 : -1, upper: find(upper), lower: find(lower), end: find(end), flat: find(end).getWorldQuaternion(new THREE.Quaternion()).premultiply(inverse), spot: new THREE.Vector3(), held: new THREE.Quaternion(), at: new THREE.Vector3(), turn: new THREE.Quaternion(), off: 0 };
     });
     hold(how.pose);
     const { at: middle, tilt } = this._posed();
