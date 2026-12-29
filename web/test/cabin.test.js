@@ -147,6 +147,22 @@ test('your shoulder and hands against the crawler at the door: shut out, it goes
   assert.ok(model.openness < 0.02 && !model.breached, 'the door held');
 });
 
+test('the crawler has two black holes for eyes, whatever goes through it; low as it is it gets you standing up, but not through the floor', async () => {
+  const { director: { crawler }, ctx: { world } } = await game({ night: 3 }), named = {};
+  crawler.root.traverse((o) => { if (o.isMesh) named[o.material.name] = o.material; });
+  const { CrawlerEyes: holes, CrawlerFace: face, CrawlerMat: body } = named;
+  assert.deepEqual(crawler.skin, [body, face], 'the current lights up its skin');
+  assert.ok(holes && !holes.emissiveMap && holes.emissive.getHex() === 0, 'and nothing in there');
+  crawler._comeFrom(V(-2.5, 0, -2.5), V(-2.5, 0, 0)); // right over the cellar
+  crawler.root.visible = true;
+  crawler.play('Idle');
+  for (let i = 0; i < 30; i++) crawler.animate(DT, []);
+  const at = crawler.facePos(V(0, 0, 0)), gets = (y) => crawler._catches({ pos: V(at.x, y, at.z + 0.3) }, { world });
+  assert.ok(at.y > 0.25 && at.y < 0.7, `its face is ${at.y.toFixed(2)} m up`);
+  assert.ok(gets(1.75) && gets(0.3), 'on your feet or on the floor');
+  assert.ok(!gets(-0.6), 'but not down in the cellar');
+});
+
 test('at night the woods are all but black, except for the cable to follow; round the cabin there is light', async () => {
   const g = await game({ night: 2 }), { level, director, player, ctx } = g, sky = () => ctx.scene.background.r + ctx.scene.background.g + ctx.scene.background.b;
   const woods = V(12, 0.9, -24), yard = V(0, 1.3, 6.8), look = (at) => { player.headPos.copy(at); director._applyLook(); return sky(); };
