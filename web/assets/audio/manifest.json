@@ -1,45 +1,9 @@
 [
  {
-  "file": "ambience/forest_wind_loop.ogg",
-  "category": "ambience",
-  "source": "windy-ambient-noise",
-  "original": "windy_ambiance_0.ogg"
- },
- {
-  "file": "ambience/crickets_loop.ogg",
-  "category": "ambience",
-  "source": "crickets-ambient-noise-loopable",
-  "original": "crickets_1.mp3"
- },
- {
-  "file": "ambience/horror_drone.ogg",
-  "category": "ambience",
-  "source": "ambient-horror",
-  "original": "ambient_horror.wav"
- },
- {
-  "file": "ambience/low_rumble.ogg",
-  "category": "ambience",
-  "source": "low-rumbling",
-  "original": "low-rumbling-176033.mp3"
- },
- {
-  "file": "generator/power_down.ogg",
-  "category": "generator",
-  "source": "low-rumbling",
-  "original": "low-rumbling-176033.mp3"
- },
- {
   "file": "ambience/tree_creak.ogg",
   "category": "ambience",
   "source": "tree-creaking",
   "original": "tree_creak.flac"
- },
- {
-  "file": "ambience/ghost_wail_distant.ogg",
-  "category": "ambience",
-  "source": "scary-high-pitched-ghost",
-  "original": "scaryhighpitchedghost.wav"
  },
  {
   "file": "music/depth_of_despair.ogg",
@@ -192,58 +156,58 @@
   "original": "ghostbreath.flac"
  },
  {
-  "file": "murmurs/horror_breathing.ogg",
-  "category": "murmurs",
-  "source": "horror-breathing",
-  "original": "horrorbreathing.wav"
- },
- {
   "file": "murmurs/whisper_1.ogg",
   "category": "murmurs",
-  "source": "dialog-vocal-samples",
-  "original": "whisper_1.ogg"
+  "source": "freesound-851760",
+  "original": "Set Me upon your brow - Whispering Rough Latin"
  },
  {
   "file": "murmurs/whisper_2.ogg",
   "category": "murmurs",
-  "source": "dialog-vocal-samples",
-  "original": "whisper_2.ogg"
+  "source": "freesound-851760",
+  "original": "Set Me upon your brow - Whispering Rough Latin"
  },
  {
   "file": "murmurs/whisper_3.ogg",
   "category": "murmurs",
-  "source": "dialog-vocal-samples",
-  "original": "whisper_3.ogg"
+  "source": "freesound-851760",
+  "original": "Set Me upon your brow - Whispering Rough Latin"
  },
  {
   "file": "murmurs/whisper_4.ogg",
   "category": "murmurs",
-  "source": "dialog-vocal-samples",
-  "original": "whisper_4.ogg"
+  "source": "freesound-377743",
+  "original": "indistinctwhispering.wav"
  },
  {
-  "file": "murmurs/demon_voice_1.ogg",
+  "file": "murmurs/whisper_5.ogg",
   "category": "murmurs",
-  "source": "dialog-vocal-samples",
-  "original": "demon_1.ogg"
+  "source": "freesound-377743",
+  "original": "indistinctwhispering.wav"
  },
  {
-  "file": "murmurs/demon_voice_2.ogg",
+  "file": "murmurs/mutter_1.ogg",
   "category": "murmurs",
-  "source": "dialog-vocal-samples",
-  "original": "demon_2.ogg"
+  "source": "freesound-536967",
+  "original": "Indistinct deep male mumble"
  },
  {
-  "file": "murmurs/demon_voice_3.ogg",
+  "file": "murmurs/mutter_2.ogg",
   "category": "murmurs",
-  "source": "dialog-vocal-samples",
-  "original": "demon_3.ogg"
+  "source": "freesound-536967",
+  "original": "Indistinct deep male mumble"
  },
  {
-  "file": "murmurs/demon_voice_4.ogg",
+  "file": "murmurs/mutter_3.ogg",
   "category": "murmurs",
-  "source": "dialog-vocal-samples",
-  "original": "demon_4.ogg"
+  "source": "freesound-536967",
+  "original": "Indistinct deep male mumble"
+ },
+ {
+  "file": "murmurs/mutter_4.ogg",
+  "category": "murmurs",
+  "source": "freesound-536967",
+  "original": "Indistinct deep male mumble"
  },
  {
   "file": "monster/ghost_moan_1.ogg",
@@ -280,24 +244,6 @@
   "category": "monster",
   "source": "cc0-deep-monster-roar",
   "original": "monster_roar.wav"
- },
- {
-  "file": "monster/stilt_howl_1.ogg",
-  "category": "monster",
-  "source": "horror-scream1 + cc0-deep-monster-roar",
-  "original": "scream_horror1_0.mp3 + monster_roar.wav"
- },
- {
-  "file": "monster/stilt_howl_2.ogg",
-  "category": "monster",
-  "source": "horror-scream1 + cc0-deep-monster-roar",
-  "original": "scream_horror1_0.mp3 + monster_roar.wav"
- },
- {
-  "file": "monster/stilt_howl_3.ogg",
-  "category": "monster",
-  "source": "horror-scream1 + cc0-deep-monster-roar",
-  "original": "scream_horror1_0.mp3 + monster_roar.wav"
  },
  {
   "file": "monster/hungry_ghoul.ogg",
@@ -454,96 +400,6 @@
   "category": "monster",
   "source": "zombie-skeleton-monster-voice-effects",
   "original": "zombieDeath4.wav"
- },
- {
-  "file": "stingers/jumpscare.ogg",
-  "category": "stingers",
-  "source": "jumpscare-sound",
-  "original": "jumpscare.wav"
- },
- {
-  "file": "stingers/hit_very_bassy_1.ogg",
-  "category": "stingers",
-  "source": "horror-hit-soundpack-1",
-  "original": "Very Bassy 1.wav"
- },
- {
-  "file": "stingers/hit_very_bassy_2.ogg",
-  "category": "stingers",
-  "source": "horror-hit-soundpack-1",
-  "original": "Very Bassy 2.wav"
- },
- {
-  "file": "stingers/hit_bassy_1.ogg",
-  "category": "stingers",
-  "source": "horror-hit-soundpack-1",
-  "original": "Bassy 1.wav"
- },
- {
-  "file": "stingers/hit_bassy_5.ogg",
-  "category": "stingers",
-  "source": "horror-hit-soundpack-1",
-  "original": "Bassy 5.wav"
- },
- {
-  "file": "stingers/hit_mid_1.ogg",
-  "category": "stingers",
-  "source": "horror-hit-soundpack-1",
-  "original": "Mid 1.wav"
- },
- {
-  "file": "stingers/hit_mid_6.ogg",
-  "category": "stingers",
-  "source": "horror-hit-soundpack-1",
-  "original": "Mid 6.wav"
- },
- {
-  "file": "stingers/hit_high_1.ogg",
-  "category": "stingers",
-  "source": "horror-hit-soundpack-1",
-  "original": "High 1.wav"
- },
- {
-  "file": "stingers/hit_high_9.ogg",
-  "category": "stingers",
-  "source": "horror-hit-soundpack-1",
-  "original": "High 9.wav"
- },
- {
-  "file": "footsteps/footstep_1.ogg",
-  "category": "footsteps",
-  "source": "footsteps-0",
-  "original": "01-footstep_0.ogg"
- },
- {
-  "file": "footsteps/footstep_2.ogg",
-  "category": "footsteps",
-  "source": "footsteps-0",
-  "original": "02-footstep.ogg"
- },
- {
-  "file": "footsteps/footstep_3.ogg",
-  "category": "footsteps",
-  "source": "footsteps-0",
-  "original": "03-footstep.ogg"
- },
- {
-  "file": "footsteps/footstep_4.ogg",
-  "category": "footsteps",
-  "source": "footsteps-0",
-  "original": "04-footstep.ogg"
- },
- {
-  "file": "footsteps/footstep_5.ogg",
-  "category": "footsteps",
-  "source": "footsteps-0",
-  "original": "05-footstep.ogg"
- },
- {
-  "file": "footsteps/footstep_6.ogg",
-  "category": "footsteps",
-  "source": "footsteps-0",
-  "original": "06-footstep.ogg"
  },
  {
   "file": "ambience/campfire_loop.ogg",
@@ -810,24 +666,6 @@
   "original": "qubodup-DoorSet.7z/qubodup-DoorSet/ogg/qubodup-DoorClose09.ogg"
  },
  {
-  "file": "generator/generator_loop.ogg",
-  "category": "generator",
-  "source": "engine-sounds2",
-  "original": "engine_sound_1.mp3"
- },
- {
-  "file": "generator/generator_start.ogg",
-  "category": "generator",
-  "source": "car-engine-start-01",
-  "original": "generic_car_startengine.wav"
- },
- {
-  "file": "generator/generator_stop.ogg",
-  "category": "generator",
-  "source": "machine-shutting-down",
-  "original": "MachinePowerOff.ogg"
- },
- {
   "file": "generator/switch_on.ogg",
   "category": "generator",
   "source": "sfx-circuit-breaker",
@@ -838,6 +676,30 @@
   "category": "generator",
   "source": "sfx-circuit-breaker",
   "original": "switch off.wav"
+ },
+ {
+  "file": "generator/power_down.ogg",
+  "category": "generator",
+  "source": "freesound-139970",
+  "original": "Switch.Big.Power.wav"
+ },
+ {
+  "file": "generator/start.ogg",
+  "category": "generator",
+  "source": "freesound-709272",
+  "original": "Honda Generator Start-Up."
+ },
+ {
+  "file": "generator/run_loop.ogg",
+  "category": "generator",
+  "source": "freesound-709272",
+  "original": "Honda Generator Start-Up."
+ },
+ {
+  "file": "generator/dies.ogg",
+  "category": "generator",
+  "source": "freesound-434660",
+  "original": "StartingPowerWasher.wav"
  },
  {
   "file": "doors/lock_pick_1.ogg",
@@ -924,6 +786,36 @@
   "original": "Door pounding - increasing intensity"
  },
  {
+  "file": "doors/knock_1.ogg",
+  "category": "doors",
+  "source": "freesound-867000",
+  "original": "Door knock 3 slow"
+ },
+ {
+  "file": "doors/knock_2.ogg",
+  "category": "doors",
+  "source": "freesound-570296",
+  "original": "knock.wav"
+ },
+ {
+  "file": "doors/knock_3.ogg",
+  "category": "doors",
+  "source": "freesound-795281",
+  "original": "knocking on the wall from the next room"
+ },
+ {
+  "file": "doors/rattle_1.ogg",
+  "category": "doors",
+  "source": "freesound-577273",
+  "original": "Door rattles, wood, 2011.wav"
+ },
+ {
+  "file": "doors/rattle_2.ogg",
+  "category": "doors",
+  "source": "freesound-577273",
+  "original": "Door rattles, wood, 2011.wav"
+ },
+ {
   "file": "lamp/flash.ogg",
   "category": "lamp",
   "source": "freesound-232130",
@@ -996,6 +888,54 @@
   "original": "BODY FALL - V HVY - DIRT"
  },
  {
+  "file": "monster/stilt_breath_1.ogg",
+  "category": "monster",
+  "source": "freesound-619069",
+  "original": "Horse breathing.mp3"
+ },
+ {
+  "file": "monster/stilt_breath_2.ogg",
+  "category": "monster",
+  "source": "freesound-619069",
+  "original": "Horse breathing.mp3"
+ },
+ {
+  "file": "monster/stilt_snort_1.ogg",
+  "category": "monster",
+  "source": "freesound-619069",
+  "original": "Horse breathing.mp3"
+ },
+ {
+  "file": "monster/stilt_snort_2.ogg",
+  "category": "monster",
+  "source": "freesound-619069",
+  "original": "Horse breathing.mp3"
+ },
+ {
+  "file": "monster/stilt_call.ogg",
+  "category": "monster",
+  "source": "freesound-743078",
+  "original": "Wildlife Creature Warning Howl"
+ },
+ {
+  "file": "monster/stilt_howl.ogg",
+  "category": "monster",
+  "source": "freesound-486554",
+  "original": "Moose_Elk.mp3"
+ },
+ {
+  "file": "monster/stilt_rage_1.ogg",
+  "category": "monster",
+  "source": "freesound-763026 + freesound-486554",
+  "original": "Bear Angry Growl + Moose_Elk.mp3"
+ },
+ {
+  "file": "monster/stilt_rage_2.ogg",
+  "category": "monster",
+  "source": "freesound-763026 + freesound-486554",
+  "original": "Bear Angry Growl + Moose_Elk.mp3"
+ },
+ {
   "file": "shock/buzz_1.ogg",
   "category": "shock",
   "source": "freesound-265247",
@@ -1066,6 +1006,18 @@
   "category": "crawler",
   "source": "freesound-673425",
   "original": "Monster Hiss"
+ },
+ {
+  "file": "crawler/breath_1.ogg",
+  "category": "crawler",
+  "source": "freesound-757113",
+  "original": "Heavy Breathing"
+ },
+ {
+  "file": "crawler/breath_2.ogg",
+  "category": "crawler",
+  "source": "freesound-757113",
+  "original": "Heavy Breathing"
  },
  {
   "file": "wood/nail_pry_1.ogg",
@@ -1164,10 +1116,88 @@
   "original": "26.07.04- Creaky Playground Swing - Rope Friction 1"
  },
  {
+  "file": "wood/blow_1.ogg",
+  "category": "wood",
+  "source": "freesound-452609",
+  "original": "door wood old heavy kick open good impact 1 with rattle 1 without.wav"
+ },
+ {
+  "file": "wood/blow_2.ogg",
+  "category": "wood",
+  "source": "freesound-452609",
+  "original": "door wood old heavy kick open good impact 1 with rattle 1 without.wav"
+ },
+ {
+  "file": "wood/blow_3.ogg",
+  "category": "wood",
+  "source": "freesound-675969",
+  "original": "S35-06 Battering ram bangs against heavy door.wav"
+ },
+ {
+  "file": "wood/blow_4.ogg",
+  "category": "wood",
+  "source": "freesound-675969",
+  "original": "S35-06 Battering ram bangs against heavy door.wav"
+ },
+ {
+  "file": "wood/planks_1.ogg",
+  "category": "wood",
+  "source": "freesound-478238",
+  "original": "Planks Clattering"
+ },
+ {
+  "file": "wood/planks_2.ogg",
+  "category": "wood",
+  "source": "freesound-478238",
+  "original": "Planks Clattering"
+ },
+ {
+  "file": "wood/planks_3.ogg",
+  "category": "wood",
+  "source": "freesound-478238",
+  "original": "Planks Clattering"
+ },
+ {
   "file": "ambience/flies_loop.ogg",
   "category": "ambience",
   "source": "freesound-324590",
   "original": "Blowflies!"
+ },
+ {
+  "file": "ambience/wind_loop.ogg",
+  "category": "ambience",
+  "source": "freesound-670307",
+  "original": "silent windy pine forest.wav"
+ },
+ {
+  "file": "ambience/moan_loop.ogg",
+  "category": "ambience",
+  "source": "freesound-726469",
+  "original": "meluzine"
+ },
+ {
+  "file": "ambience/crickets_loop.ogg",
+  "category": "ambience",
+  "source": "freesound-805466",
+  "original": "Night Crickets 02"
+ },
+ {
+  "file": "ambience/thunder.ogg",
+  "category": "ambience",
+  "source": "freesound-486557",
+  "original": "thunder.rumble.ogg"
+ },
+ {
+  "file": "ambience/cymbal_1.ogg",
+  "category": "ambience",
+  "source": "freesound-333063",
+  "original": "BowedCymbal_2.wav"
+ },
+ {
+  "file": "ambience/cymbal_2.ogg",
+  "category": "ambience",
+  "source": "freesound-333064",
+  "original": "BowedCymbal_1.wav"
  },
  {
   "file": "freezer/lid_open.ogg",
@@ -1392,10 +1422,22 @@
   "original": "rapping-accel.wav"
  },
  {
-  "file": "spiders/doll.ogg",
+  "file": "spiders/doll_1.ogg",
   "category": "spiders",
-  "source": "freesound-730521",
-  "original": "Toy Doll Laugh"
+  "source": "freesound-483159",
+  "original": "Children's Toys Laughing"
+ },
+ {
+  "file": "spiders/doll_2.ogg",
+  "category": "spiders",
+  "source": "freesound-483159",
+  "original": "Children's Toys Laughing"
+ },
+ {
+  "file": "spiders/doll_3.ogg",
+  "category": "spiders",
+  "source": "freesound-483159",
+  "original": "Children's Toys Laughing"
  },
  {
   "file": "lake/water_loop.ogg",
@@ -2002,5 +2044,71 @@
   "category": "fishing",
   "source": "freesound-196156",
   "original": "Sobbing+Breathing.mp3"
+ },
+ {
+  "file": "footsteps/leaves_1.ogg",
+  "category": "footsteps",
+  "source": "freesound-419312",
+  "original": "Woodland Footsteps (Mono).wav"
+ },
+ {
+  "file": "footsteps/leaves_2.ogg",
+  "category": "footsteps",
+  "source": "freesound-419312",
+  "original": "Woodland Footsteps (Mono).wav"
+ },
+ {
+  "file": "footsteps/leaves_3.ogg",
+  "category": "footsteps",
+  "source": "freesound-419312",
+  "original": "Woodland Footsteps (Mono).wav"
+ },
+ {
+  "file": "footsteps/leaves_4.ogg",
+  "category": "footsteps",
+  "source": "freesound-419312",
+  "original": "Woodland Footsteps (Mono).wav"
+ },
+ {
+  "file": "footsteps/leaves_5.ogg",
+  "category": "footsteps",
+  "source": "freesound-419312",
+  "original": "Woodland Footsteps (Mono).wav"
+ },
+ {
+  "file": "footsteps/leaves_6.ogg",
+  "category": "footsteps",
+  "source": "freesound-419312",
+  "original": "Woodland Footsteps (Mono).wav"
+ },
+ {
+  "file": "footsteps/floor_1.ogg",
+  "category": "footsteps",
+  "source": "freesound-76932",
+  "original": "heavy barefoot on wood_bip.wav"
+ },
+ {
+  "file": "footsteps/floor_2.ogg",
+  "category": "footsteps",
+  "source": "freesound-76932",
+  "original": "heavy barefoot on wood_bip.wav"
+ },
+ {
+  "file": "footsteps/floor_3.ogg",
+  "category": "footsteps",
+  "source": "freesound-76932",
+  "original": "heavy barefoot on wood_bip.wav"
+ },
+ {
+  "file": "footsteps/floor_4.ogg",
+  "category": "footsteps",
+  "source": "freesound-76932",
+  "original": "heavy barefoot on wood_bip.wav"
+ },
+ {
+  "file": "footsteps/floor_5.ogg",
+  "category": "footsteps",
+  "source": "freesound-76932",
+  "original": "heavy barefoot on wood_bip.wav"
  }
 ]

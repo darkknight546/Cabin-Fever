@@ -318,7 +318,7 @@ export class Walker {
   _footfall(at) {
     if (!this._ear || flat(this._ear, at) > 18) return;
     const { volume, rate } = this.kind.step;
-    this.sfx.play('creature_step', at, { volume: volume * rand(0.85, 1.1), rate: rate * rand(0.93, 1.07) });
+    this.sfx.play(this.level.isInside(at) ? 'floor_step' : 'creature_step', at, { volume: volume * rand(0.85, 1.1), rate: rate * rand(0.93, 1.07) });
   }
 
   /** A gallop's own: each time the clip puts a hand or a foot down. */

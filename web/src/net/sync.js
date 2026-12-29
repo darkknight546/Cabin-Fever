@@ -34,7 +34,7 @@ const CALL_REACH = 3;        // ...and as far as that can be from the one who ca
 // listener is), the current in a lock and somebody shaking a flashlight (it's told of those another way),
 // lids, the trapdoor and the pulley (each headset moves its own, after whoever has it), and all there is to
 // hear at the lake (who's in the water, what's on a line and what's out in the mist it sees for itself).
-export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat', 'creature_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near', 'wall_grip', 'roof_step',
+export const LOCAL_ONLY = new Set(['grab', 'breaker_dead', 'lamp_dead', 'defeat', 'creature_step', 'floor_step', 'hollow_near', 'stilt_near', 'crawler_step', 'crawler_near', 'wall_grip', 'roof_step',
   'shock_switch', 'shock_buzz', 'shock_spark', 'shock_dead', 'torch_shake',
   'freezer_open', 'freezer_creak', 'freezer_shut', 'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut',
   'rope_pull', 'rope_run', 'tray_down', 'tray_fall', 'spider_scurry', 'spider_tap', 'spider_hiss', 'spider_doll',
