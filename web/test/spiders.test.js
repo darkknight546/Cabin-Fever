@@ -13,7 +13,7 @@ const { abs, max, min } = Math;
 const BY_THE_DOOR = V(1.2, FLOOR + 0.6, 3), OUTSIDE = V(1.2, 0.6, 7.6), UP_THERE = V(1.2, ATTIC.floor + 0.6, 0.3);
 const OURS = /^spider_/;
 
-/** The cabin on that night of the long game (or the short one), and the spiders knowing their way about it. */
+/** The cabin on that night of the long game (or the short one), nobody has fed them yet, and they know their way about it. */
 async function cabin({ night = 3, long = true, at = BY_THE_DOOR } = {}) {
   const g = await game({ night, seed: 5 }), { level, director, step, heard, told, ctx } = g, { spiders } = level, loops = new Map();
   Object.assign(ctx.sfx, {
@@ -94,16 +94,71 @@ test('fed they sleep through the night, and nobody hears of them', async () => {
   assert.ok(!told.some((t) => /fed|attic|theirs/i.test(t)), told.join(' | '));
 });
 
-test('nor do they want anything in the short game, or before day 3', async () => {
-  for (const opts of [{ night: 5, long: false }, { night: 2 }]) {
-    const { spiders, turns, run, told, sounds } = await cabin(opts);
-    assert.ok(!spiders.wants && !spiders.hungry);
-    run(12);
-    for (const phase of ['dusk', 'nightfall', 'midnight']) { turns(phase); run(4); }
-    assert.equal(spiders.stage, 'asleep');
-    assert.deepEqual(sounds(), []);
-    assert.ok(!told.some((t) => /fed|attic|theirs/i.test(t)), told.join(' | '));
+test('every day they want one, from the very first one on, in the short game and in the long one', async () => {
+  const { spiders, director: { clock }, level } = await cabin({ night: 1 });
+  for (const [long, nights] of [[true, 7], [false, 5]]) {
+    clock.lengthScale = long ? 1 : 0.5;
+    for (clock.night = 1; clock.night <= nights; clock.night++) {
+      for (const phase of ['day', 'dusk', 'nightfall']) { clock.skipTo(phase); assert.ok(spiders.hungry && spiders.takes, `${long ? 'long' : 'short'} game, day ${clock.night}, ${phase}`); }
+      spiders.fed = true;
+      assert.ok(!spiders.hungry && spiders.takes, 'one is enough, but they would take another');
+      level.restock();
+    }
   }
+});
+
+test('not fed on day 1 of the short game, they have the cabin that same night already, and the next day they are hungry again', async () => {
+  const { spiders, director, turns, run, stand, told } = await cabin({ night: 1, long: false, at: OUTSIDE }), { clock } = director;
+  for (const phase of ['dusk', 'nightfall']) { turns(phase); run(3); }
+  assert.ok(run(10, () => spiders.stage === 'restless') < 10, 'you hear them wake');
+  turns('midnight');
+  assert.ok(spiders.holds && !spiders.takes);
+  assert.ok(run(20, () => spiders.stage === 'hold') < 20 && clock.is('midnight'), 'and it is theirs long before midnight is over');
+  turns('sunrise');
+  assert.ok(run(20, () => clock.night === 2) < 20);
+  assert.ok(clock.state === 'running' && spiders.stage === 'asleep' && spiders.hungry && spiders.takes);
+  // Whoever stays in there that first night is dead.
+  for (const phase of ['dusk', 'nightfall']) turns(phase);
+  stand(BY_THE_DOOR);
+  told.length = 0;
+  turns('midnight');
+  run(40, () => clock.state === 'lost');
+  assert.equal(clock.lostReason, 'The spiders got you in the cabin.');
+});
+
+test('a fish that somebody has left lying about up there does as well, once there is nobody to see it go', async () => {
+  const { spiders, level, run, stand, sounds } = await cabin({ night: 1, at: UP_THERE }), { fish, attic } = level;
+  const lay = (x, z) => { const f = fish.land(9, 4); f.object.position.set(x, ATTIC.floor + 0.3, z); level.onRelease(f, V(0, 0, 0)); return f; };
+  const one = lay(0.8, 1.1);
+  run(10);
+  assert.ok(one.caught && one.resting && one.object.position.y > ATTIC.floor && !spiders.fed, 'not while you are up there');
+  stand(BY_THE_DOOR);
+  attic.hatch.fling();
+  run(1);
+  assert.ok(attic.hatch.open > 0 && one.caught, 'nor while the trapdoor is open');
+  stand(OUTSIDE);
+  assert.ok(run(30, () => !one.caught) < 30);
+  assert.ok(attic.hatch.open === 0 && !one.object.visible && spiders.fed && !spiders.hungry, 'gone, and that is it for today');
+  assert.deepEqual(sounds(), [], 'without a sound');
+  // Down in the cabin nobody touches yours.
+  const other = fish.land(9, 4);
+  other.object.position.set(0.9, FLOOR + 0.3, 1.1);
+  level.onRelease(other, V(0, 0, 0));
+  run(10);
+  assert.ok(other.caught);
+});
+
+test('they take one again the next day, also if whoever ran the game left at sunrise', async () => {
+  const { spiders, director, turns, run, level } = await cabin({ night: 1, at: OUTSIDE });
+  turns('midnight');
+  run(20);
+  turns('sunrise');
+  run(1);
+  assert.ok(spiders.stage === 'home' && spiders.out);
+  director.dayTimer = 0.1; // (for the one who has it from here on the next day may begin before they're all back)
+  run(0.5);
+  assert.ok(director.clock.night === 2 && spiders.hungry && spiders.takes && !spiders.holds);
+  assert.ok(level.spiders === spiders);
 });
 
 const OF_THEM = /attic|fish|fed|hungry|theirs|coming down|awake/i;
@@ -112,8 +167,8 @@ test('you are told how to feed them, in the morning, and never what they are up 
   const { spiders, director, turns, run, told, player } = await cabin({ at: OUTSIDE }), { clock } = director;
   clock.timeInPhase = 0;
   run(12);
-  assert.deepEqual(told.filter((t) => OF_THEM.test(t)), ['Feed the attic every day before midnight: lay a fish on the stone in the middle of the cabin, and pull down the rope.']);
-  assert.match(director.statusLines()[2], /wants a fish/, 'and your wrist says so all day');
+  assert.deepEqual(told.filter((t) => OF_THEM.test(t)), ['Feed the attic every day before midnight: lay a fish on the stone in the middle of the cabin, and pull down the rope until something takes it. Rods are in the orange crates.']);
+  assert.match(director.statusLines()[2], /fishing rods are in the orange crates.*The attic wants a fish/, 'and the menu says so all day');
   told.length = 0;
   for (const phase of ['dusk', 'nightfall']) { turns(phase); run(3); }
   clock.timeInPhase = clock.duration - 50;
@@ -123,6 +178,34 @@ test('you are told how to feed them, in the morning, and never what they are up 
   assert.match(director.statusLines()[2], /Keep out/);
   assert.ok(spiders.holds && !player.watching);
   assert.ok(!told.some((t) => OF_THEM.test(t)), told.join(' | '));
+});
+
+test('with the menu open there is that to read, and how to feed them after it', async () => {
+  const { director, run, told, ctx, player } = await cabin({ at: BY_THE_DOOR });
+  const { VRMenu } = await import('../src/vrmenu.js'), { Unstuck } = await import('../src/unstuck.js'), menu = new VRMenu(ctx, new Unstuck(ctx)), { hint } = menu;
+  let lines = [];
+  hint.set = (what) => { lines = what; };
+  run(12, () => told.some((t) => /^Feed the attic/.test(t)));
+  const left = player.bannerTime;
+  assert.ok(left > 4 && player.bannerPanel.visible);
+  menu.open();
+  run(4);
+  assert.ok(!player.bannerPanel.visible && player.bannerTime === left, 'that line waits meanwhile');
+  assert.ok(hint.visible && lines.join(' ') === director.statusLines()[2]);
+  menu.close();
+  run(0.1);
+  assert.ok(player.bannerPanel.visible && player.bannerPanel.material.opacity === 1);
+  run(left);
+  assert.ok(player.bannerTime <= 0);
+  // However much there is to say there, it all fits.
+  const { height } = hint.geometry.parameters;
+  for (const on of [true, false]) for (const phase of ['day', 'dusk', 'nightfall']) {
+    director.powerOn = on;
+    director.clock.skipTo(phase);
+    menu.open();
+    assert.ok(lines.length <= 5 && lines.length * 0.032 < height, `${phase}: ${lines.length} lines`);
+    menu.close();
+  }
 });
 
 test('once you have fed them yourself you are not told how any more', async () => {
@@ -246,6 +329,7 @@ test('stay about up there after dark, any night, and you wake them; but only up 
   const { spiders, director, turns, run, stand, told, level } = await cabin({ night: 1, at: UP_THERE });
   run(15);
   assert.equal(spiders.stage, 'asleep', 'by day they sleep on');
+  told.length = 0; // (how to feed them)
   turns('nightfall');
   run(4);
   assert.equal(spiders.stage, 'asleep');

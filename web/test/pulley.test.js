@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import { game, V, DT } from './whole.js';
 import { ATTIC, FLOOR, HATCH, H } from '../src/levels/cabin-build.js';
-import { AT, TOP, STONE, MAST, CLEATS, GEAR, LIFTS, SNATCH, leansAt } from '../src/levels/pulley.js';
+import { AT, TOP, STONE, MAST, CLEATS, GEAR, LIFTS, TAKEN, SNATCH, leansAt } from '../src/levels/pulley.js';
 import { overHatch } from '../src/levels/attic.js';
 import { packPose, unpackPose } from '../src/net/codec.js';
 import { cabinSnapshot, CabinMirror } from '../src/net/cabin-sync.js';
@@ -45,7 +45,7 @@ const hoist = (g, done, most = 12) => {
   for (let i = 0; i < most && !done(); i++) g.haul(i % 2 ? 'left' : 'right', { until: done });
   return done();
 };
-/** Around noon on that day of the long game. */
+/** Around noon. */
 const noon = (g) => { g.director.clock.skipTo('day'); g.director.clock.timeInPhase = 100; };
 
 test('hand over hand you pull the tray up, and let go it sinks down again', async () => {
@@ -106,32 +106,27 @@ test('nothing on the rope goes through the trapdoor or the ceiling', async () =>
   for (const x of [-0.23, -0.1, 0.1, 0.23]) for (const z of [-0.42, 0, 0.42]) assert.ok(overHatch(AT.x + x, AT.z + z), `${x}, ${z}`);
 });
 
-test('a fish goes up with the tray and comes down with it, while nobody up there is hungry', async () => {
-  for (const [night, scale, phase] of [[2, 1, 'day'], [3, 0.5, 'day'], [3, 1, 'midnight']]) {
-    const g = await cabin({ night }), { pulley, lay, step, director, level } = g, what = `night ${night}, ${scale === 1 ? 'long' : 'short'}, ${phase}`;
-    director.clock.lengthScale = scale;
-    director.clock.skipTo(phase);
-    g.quiet();
-    director.clock.timeInPhase = 1;
-    assert.ok(!level.spiders.hungry, what);
-    const fish = lay();
-    assert.ok(pulley.load === fish);
-    pulley.open = LIFTS - 0.3;
-    pulley.touched = pulley.time;
-    g.haul('right', { from: 1.3, to: 0.6, keep: true });
-    assert.equal(pulley.open, LIFTS);
-    assert.ok(abs(fish.object.position.y - (AT.y + TOP + LIFTS + 0.008 + fish.restHeight)) < 1e-6, 'it lies on the tray');
-    step(72);
-    assert.ok(pulley.taken === null && fish.caught, `${what}: nothing takes it`);
-    g.squeeze('right', false);
-    step(72 * 12, () => pulley.open === 0);
-    assert.equal(pulley.open, 0);
-    assert.ok(fish.caught && fish.object.visible && fish.object.position.y < AT.y + TOP + 0.2, `${what}: it's back`);
-  }
+test('while they are all over the house there is nobody up there to take it: the fish goes up with the tray and comes down with it', async () => {
+  const g = await cabin(), { pulley, lay, step, level: { spiders } } = g;
+  g.quiet('midnight');
+  Object.assign(spiders, { out: true, update() {} }); // (this is about the tray, and they'd be after you)
+  const fish = lay();
+  assert.ok(pulley.load === fish);
+  pulley.open = LIFTS - 0.3;
+  pulley.touched = pulley.time;
+  g.haul('right', { from: 1.3, to: 0.6, keep: true });
+  assert.equal(pulley.open, LIFTS);
+  assert.ok(abs(fish.object.position.y - (AT.y + TOP + LIFTS + 0.008 + fish.restHeight)) < 1e-6, 'it lies on the tray');
+  step(72);
+  assert.ok(pulley.taken === null && fish.caught, 'nothing takes it');
+  g.squeeze('right', false);
+  step(72 * 12, () => pulley.open === 0);
+  assert.equal(pulley.open, 0);
+  assert.ok(fish.caught && fish.object.visible && fish.object.position.y < AT.y + TOP + 0.2, "it's back");
 });
 
-test('from day 3 of the long game it is taken: the rope is torn from your hands, and the tray comes back empty', async () => {
-  const g = await cabin({ night: 3 }), { pulley, hatch, lay, step, player, level, heard, told } = g;
+test('on the very first day already it is taken: the rope is torn from your hands, and the tray comes back empty', async () => {
+  const g = await cabin(), { pulley, hatch, lay, step, player, level, heard, told } = g;
   noon(g);
   assert.ok(level.spiders.hungry);
   const fish = lay(2);
@@ -160,29 +155,84 @@ test('from day 3 of the long game it is taken: the rope is torn from your hands,
   step(72 * 8, () => hatch.open === 0);
   assert.equal(hatch.open, 0, 'and it creaks shut');
   assert.deepEqual(told, [], 'nobody has to tell you that they have had it');
-  // That's enough for today: the next one comes back.
+  // That's enough for today, but they'd never let another one go.
   const second = lay();
-  assert.ok(hoist(g, () => pulley.open === LIFTS));
-  step(60);
-  assert.ok(pulley.taken === null && second.caught);
-  // Tomorrow they want another.
+  assert.ok(hoist(g, () => pulley.taken !== null), 'they take that one too');
+  step(72 * 8, () => pulley.taken === null);
+  assert.ok(!second.caught && pulley.open === 0 && level.spiders.fed);
+  // Tomorrow they want one again.
   level.restock();
-  assert.ok(!level.spiders.fed);
+  assert.ok(level.spiders.hungry);
 });
 
-test('the tray falls through the open trapdoor, not through its leaves', async () => {
-  const g = await cabin({ night: 3 }), { pulley, hatch, lay, step } = g;
+test('it needn\'t go up as far as it goes: they take it as soon as the tray is in the trapdoor', async () => {
+  const g = await cabin(), { pulley, lay, step } = g, ceiling = AT.y + TOP + TAKEN - H;
+  assert.ok(ceiling > -0.06 && ceiling < 0 && TAKEN < LIFTS - 0.2, `that is ${ceiling.toFixed(3)} m from the ceiling`);
+  noon(g);
+  const fish = lay();
+  pulley.open = 1.6;
+  pulley.touched = pulley.time;
+  const by = (open) => 1.3 - (open - 1.6) / GEAR;
+  g.haul('right', { from: 1.3, to: by(TAKEN - 0.06), keep: true });
+  step(72);
+  assert.ok(pulley.open > TAKEN - 0.12 && pulley.open < TAKEN && pulley.taken === null && fish.caught, `not yet at ${pulley.open.toFixed(2)}`);
+  g.palm('right', g.rope(by(TAKEN + 0.04)));
+  step(10, () => pulley.taken !== null);
+  assert.ok(pulley.taken !== null, `but at ${pulley.open.toFixed(2)}`);
+});
+
+test('taken a moment before midnight, it counts', async () => {
+  const g = await cabin(), { pulley, lay, step, level, director: { clock } } = g;
+  g.quiet('nightfall');
+  lay();
+  pulley.open = TAKEN + 0.01;
+  pulley.touched = pulley.time;
+  clock.timeInPhase = clock.duration - 0.1;
+  step(1);
+  assert.ok(pulley.taken !== null);
+  step(72 * 2);
+  assert.ok(clock.is('midnight') && level.spiders.fed && !level.spiders.holds && !level.spiders.awake);
+});
+
+test('thrown onto the tray, dropped from higher up, or let go of while the tray is still coming down: it is on it all the same', async () => {
+  const g = await cabin(), { pulley, step, level } = g, up = (p) => p.clone().add(AT);
+  noon(g);
+  for (const [what, from, way, high] of [['dropped', V(0.05, TOP + 1, 0.1), V(0, 0, 0), 0], ['thrown', V(-1.1, TOP + 0.75, 0.1), V(2.4, 0.6, -0.1), 0], ['let go of too soon', V(0, TOP + 0.3, -0.1), V(0, 0, 0), 0.14]]) {
+    const fish = level.fish.land(4, 3);
+    fish.object.position.copy(up(from));
+    pulley.open = high;
+    pulley.touched = pulley.time;
+    level.onRelease(fish, way);
+    assert.ok(!fish.place, what);
+    step(72 * 3, () => pulley.load === fish);
+    assert.ok(pulley.load === fish && fish.place === pulley.tray && pulley.open === 0, `${what}: on the tray`);
+    assert.ok(abs(fish.object.position.x - AT.x) < 1e-6 && abs(fish.object.position.y - (AT.y + TOP + 0.008 + fish.restHeight)) < 1e-6);
+    assert.ok(hoist(g, () => pulley.taken !== null), `${what}: and up it goes`);
+    step(72 * 8, () => pulley.taken === null);
+    assert.ok(!fish.caught && pulley.open === 0);
+  }
+  // Beside the stone it only lies on the floor.
+  const fish = level.fish.land(4, 3);
+  fish.object.position.copy(up(V(-0.7, 0.8, 0.2)));
+  level.onRelease(fish, V(0, 0, 0));
+  step(72 * 2);
+  assert.ok(pulley.load === null && fish.resting && fish.object.position.y < 0.3);
+});
+
+test('the tray is torn up through the trapdoor and falls back through it, and never through its leaves', async () => {
+  const g = await cabin(), { pulley, hatch, lay, step } = g;
   noon(g);
   lay();
-  pulley.open = LIFTS;
+  pulley.open = TAKEN;
   pulley.snatch();
-  let through = 0;
+  let up = 0, down = 0;
   step(72 * 7, () => {
-    const y = AT.y + TOP + pulley.open;
-    if (pulley.taken > SNATCH.opens && y < H + 0.6 && y > H - 0.5) { through++; assert.ok(hatch.open > 1.6, `at ${y.toFixed(2)} it's open ${hatch.open.toFixed(2)}`); }
+    const y = AT.y + TOP + pulley.open, open = `at ${y.toFixed(2)} it's open ${hatch.open.toFixed(2)}`;
+    if (pulley.taken < SNATCH.up && pulley.leans) { up++; assert.ok(hatch.open > pulley.leans - 1e-6, open); }
+    if (pulley.taken > SNATCH.opens && y < H + 0.6 && y > H - 0.5) { down++; assert.ok(hatch.open > 1.6, open); }
     return pulley.taken === null;
   });
-  assert.ok(through > 0);
+  assert.ok(up > 0 && down > 0);
 });
 
 test('the cleats on the post are the way up to the trapdoor, and nothing here holds on to your hands', async () => {
@@ -206,17 +256,17 @@ test('the cleats on the post are the way up to the trapdoor, and nothing here ho
 });
 
 test('everyone else sees the rope pulled and the fish ride up, and the host tells them when it is taken', async () => {
-  const host = await cabin({ night: 3 }), { pulley, lay, step, level } = host;
+  const host = await cabin(), { pulley, lay, step, level } = host;
   noon(host);
   assert.equal(pulley.mine, null);
   host.haul('right', { keep: true });
   const still = { pos: V(), quat: new THREE.Quaternion(), grip: 0, trigger: 0 };
-  const sent = (open) => unpackPose(packPose({ t: 1, lv: 'cabin:1', head: still, left: still, right: still, voice: 0, workings: [[3, open]] })).workings[0][1];
+  const sent = (open) => unpackPose(packPose({ t: 1, lv: 'cabin:1', head: still, left: still, right: still, voice: 0, workings: [[2, open]] })).workings[0][1];
   assert.ok(pulley.mine > 1 && abs(sent(pulley.mine) - pulley.open) < 0.006 && abs(sent(LIFTS) - LIFTS) < 0.006, 'as high as it goes');
   host.squeeze('right', false);
-  assert.equal(level.workings[3], pulley);
+  assert.ok(level.workings[2] === pulley);
   // Somebody else pulls: here it goes as high as they have it.
-  const guest = await cabin({ night: 3 }), clock = { t: 1000 };
+  const guest = await cabin(), clock = { t: 1000 };
   for (let i = 0; i < 60; i++) guest.pulley.update(DT, 1.2);
   assert.ok(abs(guest.pulley.open - 1.2) < 0.01 && guest.pulley.mine === null);
   guest.pulley.open = 0;

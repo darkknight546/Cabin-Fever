@@ -143,7 +143,7 @@ test('what you hear of the reel is the reel: it ticks when it is wound slowly, w
 });
 
 test('all you are told is how it is done, near the water, and each thing only until you have done it', async () => {
-  const kept = new Map(), lines = (g) => g.told.filter((s) => !/^There are planks/.test(s)); // (that's about the cabin)
+  const kept = new Map(), lines = (g) => g.told.filter((s) => !/^(There are planks|Feed the attic)/.test(s)); // (those are about the cabin)
   globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
   try {
     for (const all of [[/^Hold the trigger, swing the rod/, /^When the float goes under/, /^Turn the crank/, /^Take it off the hook/], []]) {

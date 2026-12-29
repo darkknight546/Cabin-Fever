@@ -2,11 +2,12 @@
 // tray, take hold of the rope beside the post and pull it down, hand over hand: up goes the tray, through the
 // trapdoor. Near the top it stops, and once you let go it sinks down again.
 //
-// But while they're hungry up there (game/spiders.js) a fish never gets that far. The rope is torn out of your
-// hands, the trapdoor falls shut behind it. For a while it's quiet. Then the tray comes back, and nothing is on it.
+// But a fish never gets that far. Once the tray is up in the trapdoor, what lives behind it (game/spiders.js) takes it.
+// The rope is torn out of your hands, the trapdoor falls shut behind it. For a while it's quiet. Then the tray comes
+// back, and nothing is on it.
 //
-// The post has cleats nailed to it like the rungs of a ladder: that's the way up to the trapdoor. And in the long
-// game somebody has nailed a sheet of paper to it, for whoever comes after them.
+// The post has cleats nailed to it like the rungs of a ladder: that's the way up to the trapdoor. And somebody has
+// nailed a sheet of paper to it, for whoever comes after them.
 //
 // It's a model (assets/props/pulley.json): origin on the floor under the middle of the stone, the front door
 // towards +Z. The ropes are made here, because they move.
@@ -31,6 +32,7 @@ const ROPE = { x: 0.86, side: 0.013, thick: 0.012, sides: 5, period: 0.11 }; // 
 
 export const GEAR = 1.35;   // metres the tray goes up for a metre of rope
 export const LIFTS = 2.6;   // metres it goes up, as far as you can get it
+export const TAKEN = H - AT.y - TOP - 0.04; // ...and a fish on it is taken from here on: the tray is up in the trapdoor
 const GONE = 3.35;          // ...and right up in the dark, where it's out of anybody's sight
 const REACH = 0.13, SLIPS = 0.5; // metres: a hand so near the rope takes hold of it, and so far from it has lost it
 const HOLDS = [0.1, WHEEL.y - 0.1]; // how high up the rope you can take hold of it
@@ -99,7 +101,7 @@ export class Pulley {
     this.label.visible = false;
     this.says = '';
     level.group.add(this.label);
-    this.paper = this._paper();
+    this._paper();
     this.parts = null;
     loadProp('pulley').then(({ root, parts }) => { if (!level.gone) this._dress(root, parts); });
   }
@@ -130,17 +132,16 @@ export class Pulley {
       g.fillStyle = '#1d1712'; g.beginPath(); g.arc(W / 2, H * 0.055, W * 0.022, 0, 7); g.fill(); // the nail
       g.textAlign = 'center';
       const write = (text, size, y, ink = '#241a14') => { g.fillStyle = ink; g.font = `bold ${Math.round(H * size)}px "Segoe Print", "Comic Sans MS", cursive`; g.fillText(text, W / 2, H * y, W * 0.9); };
-      write('ONE FISH A DAY', 0.105, 0.2, '#5e130c');
-      write('from the third day on.', 0.08, 0.31);
-      write('Lay it on the tray,', 0.08, 0.45);
-      write('pull it up by the rope,', 0.08, 0.55);
-      write('before midnight.', 0.08, 0.65);
-      write('IF NOT, GET OUT', 0.1, 0.83, '#5e130c');
+      write('ONE FISH A DAY', 0.105, 0.19, '#5e130c');
+      write('from the first day on,', 0.08, 0.3);
+      write('before midnight.', 0.08, 0.39);
+      write('Lay it on the tray, pull', 0.08, 0.53);
+      write('the rope till it is taken.', 0.08, 0.62);
+      write('IF NOT, GET OUT', 0.1, 0.82, '#5e130c');
     }, { px: 340 });
     paper.position.set(AT.x + (MAST.x[0] + MAST.x[1]) / 2 - 0.005, AT.y + 1.13, AT.z + MAST.z[1] + 0.004);
     paper.rotation.z = 0.04;
     this.level.group.add(paper);
-    return paper;
   }
 
   /** The model has arrived. What's of it in the attic goes with that. */
@@ -283,9 +284,14 @@ export class Pulley {
   /** The tray's underside just now, from the floor. */
   get high() { return TOP + this.open; }
 
+  /** Is this right over the tray, and no higher than that? */
+  _over(at, high) {
+    const p = _v.copy(at).sub(AT);
+    return abs(p.x) < STONE[2][0] && abs(p.z) < STONE[2][1] + 0.03 && p.y > TOP - 0.06 && p.y < TOP + high;
+  }
+
   _lay(fish, mine) {
-    const { ctx } = this.level, p = _v.copy(fish.object.position).sub(AT);
-    const over = abs(p.x) < STONE[2][0] && abs(p.z) < STONE[2][1] + 0.03 && p.y > TOP - 0.06 && p.y < TOP + 0.45;
+    const { ctx } = this.level, over = this._over(fish.object.position, 0.45);
     const { headPos, headDir } = ctx.player, keys = mine && !ctx.renderer?.xr?.isPresenting && headPos.distanceTo(AT) < 1.9 && _w.copy(AT).setY(AT.y + TOP).sub(headPos).normalize().dot(headDir) > 0.6;
     if (this.load || this.taken !== null || this.open > 0.02 || !(over || keys)) return false;
     const nose = _w.set(0, 0, -1).applyQuaternion(fish.object.quaternion).z;
@@ -294,6 +300,13 @@ export class Pulley {
     this.loaded = this.time;
     this.own = mine;
     return true;
+  }
+
+  /** One that comes down on it by itself, thrown or dropped from higher up, is on it too (the host's game). */
+  _catches() {
+    if (this.level.mirror || this.load || this.open > 0 || this.taken !== null) return;
+    const f = this.level.fish.all.find((x) => x.caught && !x.heldBy && !x.place && this._over(x.object.position, 0.2));
+    if (f && this._lay(f, false)) f.place = this.tray;
   }
 
   /** It goes where the tray goes, on everybody's game. (Called once more just before it's drawn: a guest has it from the host, a moment late.) */
@@ -321,13 +334,13 @@ export class Pulley {
     const was = this.open;
     if (this.taken !== null) this._snatched(dt); else this._hauled(dt, others);
     if (was === 0 && this.open > 0) this._spill();
+    this._catches();
     this.stands.enabled = this.open === 0;
     this._run(was, dt);
     this._swing(dt);
     this._place();
     this.carries();
     this._hint();
-    this.paper.visible = this.level.director.clock.long;
   }
 
   /** The rope in your hands, or in somebody else's, or in nobody's. */
@@ -352,8 +365,8 @@ export class Pulley {
       this.sinks = min(SLOW, this.sinks + 0.5 * dt);
       this.open = max(0, this.open - this.sinks * dt);
     }
-    // As high as it goes, with a fish on it: is there somebody who'd like that?
-    if (!this.level.mirror && this.load && this.open > LIFTS - 0.05 && this.level.spiders.hungry) this.snatch();
+    // High enough, with a fish on it: is there somebody who'd like that?
+    if (!this.level.mirror && this.load && this.open > TAKEN && this.level.spiders.takes) this.snatch();
   }
 
   /** It's taken. at: how long ago already (on a guest's game, which has it from the host). */
@@ -362,6 +375,7 @@ export class Pulley {
     const { player, sfx } = this.level.ctx;
     this.taken = at;
     this.from = this.open;
+    if (!this.level.mirror) this.level.spiders.fed = true; // (they have it: if it's midnight before it's all gone, that counts)
     if (this.own) learned('feed');
     this.own = false;
     this.auto = false;

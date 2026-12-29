@@ -423,7 +423,7 @@ export class LobbyLevel extends Level {
     ], { head: 0.115, tilt: 0.015, edge: 0.02 });
     sheet(0.312, 0.572, 0.59, 0.49, 'THE ATTIC', [
       'It is quiet up there. Leave it quiet.',
-      'In the long game they want one fish a day, from day 3 on. Lay it on the stone in the middle of the cabin and pull it up with the rope, hand over hand.',
+      'They want one fish every day, from the first day on. Lay it on the stone in the middle of the cabin and pull it up with the rope, hand over hand, till they take it.',
       'If they had nothing, be out of the cabin at midnight, and stay out until sunrise.',
     ], { head: 0.115, tilt: -0.03, ink: '#2b0f0b', edge: 0.02, corners: [[-1, 1], [1, 1], [1, -1]], extra: hangingSpider });
     this.group.add(grp);

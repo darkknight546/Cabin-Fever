@@ -1,10 +1,11 @@
 // What lives in the attic: eight big spiders with the heads of old dolls (spider.js, dolls.js), and very many small
 // ones (brood.js). Dormant, they hang there curled up, and there's nothing at all to hear of them.
 //
-// From day 3 of the long game on they want a fish out of the lake every day before midnight (levels/pulley.js takes
-// it up to them). A day without, and at midnight they come down, all of them, through the trapdoor. They're after
-// everybody in the cabin, they can go wherever there's something to walk on, and there's no driving them out: the
-// house is theirs until the sun is up. Outside they don't go. Then they go back up, and sleep.
+// Every day before midnight they want a fish out of the lake, from the very first day on, in the long game and in the
+// short one. levels/pulley.js takes it up to them, but one that somebody has left lying about up there does as well. They
+// never let one go, however many they've had. A day without, and at midnight they come down, all of them, through the
+// trapdoor. They're after everybody in the cabin, they can go wherever there's something to walk on, and there's no
+// driving them out: the house is theirs until the sun is up. Outside they don't go. Then they go back up, and sleep.
 //
 // Nothing tells you that but themselves. In the last moments before midnight they wake, one after the other, and
 // you hear it over your head, more and more of it. A fish still puts them to sleep then.
@@ -26,7 +27,6 @@ import { Dolls, HIGH } from './dolls.js';
 import { Spider } from './spider.js';
 import { Brood, LOW } from './brood.js';
 
-export const HUNGRY_FROM = 3; // the day from which on they want feeding
 const BEFORE = ['day', 'dusk', 'nightfall'];
 /** What they're at, all of them together: they stir, come down (or are after somebody in the attic), have the house, go home. Restless, they're only just waking up, each in its place. */
 export const STAGES = ['asleep', 'stir', 'come', 'hold', 'home', 'restless'];
@@ -35,8 +35,9 @@ const STARTLED = 6;   // seconds somebody can stay about up there after dark
 const EMPTY = 4;      // ...and seconds after that one is gone (or dead) that they settle down again
 
 export const WAKES = 40; // seconds before midnight that the first of them wakes, if they've had nothing: the last one does with a few to go
-const TEACHES = 9;    // seconds into a day that they want feeding, until you're told how that goes
-const HOW = 'Feed the attic every day before midnight: lay a fish on the stone in the middle of the cabin, and pull down the rope.';
+const FINDS = 3;      // seconds till a fish that's lying about up there is gone, with nobody there to see it
+const TEACHES = 9;    // seconds into a day until you're told how to feed them
+const HOW = 'Feed the attic every day before midnight: lay a fish on the stone in the middle of the cabin, and pull down the rope until something takes it. Rods are in the orange crates.';
 
 const SMALL = 180;    // how many small ones there are
 const MANY = 11;      // so many of them right by you, and in this many seconds they're all over you: that's the end of you
@@ -72,6 +73,7 @@ export class Spiders {
     this.out = false;       // it's the whole house they're after, not only somebody up there
     this.startled = 0;      // seconds somebody has been about up there
     this.quiet = 0;         // seconds there has been nobody left up there
+    this.found = 0;         // seconds there has been a fish lying about up there, and nobody to see it
     this.taught = 0;        // the last day that you've been told how to feed them
     this.rustles = V(); this.shrills = V(); // where that's heard from
     this.bodies = new Map(); // whoever they can get at, by id: {id, head, hands, floor, cover: 0 to 1, how much the small ones are all over them}
@@ -82,11 +84,11 @@ export class Spiders {
 
   // ---------- feeding them ----------
 
-  /** Do they want feeding at all, on a day like this? */
-  get wants() { return this.clock.long && this.clock.night >= HUNGRY_FROM; }
+  /** Do they still want their fish for today? */
+  get hungry() { return !this.fed && this.clock.state === 'running' && BEFORE.includes(this.clock.phase.id); }
 
-  /** Would they take a fish now? */
-  get hungry() { return this.wants && !this.fed && this.clock.state === 'running' && BEFORE.includes(this.clock.phase.id); }
+  /** Would they take a fish now? Always, had theirs or not, while they aren't after the whole house. */
+  get takes() { return !this.out && this.clock.state === 'running'; }
 
   /** That's what they have had (the host's game). Nothing is left of it. */
   eats(fish) {
@@ -94,24 +96,32 @@ export class Spiders {
     this.fed = true;
   }
 
-  /** Every morning that they want it, until you've done it once. (Each headset sees to its own player.) */
+  /** Left lying about up there, a fish is gone as soon as nobody is looking (the host's game). alone: there's nobody up there. */
+  _finds(dt, alone) {
+    const { fish, attic } = this.level;
+    const left = alone && this.takes && attic.hatch.open === 0 ? fish.all.find((f) => f.caught && !f.heldBy && !f.place && attic.holds(f.object.position)) : null;
+    this.found = left ? this.found + dt : 0;
+    if (this.found > FINDS) { this.found = 0; this.eats(left); }
+  }
+
+  /** Every morning, until you've done it once: as soon as there's nothing else to read. (Each headset sees to its own player.) */
   _teach() {
-    const { clock, level } = this;
-    if (this.taught === clock.night || !clock.is('day') || clock.timeInPhase < TEACHES) return;
+    const { clock, level } = this, { player } = level.ctx;
+    if (this.taught === clock.night || !clock.is('day') || clock.timeInPhase < TEACHES || player.bannerTime > 0) return;
     this.taught = clock.night;
-    if (this.hungry && !knows('feed')) level.forYou(() => level.ctx.player.banner('', HOW, WARM));
+    if (this.hungry && !knows('feed')) level.forYou(() => player.banner('', HOW, WARM));
   }
 
   // ---------- the night (the host's game) ----------
 
   /** A new day: they're asleep, and hungry again. */
   morning() {
-    this.fed = false;
+    this.fed = this.out = false;
     this._to('asleep');
   }
 
   /** Another part of the night has begun. */
-  phaseBegan(phase) { if (phase === 'midnight' && this.wants && !this.fed) this.wake(true); }
+  phaseBegan(phase) { if (phase === 'midnight' && !this.fed) this.wake(true); }
 
   /** Something woke them. out: they want the whole house. */
   wake(out) {
@@ -128,7 +138,7 @@ export class Spiders {
   /** What whoever asks how things stand ought to know about them, if anything. */
   get hint() {
     if (this.holds) return 'The cabin is theirs until sunrise. Keep out of it.';
-    return this.hungry ? 'Something in the attic wants a fish: on the stone, and up to it. Before midnight.' : null;
+    return this.hungry ? 'The attic wants a fish before midnight: on the stone, and up the rope.' : null;
   }
 
   /** Up and about? (Not while they're only waking.) */
@@ -148,6 +158,7 @@ export class Spiders {
     switch (this.stage) {
       case 'asleep':
       case 'restless': {
+        this._finds(dt, !up.length);
         const waking = this.hungry && clock.is('nightfall') && clock.timeLeft < WAKES;
         this.startled = up.length && isNight(clock.phase.id) && clock.state === 'running' ? this.startled + dt : 0;
         if (this.startled > STARTLED) { this.startled = 0; this.wake(false); }

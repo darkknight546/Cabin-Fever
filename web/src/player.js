@@ -505,7 +505,7 @@ export class Player {
       }
     }
     this.left.mesh.visible = this.right.mesh.visible = !!xr && !this.hidden;
-    this.bannerPanel.visible = !!xr; // on a screen the page shows banners itself
+    this.bannerPanel.visible = !!xr && !this.frozen; // on a screen the page shows banners itself, and with the menu open there's that to read first
     this._updateAvatar(dt, !!xr);
 
     // Never stuck: fell off the world, or somehow out past the edge of it.
@@ -515,7 +515,7 @@ export class Player {
     // UI.
     const lines = this.ctx.level?.statusLines() || [];
     this.wrist.set([{ text: lines[0] || '', font: 'bold 34px system-ui, sans-serif' }, lines[1] || '']);
-    if (this.bannerTime > 0) {
+    if (this.bannerTime > 0 && !this.frozen) {
       this.bannerTime -= dt;
       this.bannerPanel.material.opacity = Math.min(1, this.bannerTime);
     }
