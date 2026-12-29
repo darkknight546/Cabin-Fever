@@ -110,7 +110,7 @@ export class Director {
 
   /** What starts afresh with every new day. */
   _newNight() {
-    this.outages = new Outages(this.clock.night, this.clock.lengthScale);
+    this.outages = new Outages(this.clock);
     this.nextVisit = 4;
     this.nextVoice = rand(15, 35);
     this.nextFalseAlarm = rand(15, 25);
@@ -127,7 +127,6 @@ export class Director {
   /** This game has just taken over the night from the one that ran it: from how things stand, with plans of its own. */
   resume() {
     const c = this.clock;
-    this.outages = new Outages(c.night, c.lengthScale);
     this.nextVisit = Math.max(this.nextVisit, 6);
     this.empty = 0;
     this.raging = false;
@@ -194,7 +193,7 @@ export class Director {
   _power(dt) {
     const phase = this.clock.phase.id, theirs = this.level.spiders.holds; // (with nobody in the cabin the generator is no use to anyone)
     if (this.powerOn) {
-      if (!theirs && this.outages.update(dt, phase)) this._breakDown();
+      if (!theirs && this.outages.update(dt)) this._breakDown();
       this.flicker = this.powerOn && !theirs && this.outages.stuttering ? 1 : 0;
     }
     if (phase === 'deepnight' && !theirs) {

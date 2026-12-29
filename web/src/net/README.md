@@ -25,7 +25,8 @@ the microphone and connections to other players.
   your own headset, and the host confirms (a bolted or boarded door on the host's game won't swing open).
 - **The host** sends a world snapshot 10 times a second: items, the clock, power, boards, nails,
   doors, the switches beside them, the workings, the fish on the pulley's tray, whose hammer and flashlight is whose, open
-  crates, who is dead, and the creatures (`sync.js`, `cabin-sync.js`). It also sends its
+  crates, who is dead, and the creatures (`sync.js`, `cabin-sync.js`). With the power goes how often it is still to fail
+  that night and how soon (`ou`), so that whoever has to take the night over doesn't start counting afresh. It also sends its
   sounds (one that comes from a creature follows that creature on every headset), banners, fades and
   haptic hits. Footsteps and murmurs are worked out on each headset, from where that player is. So is what
   a monster on its way up to the roof holds on to with its hands and feet, from where on the wall it is

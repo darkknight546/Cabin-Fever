@@ -25,13 +25,13 @@ function entrances() {
 function director({ night = 1, phase = 'midnight', players = ['me'], open = entrances(), spiders = {} } = {}) {
   const d = Object.create(Director.prototype), said = [], taught = [], heard = [];
   const heads = players.map((id) => ({ id, pos: V(0, 0.7, 0), dir: V(0, 0, -1), me: id === 'me' }));
-  const monster = (extra) => ({ say: (n) => heard.push(n), busy: false, state: 'away', entrance: null, root: { visible: false }, position: V(50, 0, 50), isAt: () => false, leave() { this.left = true; }, hide() {}, update() {}, animate() {}, facePos: (out) => out.copy(V(50, 1.8, 50)), ...extra });
+  const monster = (extra) => ({ say: (n) => heard.push(n), busy: false, state: 'away', entrance: null, root: { visible: false }, position: V(50, 0, 50), isAt: () => false, leave() { this.left = true; }, hide() {}, resume() {}, update() {}, animate() {}, facePos: (out) => out.copy(V(50, 1.8, 50)), ...extra });
   Object.assign(d, {
     clock: new RoundClock(1, night), brain: new CreatureBrain(seeded(5)), time: 100, powerOn: true, flicker: 0, endTimer: -1, dayTimer: -1, sunriseT: 0, out: new Set(),
     attackers: [monster(), monster()], stilt: monster({ arrive() {}, driveOff(p, s) { this.off = p; this.offFor = s; }, enrage() { this.enraged = (this.enraged || 0) + 1; } }), crawler: monster({ raid(e) { this.at = e; }, hunt(h) { this.after = h; } }),
     knowledge: { doors: open.filter((e) => e.kind === 'door') },
     level: { entrances: open, isInside: (p) => Math.abs(p.x) < 2.8 && Math.abs(p.z) < 2.3 && p.y < 2.6, onRoof: (p) => Math.abs(p.x) < 3.5 && Math.abs(p.z) < 3 && p.y > 2.6, outside: (p) => Math.hypot(Math.max(0, Math.abs(p.x) - 3), Math.max(0, Math.abs(p.z) - 2.5)), breakers: { pos: V(2.5, 1.5, -2.2) }, generator: { pos: V(17, 0, -56) }, setLamps() {}, group: new THREE.Group(),
-      spiders: { holds: false, out: false, hint: null, leave() { this.left = true; }, phaseBegan() {}, ...spiders },
+      spiders: { holds: false, out: false, hint: null, leave() { this.left = true; }, resume() {}, phaseBegan() {}, ...spiders },
       teach: (lesson) => taught.push(['me', lesson]) },
     ctx: {
       world: new CollisionWorld(), player: { id: 'me', banner: (a, b) => said.push([null, a, b]), fadeTo() {} }, scene: { fog: { far: 30 } }, goLobby() { d.wentHome = true; },
@@ -448,6 +448,31 @@ test('meanwhile the generator holds, nothing knocks, and what calls out to you d
   assert.equal(d.flicker, 0);
   assert.deepEqual(heard, []);
   for (let i = 0; i < 300; i++) { const off = d.level.outside(d.voiceSpot()); assert.ok(off > 5 && off < 16, `${off.toFixed(1)} m from the walls`); }
+});
+
+test('whoever has to run the night from here on knows how often the generator has failed already', () => {
+  const { d } = director({ night: 6, phase: 'nightfall' }), heir = director({ night: 1 }).d; // (it joined them on the first night)
+  const fails = () => { for (let i = 0; i < 4000; i++) { d.clock.timeInPhase = 0; d._power(0.05); if (!d.powerOn) return true; } return false; };
+  d.outages.left = 3;
+  for (const left of [2, 1]) {
+    assert.ok(fails());
+    d.restorePower();
+    assert.equal(d.outages.left, left);
+  }
+  d.outages.timer = 50;
+  heir.clock.night = 6;
+  heir.outages.hears(JSON.parse(JSON.stringify(d.outages.told)));
+  heir.resume();
+  assert.deepEqual([heir.outages.left, heir.outages.timer], [1, 50]);
+  for (const rubbish of [[], [null, null], [-1, 'x'], [2.5, NaN], [99]]) heir.outages.hears(rubbish);
+  assert.deepEqual([heir.outages.left, heir.outages.timer], [1, 50], 'and is not told nonsense');
+  // It fails that once, and then never again.
+  Object.assign(d, { outages: heir.outages });
+  heir.outages.clock = d.clock;
+  assert.ok(fails());
+  d.restorePower();
+  assert.equal(fails(), false);
+  assert.equal(d.flicker, 0);
 });
 
 test('driven out, everybody has a while to find their feet', () => {

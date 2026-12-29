@@ -50,6 +50,7 @@ export function cabinSnapshot(level) {
   return {
     c: [c.index, r(c.timeInPhase * 1000), idx(CLOCK_STATES, c.state), c.lostReason || '', c.night],
     p: [d.powerOn ? 1 : 0, r((d.flicker || 0) * 100), r(d.endTimer * 1000), r((d.sunriseT || 0) * 1000), r(d.time * 1000)],
+    ou: d.outages.told,      // how often the power is still to fail tonight, and how soon
     en: level.entrances.map(e => [
       r(e.model.openness * 1000), e.model.breached ? 1 : 0, e.model.climb | 0, r((e.door?.rattle || 0) * 1000),
       e.model.slots.map((s, i) => [idx(SLOT_STATES, s.state), s.home | 0, s.hp | 0, e.boards[i] ? level.items.indexOf(e.boards[i]) : -1]),
@@ -123,6 +124,7 @@ export class CabinMirror {
     d.endTimer = endTimer / 1000;
     d.sunriseT = sunriseT / 1000;
     d.time = time / 1000;
+    if (Array.isArray(s.ou)) d.outages.hears(s.ou);
     // Background loops follow the phase (banners, fades and one-off sounds come from the host).
     if (phaseChanged || c.state !== this.lastState) d._ambience();
     this.lastState = c.state;
