@@ -24,7 +24,7 @@ export const STILT = {
   legs: [['hipL', 'kneeL', 'ankleL', 'toeL'], ['hipR', 'kneeR', 'ankleR', 'toeR']],
   neck: ['n1', 'n2', 'headbase'], look: { side: 1.3, up: 0.7, time: 0.55 }, face: [0, 0.103, 0.1],
   feet: { lift: 0.24, speed: 1.6, slack: 0.22, heel: 0, tiptoe: true }, lean: 0.8,
-  height: 2.8, hips: 1.7, girth: 0.22, room: 0.45, step: { volume: 1.2, rate: 0.8 },
+  height: 2.8, hips: 1.7, girth: 0.22, room: 0.45, step: { volume: 1.5, rate: 0.8 },
 };
 
 const ARRIVES = 45;      // metres from everyone: it never appears nearer than this
@@ -70,7 +70,7 @@ export class Stilt extends Walker {
   enrage() {
     if (!this.root.visible || this.state === 'leave' || this.state === 'flinch') return; // (it comes as soon as it can: see update)
     this._rage(HOWLS);
-    this.say('stilt_howl', { volume: 1.3 });
+    this.say('stilt_howl', { volume: 2.2 });
   }
 
   _rage(wait = 0) {
