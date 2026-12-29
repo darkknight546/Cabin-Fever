@@ -410,7 +410,11 @@ export class Crawler extends Climber {
     this._sounds(dt, ctx);
     if (!this.busy) return;
     this._cues(dt);
-    if (this.gotIn && !ctx.isInside(this.root.position) && !ctx.doors.some(standsOpen)) { this.gotIn = false; hiss(this); } // locked out
+    if (this.gotIn && !ctx.isInside(this.root.position) && !ctx.doors.some(standsOpen)) { // locked out
+      this.gotIn = false;
+      hiss(this);
+      if (!ctx.infested) this._letsGo(() => { this.state = 'chase'; }); // (while the spiders have the cabin, it may go for whoever is up there all the same)
+    }
     const heads = ctx.heads, p = this.root.position, prey = heads.filter((h) => ctx.mayChase(this, h));
     const outside = prey.filter((h) => !ctx.isInside(h.pos)), inside = prey.filter((h) => ctx.isInside(h.pos));
     const target = prey.find((h) => h.id === this.after) || null;

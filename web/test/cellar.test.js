@@ -70,6 +70,32 @@ test('a Hollow that is in comes down the stairs after you', async () => {
   assert.equal(level.groundAt(0, 0), FLOOR);
 });
 
+test('nothing that is after you down there gets into its walls, or pops up through the floor', async () => {
+  const g = await game({ night: 6 }), { director } = g, you = { id: null, pos: V(0, 0, 0), dir: V(0, 0, -1), me: true };
+  const spots = [[-2.3, -3.4], [0, 2], [-1.8, -1.8], [-3.3, -3.5], [2, -2], [-2.6, -2.6], [-1.7, -3.5], [-3.9, 0.4]], over = CELLAR.x1 + 0.2;
+  let got = false;
+  g.quiet('midnight');
+  Object.assign(director, { _heads: () => [you], _caught() { got = true; } });
+  for (const cr of [director.attackers[0], director.crawler]) {
+    const p = cr.position;
+    cr._comeFrom(V(0, 0, 1.5), you.pos);
+    cr.gotIn = true;
+    if (cr === director.crawler) cr.state = 'hunt'; else cr._pursue();
+    for (const [x, z] of [...spots, ...spots.toReversed()]) {
+      you.pos.set(x, (x < over && z < CELLAR.z1 ? CELLAR.floor : FLOOR) + EYES, z);
+      got = false;
+      for (let i = 0, was = p.y; i < 40 * 25 && !got; i++) {
+        director.update(1 / 40);
+        assert.ok(Math.abs(p.y - was) < 0.15, `${cr.kind.name} on its way to ${x}, ${z}: ${(p.y - was).toFixed(2)} m in one frame, at ${p.x.toFixed(2)}, ${p.z.toFixed(2)}`);
+        if (storeyOf(p) === 'lower') assert.ok(p.z > CELLAR.z0 + 0.2 && p.x < CELLAR.x1 - 0.2 && p.x > STAIRS.x0 + 0.2, `${cr.kind.name} at ${p.x.toFixed(2)}, ${p.z.toFixed(2)}`);
+        was = p.y;
+      }
+      assert.ok(got, `${cr.kind.name}: it gets to ${x}, ${z} (it is at ${p.toArray().map((v) => v.toFixed(2))})`);
+    }
+    cr.hide();
+  }
+});
+
 test('the way across two floors goes by the stairs', async () => {
   const g = await game(), { floor } = g.level.ways, up = V(2, 0.05, 1), low = V(CELLAR.x1 - 0.7, CELLAR.floor, CELLAR.z0 + 0.7);
   const passes = (way, p) => way.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 0.01);

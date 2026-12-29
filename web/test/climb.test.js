@@ -320,6 +320,54 @@ test('the hammer knocks it off the wall, or drives it off the roof, and it has h
   }
 });
 
+test('locked out on its way up, it lets go of the wall, and goes for nobody until it has got in again; unless the spiders have the cabin', () => {
+  const { d, level, level: { spiders, climbs: [{ eave }] } } = here, [windows, doors] = ['window', 'door'].map((kind) => level.entrances.filter((e) => e.kind === kind));
+  const lock = (kind) => { if (kind === 'crawler') for (const { model } of doors) model.openness = 0; else for (const { model } of windows) assert.ok(model.placeBoard(0)); };
+  for (const kind of KINDS) {
+    for (const [high, theirs] of [[0.02], [1.2], [eave.high - 0.2], [eave.high + 0.3], [1.2, true]]) {
+      Object.assign(spiders, theirs ? { out: true, stage: 'hold' } : { out: false, stage: 'asleep' });
+      here.be(2, 1.9);
+      const cr = here.send(kind, 0.6, here.behind(2.4)), who = `${kind} at ${high.toFixed(2)} m${theirs ? ', the spiders in there' : ''}`;
+      let since = -1, highest = 0;
+      const did = here.run(cr, 60, (t) => {
+        if (since < 0 && cr.state === 'clamber' && cr.position.y >= high) { lock(kind); since = t; }
+        if (since >= 0) highest = Math.max(highest, cr.position.y);
+        return since >= 0 && cr.position.y < 0.1 && ['toDoor', 'approach'].includes(cr.state); // (back on the ground, off to a door or a window)
+      });
+      windows.forEach(({ model }) => model.removeBoard(0));
+      if (theirs) assert.equal(d.clock.lostReason, `${kind === 'crawler' ? 'The crawler' : 'A Hollow'} got you up on the roof.`, who);
+      else {
+        assert.ok(d.clock.state === 'running' && !cr.gotIn && did.at(-1) === (kind === 'crawler' ? 'toDoor' : 'approach'), `${who}: ${did}`);
+        if (high < eave.high) assert.ok(did[did.indexOf('clamber') + 1] === 'leap' && highest < high + 0.15, `${who} it lets go there and then: ${did}, ${highest.toFixed(2)} m`);
+        else assert.ok(did[did.indexOf('clamber') + 1] !== 'leap' && did.includes('leap'), `${who}, over the edge already, it gets up there and leaps down again: ${did}`);
+      }
+      cr.hide();
+    }
+  }
+  Object.assign(spiders, { out: false, stage: 'asleep' });
+});
+
+test('coming off the wall it falls from where it hung, not up first, and away from that; also when the night goes over to somebody else', () => {
+  const { level, level: { climbs: [wall] } } = here, v = V(0, 0, 0);
+  for (const kind of KINDS) {
+    for (const high of [0.3, 1.2, 1.9, 2.3, 2.6, 2.9, 3.3]) {
+      here.be(2, 1.9);
+      const cr = here.send(kind, 0.6, here.behind(2.4)), { climb: { spine }, position: p } = cr;
+      const middle = () => { cr.root.updateMatrixWorld(true); return (spine[0].getWorldPosition(v).y + spine.at(-1).getWorldPosition(v).y) / 2; };
+      let hung = null, up = 0, since = 0, down = false;
+      here.run(cr, 20, (t) => {
+        if (hung === null) { if (cr.state === 'clamber' && p.y >= high) { hung = middle(); since = t; cr.hit(); } return false; }
+        up = Math.max(up, middle() - hung);
+        if (since && t > since + 0.15) { since = 0; if (high < 2) { cr.fall = null; cr.resume(); } }
+        return (down = cr.state !== 'leap');
+      });
+      assert.ok(down && up < 0.2, `${kind} from ${high} m: its body goes up ${up.toFixed(2)} m`);
+      assert.ok(wall.outAt(p.z) > 0.6 && !level.isInside(p), `${kind} from ${high} m: it is ${wall.outAt(p.z).toFixed(2)} m from the wall`);
+      cr.hide();
+    }
+  }
+});
+
 test('there is one of them to a stretch of wall: the next takes another, and with none left it stands and looks up at you', () => {
   const { d, level } = here;
   here.be(1.2, 1.5);

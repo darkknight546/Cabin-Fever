@@ -326,7 +326,9 @@ export class Hollow extends Climber {
       case 'peek': this._peek(dt, ctx); break;
       case 'attack': this._attack(dt, ctx); break;
       case 'climb': this._climb(dt, ctx); return; // it moves itself
-      case 'clamber': this._clambering(dt, () => { this._pursue(); this.timer = RISES; }); return;
+      case 'clamber':
+        if (!this._boardedOut(ctx) || !this._letsGo(() => this._goBack(ctx, this.root.position))) this._clambering(dt, () => { this._pursue(); this.timer = RISES; });
+        return;
       case 'leap': this._falling(dt); return;
       case 'hunt': this._hunt(dt, ctx); break;
       case 'flinch': this._flinch(dt, ctx); break;
@@ -600,7 +602,7 @@ export class Hollow extends Climber {
       if (prey && flat(prey.pos, p) < REACH + 0.35 && this._reaches(prey, ctx)) { this.timer = AFTER; ctx.caught(prey); }
       return;
     }
-    if (this.gotIn && !inside && !ctx.infested && ctx.boardedUp()) { this._goBack(ctx, p); return; } // locked out
+    if (!inside && this._boardedOut(ctx)) { this._goBack(ctx, p); return; }
     const prey = this._prey(ctx), above = !!prey && ctx.onRoof(prey.pos);
     if (!prey && !this.aloft) { if (this.gotIn && !ctx.infested) this._waits(dt, ctx, inside); else this.leave(); return; }
     this.entrance = null;
@@ -616,6 +618,9 @@ export class Hollow extends Climber {
     this._travel(dt, prey.pos, inside ? ctx.pace : 2.4, ctx, { stop: false, reach: 0.4 });
     if (this.noWay) this._goBack(ctx, prey.pos); // they're in there and it's out here
   }
+
+  /** It has been in, and now there's a board across every window. (While the spiders have the cabin, nothing wants to go in.) */
+  _boardedOut(ctx) { return this.gotIn && !ctx.infested && ctx.boardedUp(); }
 
   /** It has to break in again, by the window nearest to there (it won't touch a door, shut or open). Till then it goes for nobody. */
   _goBack(ctx, there) {

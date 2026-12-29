@@ -246,9 +246,9 @@ export class Climber extends Walker {
     this._drop({ x: -Math.sin(yaw) * out, y: SPRING.up, z: -Math.cos(yaw) * out }, this.kind.leap.crouch, () => { this.state = state; });
   }
 
-  /** Down it comes, with so much of a push (metres a second), after so long. `then`: once it's down there. */
-  _drop(push, waits, then) {
-    this.fall = { ...push, waits, landed: -1, then };
+  /** Down it comes, with so much of a push (metres a second), after so long. `then`: once it's down there. sinks: metres that its root goes down by while it turns over (see _comeOff). */
+  _drop(push, waits, then, sinks = 0) {
+    this.fall = { ...push, waits, landed: -1, then, sinks, t: 0 };
     this.wall = this.rise = this.edge = null;
     this.state = 'leap';
     this.play('Leap', true);
@@ -259,8 +259,11 @@ export class Climber extends Walker {
     this.steer.update(dt);
     if (f.waits > 0) { f.waits -= dt; return; }
     if (f.landed < 0) {
+      const over = () => smoothstep(Math.min(1, f.t / this.kind.climb.lets)), was = over(); // how far it has turned over
+      f.t += dt;
       f.y -= GRAVITY * dt;
-      p.x += f.x * dt; p.y += f.y * dt; p.z += f.z * dt;
+      p.x += f.x * dt; p.z += f.z * dt;
+      p.y += f.y * dt - f.sinks * (over() - was);
       const floor = this.level.groundAt(p.x, p.z);
       if (p.y > floor) return;
       p.y = floor;
@@ -282,10 +285,19 @@ export class Climber extends Walker {
   /** It comes off the wall (or it's in the air already), and once it's down it does that. */
   _comeOff(then) {
     if (this.state !== 'clamber') { this.fall.then = then; return; }
+    const { wall, wall: { eave }, rise: { s }, root: { position: p }, kind: { climb: how } } = this, { up, out } = KNOCKED, track = wall.track(how);
+    // In the air its body is further up from its root than it was on the wall: while it turns over its root goes down by that, or the whole of it would go up first.
+    const sinks = Math.max(0, how.crawls[0] - track.body(s).y + track.rootAt(s)[1]);
     // Half over the edge already, it has to go far enough back to fall clear of that.
-    const { wall, wall: { eave }, root: { position: p } } = this, { up, out } = KNOCKED;
-    const down = (up + Math.sqrt(up ** 2 + 2 * GRAVITY * Math.max(0, p.y - eave.low))) / GRAVITY;
-    this._drop({ x: 0, y: up, z: wall.out * Math.max(out, (eave.out + CLEAR - wall.outAt(p.z)) / down) }, 0, then);
+    const down = (up + Math.sqrt(up ** 2 + 2 * GRAVITY * Math.max(0, p.y - sinks - eave.low))) / GRAVITY;
+    this._drop({ x: 0, y: up, z: wall.out * Math.max(out, (eave.out + CLEAR - wall.outAt(p.z)) / down) }, 0, then, sinks);
+  }
+
+  /** There's nobody for it up there any more: it lets go, unless it has pulled itself over the edge already, and once it's down it does that. True if so. */
+  _letsGo(then) {
+    if (this.state !== 'clamber' || this.root.position.y > this.wall.eave.high) return false;
+    this._comeOff(then);
+    return true;
   }
 
   /** This game has just taken over the night, and it was on its way up, or down: on from there. True if that's so. */
@@ -294,8 +306,10 @@ export class Climber extends Walker {
     if (this.state === 'clamber' && this.level.climbs?.length) {
       this.wall = this.level.climbs.reduce((a, b) => (Math.abs(b.x - p.x) < Math.abs(a.x - p.x) ? b : a));
       this._clamber();
-    } else if (this.state === 'leap') this.fall = { x: -Math.sin(yaw) * SPRING.out, y: -1, z: -Math.cos(yaw) * SPRING.out, waits: 0, landed: -1, then };
-    else return false;
+    } else if (this.state === 'leap') { // off the roof it goes the way it faces; off the wall, away from that
+      const out = this.level.climbs?.some((w) => w.outAt(p.z) > 0 && Math.abs(angleDiff(yaw, w.yaw)) < 0.5) ? -KNOCKED.out : SPRING.out;
+      this.fall = { x: -Math.sin(yaw) * out, y: -1, z: -Math.cos(yaw) * out, waits: 0, landed: -1, then, sinks: 0, t: 0 };
+    } else return false;
     return true;
   }
 

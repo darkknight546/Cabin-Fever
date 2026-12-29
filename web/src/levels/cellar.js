@@ -30,6 +30,15 @@ export function cellarGround(x, z, y, walking) {
   return y < 0 && over({ ...CELLAR, x0: STAIRS.x0 }, x, z) ? CELLAR.floor : null;
 }
 
+/** Whoever is down there, or on the stairs, comes up against the walls (p is moved): `room` metres off them. */
+export function keepInCellar(p, room = 0.25) {
+  if (p.y > -0.15 || p.z > STAIRS.z1) return; // up in the cabin
+  const within = (v, a, b) => Math.max(a + room, Math.min(b - room, v));
+  if (p.z > STAIRS.z0 && p.y > CELLAR.floor + 0.2) { p.x = within(p.x, STAIRS.x0, STAIRS.x1); return; }
+  p.z = within(p.z, CELLAR.z0, CELLAR.z1);
+  p.x = within(p.x, p.z > DOORWAY ? CELLAR.x0 : STAIRS.x0, CELLAR.x1);
+}
+
 export class Cellar {
   constructor(level, b) {
     this.level = level;
