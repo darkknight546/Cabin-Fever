@@ -1,8 +1,10 @@
-// What's out there in the mist on the lake: that each of them comes, keeps off the dock and off you, and goes again.
+// What's out there in the mist on the lake: that each of them comes, keeps a long way off, and goes again; and how the
+// giant walks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { game, V, DT } from './whole.js';
 import { STEEPLE } from '../src/levels/haunts.js';
+import { SIZE } from '../src/levels/giant.js';
 import { WATER, DOCK, onDock, toDock, fromBank, hasDock, bedAt } from '../src/levels/lake-layout.js';
 
 const { hypot, abs, max } = Math;
@@ -12,6 +14,9 @@ const STEP = 1 / 30, ALL = ['watch', 'behind', 'crowd', 'march', 'row', 'heads',
 async function lake(phase) {
   const g = await game({ seed: 5 }), { player } = g, { haunts } = g.level.lake;
   g.quiet(phase);
+  haunts.giant.fetch();
+  for (let i = 0; i < 200 && !haunts.giant.ready; i++) await new Promise((done) => setTimeout(done, 10));
+  assert.ok(haunts.giant.ready, 'the giant is there');
   const at = V(0, 1.7, 0);
   return {
     ...g, haunts, at,
@@ -38,14 +43,16 @@ test('everything that can happen out there happens, by day and by night, and is 
       g.run(0.2);
       h.start(name);
       const took = g.run(60, () => {
-        shown[name] = max(shown[name] || 0, h.figures.length, h.limbs.length, h.hands.length);
+        shown[name] = max(shown[name] || 0, h.figures.length, h.limbs.length, h.hands.length, h.giant.k);
+        const { at } = h.giant;
+        if (name === 'stride' && h.giant.here) assert.ok(fromBank(at.x, at.z) > 2 && hypot(at.x - g.at.x, at.z - g.at.z) > 33, `the giant: over the water, a long way out (${hypot(at.x - g.at.x, at.z - g.at.z).toFixed(1)} m)`);
         for (const f of h.figures) {
           assert.ok([f.x, f.y, f.z, f.turn, f.head, f.k].every(Number.isFinite), name);
           if (name === 'behind') assert.ok(fromBank(f.x, f.z) < 0.5, 'on the bank');
           else if (f.k > 0.05) {
             assert.ok(fromBank(f.x, f.z) > -0.5 && !hasDock(f.x, f.z, 0.3), `${name}: on the water, and not on the dock`);
-            assert.ok(hypot(f.x - g.at.x, f.z - g.at.z) > 3, `${name}: not in your face`);
           }
+          assert.ok(hypot(f.x - g.at.x, f.z - g.at.z) > (name === 'heads' ? 13 : 14), `${name}: a long way off (${hypot(f.x - g.at.x, f.z - g.at.z).toFixed(1)} m)`);
         }
         for (const p of h.hands) {
           const [s, w] = toDock(p.x, p.z);
@@ -56,7 +63,7 @@ test('everything that can happen out there happens, by day and by night, and is 
       });
       assert.ok(took < 45, `${name} goes on for ${took.toFixed(0)} s`);
       g.run(0.1);
-      assert.ok(!h.figures.length && !h.limbs.length && !h.lumps.length && !h.hands.length && !h.boat && !h.crane && !h.peep && h.quiet === 0, `${name}: nothing's left`);
+      assert.ok(!h.figures.length && !h.limbs.length && !h.hands.length && !h.boat && !h.crane && !h.peep && !h.giant.here && h.quiet === 0, `${name}: nothing's left`);
     }
     for (const name of ALL) assert.ok(shown[name] > 0, `${name} never showed, by ${phase}`);
   }
@@ -75,7 +82,7 @@ test('one of them sinks when you look at it, and is nearer when you look away', 
     g.player.headDir.set(g.at.x - f.x, 0, g.at.z - f.z).normalize();
     g.run(8);
     if (far() < was - 0.4) came++;
-    assert.ok(far() > 4, 'but never right up to you');
+    assert.ok(far() > 15, 'but never anywhere near you');
     // Now you look.
     g.player.headDir.set(f.x - g.at.x, 0, f.z - g.at.z).normalize();
     const y = f.y;
@@ -100,24 +107,80 @@ test('the hands on the dock are where you are not looking; look, and they are go
   assert.ok(g.run(3, () => !h.hands.length) < 2, 'gone');
 });
 
-test('something is always about to happen on the dock, nothing in the cabin, and it goes when you do', async () => {
+test('it is a rare thing to see anything out there; nothing in the cabin, and it goes when you do', async () => {
   const g = await lake('day'), { haunts: h } = g, loud = {}; // (as loud as each of them has been: it's hushed when there's something out there)
   g.ctx.sfx.loop = (name, v) => { loud[name] = Math.max(loud[name] ?? 0, v); };
   let loaded = 0; g.ctx.sfx.load = () => { loaded++; };
   g.at.set(0, 1.7, 0); g.look(0, 0);
-  g.run(40);
+  g.run(60);
   assert.ok(!h.act && !h.figures.length && !loaded && !loud.lake_water, 'you hear and see none of it in the cabin');
-  g.stand(11.8, 0); g.look(30, 0);
-  let began = 0, was = null;
-  g.run(180, () => { if (h.act && h.act !== was) { began++; was = h.act; } }); // (some of them go on for 40 s)
-  assert.ok(began >= 4, `${began} things in three minutes`);
+  for (const [phase, least] of [['day', 60], ['midnight', 48]]) {
+    g.quiet(phase);
+    g.stand(11.8, 0); g.look(30, 0);
+    h.clear();
+    const began = [], ended = [], names = [];
+    let was = null;
+    g.run(900, (t) => {
+      if (h.act && h.act !== was) { began.push(t); names.push(h.last); }
+      if (was && h.act !== was) ended.push(t);
+      was = h.act;
+    });
+    assert.ok(began[0] > 20, `nothing for the first ${began[0].toFixed(0)} s`);
+    for (let i = 1; i < began.length; i++) assert.ok(began[i] - ended[i - 1] > least - 1, `${(began[i] - ended[i - 1]).toFixed(0)} s of nothing in between`);
+    assert.ok(began.length >= 6 && began.length <= 13, `${began.length} things in a quarter of an hour, by ${phase}`);
+    assert.ok(names.includes('stride'), `and one of them is the giant (${names})`);
+  }
   assert.ok(loaded === 1 && loud.lake_water > 0.6 && loud.lake_frogs > 0.05);
   assert.ok(g.heard.some((name) => /loon|lake_|dock_/.test(name)));
+  h.act = null;
   h.start('crowd'); g.run(2);
   assert.ok(h.figures.length);
   g.stand(DOCK.from - 40, 0);
   g.run(0.2);
   assert.ok(!h.act && !h.figures.length);
+  assert.ok(h.next > 20, 'nor is there something waiting for you when you come back');
+});
+
+test('the giant walks like a man: his knees bend forward, and a foot that is down stays where it is', async () => {
+  const g = await lake('day'), { haunts: h } = g, { giant } = h, at = (name) => V(0, 0, 0).setFromMatrixPosition(giant.bones[name].matrixWorld);
+  for (const [s, w, ls, lw] of [[12.4, 0, 30, 0], [-1, 0, 30, 4], [6, 0, 20, -16]]) {
+    g.stand(s, w); g.look(ls, lw);
+    h.clear(); h.next = h.sound = 1e9;
+    g.run(0.2);
+    h.start('stride');
+    const was = {}, stood = [null, null], bent = [0, 0], from = V(0, 0, 0), looks = [];
+    let steps = 0, waited = 0, longest = 0;
+    g.run(60, (t) => {
+      if (!giant.here) return !h.act;
+      const front = V(Math.sin(giant.yaw), 0, Math.cos(giant.yaw)), k = giant.k;
+      giant.group.updateMatrixWorld(true);
+      if (!steps && !from.lengthSq()) from.copy(giant.at);
+      for (const [i, side] of ['L', 'R'].entries()) {
+        const [hip, knee, foot, toes] = ['leg', 'knee', 'foot', 'toes'].map((n) => at(n + side)), leg = giant.legs[i];
+        // The knee is out in front of the line from his hip to his foot, and the foot points the same way.
+        assert.ok(knee.clone().sub(hip.clone().add(foot).multiplyScalar(0.5)).dot(front) > 0, `${side} knee forward at stride ${giant.phase.toFixed(2)}`);
+        assert.ok(V(0, 0, 1).transformDirection(giant.bones[`foot${side}`].matrixWorld).dot(front) > 0.15, 'and so do his feet');
+        const straight = hip.distanceTo(foot) / (hip.distanceTo(knee) + knee.distanceTo(foot));
+        assert.ok(straight > 0.5 && straight < 0.9999, `neither folded up nor stretched (${straight.toFixed(3)})`);
+        bent[i] = max(bent[i], leg.bend);
+        if (leg.down && leg.pitch >= 0) { stood[i] ||= toes.clone(); assert.ok(stood[i].distanceTo(toes) < 0.06 * SIZE, `it stays there (${stood[i].distanceTo(toes).toFixed(2)} m)`); } else if (!leg.down) { if (stood[i]) steps++; stood[i] = null; }
+      }
+      // Nothing of him jumps from one picture to the next.
+      for (const name of Object.keys(giant.bones)) { const p = at(name); if (was[name]) assert.ok(p.distanceTo(was[name]) < 14 * STEP, `${name}: ${(p.distanceTo(was[name]) / STEP).toFixed(1)} m/s`); was[name] = p; }
+      waited = giant.pace === 0 ? waited + STEP : 0;
+      longest = max(longest, waited);
+      if (waited > 3.6 && k === 1) { // which way his face is, and where you are
+        const face = V(0, 0, 1).transformDirection(giant.bones.skull.matrixWorld), you = g.at.clone().sub(at('skull')).normalize();
+        looks.push(face.dot(you));
+      }
+      return !h.act;
+    });
+    assert.ok(steps >= 3 && steps <= 9, `${steps} steps`);
+    assert.ok(bent.every((b) => b > 1.2 && b < 2.2), `his knees bend ${bent.map((b) => (b * 57.3).toFixed(0))} degrees`);
+    assert.ok(longest > 3.6 && looks.length && looks.at(-1) > 0.88, `he stops for ${longest.toFixed(1)} s and looks at you (${looks.at(-1)?.toFixed(2)})`);
+    assert.ok(giant.at.distanceTo(from) > 20, 'and goes on his way');
+  }
+  assert.ok(g.heard.filter((n) => n === 'giant_step').length > 8 && g.heard.includes('wade') && g.heard.includes('lake_huge'), 'you hear him');
 });
 
 test('what is left of the church stands in deep water, off the dock, and you can hold on to it', async () => {

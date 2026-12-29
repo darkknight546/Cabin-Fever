@@ -2,9 +2,12 @@
 //
 // Nobody can see more than a few metres in it, so nearly all of this is shapes: a shade darker than the mist by day,
 // a shade paler by night, and gone when you look at them for long. They stand on water that's far too deep to stand
-// in, they go by in a row on one chain, somebody rows past, and something very tall wades about far out. Heads come
-// up and watch. Hands come up over the edge of the dock behind you. None of it does you any harm: it's there so that
-// you'd rather not go out on the water, and hurry when you're on the dock.
+// in, they go by in a row on one chain, somebody rows past, and a giant wades about furthest out of all (giant.js).
+// Heads come up and watch. Once in a long while hands come up over the edge of the dock behind you. None of it does
+// you any harm: it's there so that you'd rather not go out on the water, and hurry when you're on the dock.
+//
+// All of it keeps a long way off, further than you can see anything else, and it's rare: minutes go by with nothing
+// at all out there but the mist.
 //
 // It's all on your own headset only. What you saw out there, the one next to you may not have seen.
 //
@@ -15,6 +18,7 @@ import * as PS1 from '../ps1.js';
 import { LAKE_SOUNDS } from '../sfx.js';
 import { boatShell } from './lake-things.js';
 import { KINDS, DRIFT, Copies, drownedAtlas, drownedShape, plain } from './drowned.js';
+import { Giant } from './giant.js';
 import { loadShape } from './forest.js';
 import { WATER, LAKE, DOCK, DOCK_YAW, fromBank, bedAt, onDock, toDock, hasDock, LADDER } from './lake-layout.js';
 
@@ -26,11 +30,15 @@ const NAMES = Object.keys(KINDS);
 
 const HEARD = 34;            // metres from the bank that you begin to hear the lake
 const STARED = 0.42;         // radians from the middle of your view that you're looking straight at it
-const TOO_NEAR = 4.6;        // nobody waits for you to come closer than this
-// Seconds between one thing and the next: on the bank, at the end of the dock, in the water. By night less than that.
-const EVERY = { bank: [13, 24], dock: [7, 14], water: [4, 8], night: 0.62 };
+const TOO_NEAR = 13;         // nobody out there waits for you to come closer than this
+const FAR_OUT = 34;          // and the giant keeps at least this far off
+const REACH = 26;            // how far off you can make out what stands on the water, more or less
+const GIANT = { day: [1.5, 0, 45, 0.02], night: [1.9, 1, 45, 0.03] }; // how he's drawn (giant.js draw)
+// Seconds between one thing and the next: on the bank, at the end of the dock, in the water. By night a little less than that.
+const EVERY = { bank: [80, 150], dock: [60, 120], water: [40, 80], night: 0.8 };
+const AT_FIRST = [25, 50];   // and till the first of them, when you get there or it has all been cleared away
 const MOST = 26;             // figures at once
-const LIMBS = 48;            // and lengths of everything that's made of those
+const LIMBS = 24;            // and lengths of chain and neck and oar
 const HAND = 1.16;           // how big the hands on the dock are
 
 // ---------- how they're drawn ----------
@@ -57,7 +65,7 @@ void main() {
   vUv = uv;
   vMood = aMood;
   vec3 rel = at.xyz - uHead;
-  float grid = uSnap * 1.5 * max( 0.6, length( rel ) );
+  float grid = uSnap * 0.6 * max( 0.6, length( rel ) );
   at.xyz = uHead + floor( rel / grid + 0.5 ) * grid;
   gl_Position = projectionMatrix * viewMatrix * at;
 }`;
@@ -183,13 +191,13 @@ export class Haunts {
     this.yaw = 0;            // which way you look
     this.figures = [];       // everybody out there just now
     this.limbs = [];         // {a, b, r, mood}: lengths of whatever isn't a figure, this frame
-    this.lumps = [];         // {at, size, yaw, mood}: and lumps of it
     this.boat = this.crane = null; // {x, z, yaw, ...}, and the head on the long neck
     this.peep = null;        // the head that comes up between the hands: {x, z, turn, out}
     this.hands = [];         // on the edge of the dock: {s, w, turn, out: 0 to 1, side}
     this.act = null;         // what's going on: a generator that's stepped every frame
     this.last = '';
-    this.next = 7;           // seconds till something else does
+    this.next = rand(...AT_FIRST); // seconds till something else does
+    this.since = 0;          // how many of them there have been since the giant went by
     this.sound = 5;          // ...and till you hear something
     this.hush = 0;           // 0 to 1: how quiet it has gone (frogs, and the lantern burns low)
     this.quiet = 0;          // and how quiet it's going to be
@@ -201,7 +209,6 @@ export class Haunts {
     }
     const lone = (name, most, geo) => (this.shapes[name] = new Shapes(this.group, name, most, '', geo));
     lone('limb', LIMBS, weathered(new THREE.CylinderGeometry(0.72, 1, 1, 7, 1).translate(0, 0.5, 0)));
-    lone('lump', 6, weathered(new THREE.IcosahedronGeometry(1, 1)));
     lone('boat', 1, weathered(boatShell()));
     lone('steeple', 1, steeple());
     lone('head', 2, null);
@@ -212,6 +219,7 @@ export class Haunts {
     loadShape('drowned_head', (g) => { if (!level.gone) this.brow.mesh.geometry = g.clone(); });
     this.trunk = new Copies(this.group, 'shoulders at the dock', 1, plain(true));
     loadShape('drowned_trunk', (g) => { if (!level.gone) this.trunk.mesh.geometry = g.clone(); });
+    this.giant = new Giant(this.group, own);
     this._mist();
     _e.set(STEEPLE.lean[0], STEEPLE.yaw, STEEPLE.lean[1]);
     this.steeple = new THREE.Matrix4().compose(new THREE.Vector3(STEEPLE.x, WATER, STEEPLE.z), new THREE.Quaternion().setFromEuler(_e), new THREE.Vector3(1, 1, 1));
@@ -230,7 +238,7 @@ export class Haunts {
     eye.copy(player.headPos);
     if (hypot(player.headDir.x, player.headDir.z) > 0.05) this.yaw = atan2(player.headDir.x, player.headDir.z);
     const off = hypot(eye.x - LAKE.x, eye.z - LAKE.z) - LAKE.long; // metres from the bank, or less
-    if (off < HEARD && !this.fetched) { this.fetched = true; sfx.load(LAKE_SOUNDS); }
+    if (off < HEARD && !this.fetched) { this.fetched = true; sfx.load(LAKE_SOUNDS); this.giant.fetch(); }
     this._listen(dt, off);
     this.hush += clamp(this.quiet - this.hush, -dt / 5, dt / 0.6);
     const here = this.lake.inMist > 0.13 && !this.lake.wet;
@@ -238,7 +246,7 @@ export class Haunts {
       if (this.act || this.figures.length || this.hands.length) this.clear();
       return;
     }
-    this.limbs.length = this.lumps.length = 0;
+    this.limbs.length = 0;
     if (this.act) {
       if (this.act.next().done) { this.act = null; this.quiet = 0; this.next = this._wait(); }
     } else if ((this.next -= dt) <= 0) this.start();
@@ -248,10 +256,11 @@ export class Haunts {
 
   clear() {
     this.act = this.boat = null;
-    this.figures.length = this.limbs.length = this.lumps.length = this.hands.length = 0;
+    this.giant.end();
+    this.figures.length = this.limbs.length = this.hands.length = 0;
     this.crane = this.peep = null;
     this.quiet = 0;
-    this.next = rand(5, 9);
+    this.next = rand(...AT_FIRST);
   }
 
   /** Where you are, for whoever is out there: on the bank, out on the dock, or in the water. */
@@ -267,8 +276,8 @@ export class Haunts {
   start(name = null, at = null) {
     const { place, atNight: night } = this, out = place !== 'bank';
     const odds = {
-      watch: 4, row: 1.2, heads: out ? 2.6 : 0.6, crowd: night ? 1.8 : 0.7, march: night ? 1.6 : 1.1, neck: out ? 1.1 : 0.5, stride: 0.8,
-      run: night ? 1 : 0.5, hands: place === 'dock' ? (night ? 2.6 : 0.9) : 0, ring: place === 'water' || (night && out) ? 2 : 0, behind: place === 'dock' ? 1.4 : 0,
+      watch: 3.4, row: 1.4, heads: out ? 1.6 : 0.6, crowd: night ? 1.8 : 1.1, march: 1.5, neck: out ? 1.2 : 0.7, stride: 1.2 + 1.6 * this.since, // (sooner or later you see him)
+      run: night ? 1 : 0.6, hands: place === 'dock' ? (night ? 0.8 : 0.3) : 0, ring: place === 'water' || (night && out) ? 1.6 : 0, behind: toDock(this.eye.x, this.eye.z)[0] > 10 && place === 'dock' ? 1 : 0,
     };
     delete odds[this.last];
     if (!name) {
@@ -276,6 +285,7 @@ export class Haunts {
       name = Object.keys(odds).find((k) => (n -= odds[k]) < 0) || 'watch';
     }
     this.last = name;
+    this.since = name === 'stride' ? 0 : this.since + 1;
     this.act = this[`_${name}`](at);
   }
 
@@ -296,10 +306,10 @@ export class Haunts {
   _clear(x, z) { return fromBank(x, z) > 0.8 && !hasDock(x, z, 1.5) && hypot(x - STEEPLE.x, z - STEEPLE.z) > 3.5; }
 
   /** Somebody new, standing in the water up to here (deep: metres; it's far too deep to stand there, most places). */
-  _add(kind, { x, z }, { strong = 1, rate = 0.5, deep = rand(0.2, 0.7), reach = 11.5, turn = null, pale = null } = {}) {
+  _add(kind, { x, z }, { strong = 1, rate = 0.5, deep = rand(0.2, 0.7), reach = REACH, turn = null, pale = null } = {}) {
     const y = max(bedAt(x, z), WATER - deep);
     const f = {
-      kind, x, y, z, turn: turn ?? this._to(x, z), head: 0, nod: 0, k: 0, goal: strong, rate, reach, pale: pale ?? (this.atNight ? (random() < 0.75 ? 1 : 0) : random() < 0.12 ? 0.8 : 0),
+      kind, x, y, z, turn: turn ?? this._to(x, z), head: 0, nod: 0, k: 0, goal: strong * (this.atNight ? 1.5 : 1), rate, reach, pale: pale ?? (this.atNight ? 1 : random() < 0.12 ? 0.8 : 0),
       size: rand(0.96, 1.12), phase: rand(0, 6.28), lean: 0, tilt: 0, eyes: true, stared: 0, loose: 1,
     };
     this.figures.push(f);
@@ -334,7 +344,7 @@ export class Haunts {
     f.goal = f.k = 0;
   }
 
-  _sfx(name, at, volume = 1, opts = {}) { this.level.ctx.sfx.play(name, _a.set(at.x, at.y !== undefined && at.y > WATER ? at.y : WATER + 0.5, at.z), { near: 3, volume, ...opts }); }
+  _sfx(name, at, volume = 1, opts = {}) { this.level.ctx.sfx.play(name, _a.set(at.x, at.y !== undefined && at.y > WATER ? at.y : WATER + 0.5, at.z), { near: 7, volume, ...opts }); }
 
   *_rest(seconds) { for (let t = 0; t < seconds; t += this.dt) yield; }
 
@@ -342,20 +352,20 @@ export class Haunts {
 
   /** One of them, at the edge of your sight. Look at it, and it sinks. Don't, and it's nearer. */
   *_watch() {
-    const at = this._spot(6.8, 10.5, 0.45, 1.0) || this._spot(7, 14, 0, 1.6);
+    const at = this._spot(20, 28, 0.3, 0.9) || this._spot(18, 32, 0, 1.6);
     if (!at) return;
-    const f = this._add(one(NAMES), at, { strong: 1.05 });
+    const f = this._add(one(NAMES), at, { strong: 1.3 });
     let t = 0, moved = 0;
     while (f.stared < 1.5 && this._far(f) > TOO_NEAR && t < 26) {
       t += this.dt;
       if (this._aside(f) > 0.95 && (moved += this.dt) > 3.2) { // you looked away
         moved = 0;
-        const go = min(1.5, this._far(f) - 5.4), a = this._to(f.x, f.z), x = f.x + sin(a) * go, z = f.z + cos(a) * go;
+        const go = min(2.6, this._far(f) - 15.5), a = this._to(f.x, f.z), x = f.x + sin(a) * go, z = f.z + cos(a) * go;
         if (go > 0.3 && this._clear(x, z)) { f.x = x; f.z = z; f.y = max(bedAt(x, z), f.y); f.turn = this._to(x, z); if (random() < 0.5) this._sfx('lake_splash', f, 0.4); }
       }
       yield;
     }
-    if (t >= 26) yield* this._fade([f], 0.3); else { this.quiet = 0.7; yield* this._sink(f, this._far(f) < TOO_NEAR ? 1.1 : 0.5); }
+    if (t >= 26) yield* this._fade([f], 0.3); else { this.quiet = 0.7; yield* this._sink(f, this._far(f) < TOO_NEAR ? 1.1 : 0.45); }
   }
 
   /** What you had on your hook wasn't a fish (game/rod.js). It comes up where the line went in, and looks at you. */
@@ -363,7 +373,7 @@ export class Haunts {
     this.figures.length = this.hands.length = 0;
     this.peep = this.boat = this.crane = null;
     this.quiet = 1;
-    const kind = one(['bride', 'sailor']), up = KINDS[kind].head[1], f = this._add(kind, at, { strong: 2.6, rate: 6, deep: up + 0.3, reach: 13, pale: this.atNight ? 1 : 0.35 });
+    const kind = one(['bride', 'sailor']), up = KINDS[kind].head[1], f = this._add(kind, at, { strong: this.atNight ? 1.75 : 2.6, rate: 6, deep: up + 0.3, reach: 13, pale: this.atNight ? 1 : 0.35 });
     f.y = WATER - up - 0.3;
     f.loose = 2.4;
     this._sfx('bubbles', f, 0.9);
@@ -376,40 +386,40 @@ export class Haunts {
     yield* this._sink(f, 1.3);
   }
 
-  /** On the bank where you came from, when you turn round. */
+  /** On the path you came by, back there behind the dock, when you turn round. */
   *_behind() {
-    const [x, z] = onDock(DOCK.from - 0.9, rand(-0.7, 0.7)), f = this._add(one(NAMES), { x, z }, { strong: 1.2, reach: 13 });
+    const [x, z] = onDock(-7.4, rand(-0.9, 0)), f = this._add(one(NAMES), { x, z }, { strong: 1.05 });
     f.y = -0.02;
-    for (let t = 0; t < 24 && f.stared < 2.2 && this._far(f) > 7.5; t += this.dt) yield;
+    for (let t = 0; t < 30 && f.stared < 2.6 && this._far(f) > TOO_NEAR; t += this.dt) yield;
     this.quiet = 0.8;
     yield* this._fade([f], 0.7);
   }
 
   /** A whole row of them, a long way out, turned away. Then their heads come round. */
   *_crowd() {
-    const at = this._spot(11, 13.5, 0.1, 0.8);
+    const at = this._spot(26, 32, 0, 0.6);
     if (!at) return;
-    const a0 = atan2(at.x - this.eye.x, at.z - this.eye.z), r = this._far(at), all = [], n = 7 + floor(random() * 5), away = random() < 0.5 ? 1.1 : -1.1;
+    const a0 = atan2(at.x - this.eye.x, at.z - this.eye.z), r = this._far(at), all = [], n = 11 + floor(random() * 6), away = random() < 0.5 ? 1.1 : -1.1;
     for (let i = 0; i < n; i++) {
-      const a = a0 + (i - n / 2) * 0.115 + rand(-0.03, 0.03), d = r + rand(-1, 1.6), x = this.eye.x + sin(a) * d, z = this.eye.z + cos(a) * d;
-      if (this._clear(x, z)) { const f = this._add(one(NAMES), { x, z }, { strong: 0.95, rate: 0.22, reach: 14 }); f.turn += away; f.eyes = false; all.push(f); }
+      const a = a0 + (i - n / 2) * 0.062 + rand(-0.014, 0.014), d = r + rand(-1.6, 2), x = this.eye.x + sin(a) * d, z = this.eye.z + cos(a) * d;
+      if (this._clear(x, z)) { const f = this._add(one(NAMES), { x, z }, { strong: 1.35, rate: 0.25 }); f.turn += away; f.eyes = false; all.push(f); }
     }
     this.quiet = 1;
-    this._sfx('lake_hum', at, 0.8, { near: 6 });
-    yield* this._rest(rand(3.5, 5));
+    this._sfx('lake_hum', at, 0.9, { near: 12 });
+    yield* this._rest(rand(4.5, 6.5));
     for (const f of all) f.eyes = true;
-    this._sfx('lake_whisper', at, 0.7, { near: 6 });
-    for (let t = 0; t < 7 && !all.some((f) => this._far(f) < 7); t += this.dt) yield;
+    this._sfx('lake_whisper', at, 0.8, { near: 12 });
+    for (let t = 0; t < 8 && !all.some((f) => this._far(f) < TOO_NEAR); t += this.dt) yield;
     yield* this._fade(all, 0.3);
   }
 
   /** One after the other, on one chain. */
   *_march() {
-    const at = this._spot(8.8, 11, 0.75, 1.1);
+    const at = this._spot(21, 27, 0.3, 0.7) || this._spot(20, 30, 0, 1.2);
     if (!at) return;
-    const way = atan2(at.x - this.eye.x, at.z - this.eye.z) - at.side * PI / 2, dx = sin(way), dz = cos(way), n = 5 + floor(random() * 3), all = [];
+    const way = atan2(at.x - this.eye.x, at.z - this.eye.z) - at.side * PI / 2, dx = sin(way), dz = cos(way), n = 6 + floor(random() * 4), all = [];
     for (let i = 0; i < n; i++) {
-      const p = { x: at.x - dx * i * 1.45, z: at.z - dz * i * 1.45 }, f = this._add(i % 3 === 1 ? 'shroud' : one(['keeper', 'sailor', 'bride']), p, { strong: 1, rate: 0.35, deep: 0.45, turn: way, reach: 12 });
+      const p = { x: at.x - dx * i * 1.45, z: at.z - dz * i * 1.45 }, f = this._add(i % 3 === 1 ? 'shroud' : one(['keeper', 'sailor', 'bride']), p, { strong: 1.35, rate: 0.35, deep: 0.4, turn: way });
       f.eyes = false; f.size = 1.02; f.beat = i * 0.9; f.base = f.y;
       all.push(f);
     }
@@ -433,19 +443,19 @@ export class Haunts {
   /** What two of them have between them, sagging. */
   _chain(p, q, high) {
     const k = min(p.k, q.k) * 0.9, y0 = p.y + high, y1 = q.y + high, mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2, my = (y0 + y1) / 2 - 0.26;
-    this._limb([p.x, y0, p.z], [mx, my, mz], 0.02, [k, p.pale, 12, 0]);
-    this._limb([mx, my, mz], [q.x, y1, q.z], 0.02, [k, p.pale, 12, 0]);
+    this._limb([p.x, y0, p.z], [mx, my, mz], 0.028, [k, p.pale, REACH, 0]);
+    this._limb([mx, my, mz], [q.x, y1, q.z], 0.028, [k, p.pale, REACH, 0]);
   }
 
   _limb(a, b, r, mood) { this.limbs.push({ a, b, r, mood }); }
 
   /** Somebody rows by, and somebody stands in the back of it. */
   *_row() {
-    const at = this._spot(8, 11, 0.7, 1.1) || this._spot(8, 13, 0.3, 1.4);
+    const at = this._spot(20, 26, 0.35, 0.75) || this._spot(19, 30, 0, 1.4);
     if (!at) return;
     const way = atan2(at.x - this.eye.x, at.z - this.eye.z) - at.side * (PI / 2 - 0.12), dx = sin(way), dz = cos(way);
     const boat = this.boat = { x: at.x, z: at.z, yaw: way + PI, k: 0, pale: this.atNight ? 1 : 0, pitch: 0 };
-    const rower = this._add('keeper', at, { strong: 1.1, rate: 0.3, deep: 0.3, turn: way + PI, reach: 12, pale: boat.pale }), other = this._add(one(['shroud', 'bride']), at, { strong: 1.1, rate: 0.3, deep: 0, reach: 12, pale: boat.pale });
+    const rower = this._add('keeper', at, { strong: 1.35, rate: 0.35, deep: 0.3, turn: way + PI, pale: boat.pale }), other = this._add(one(['shroud', 'bride']), at, { strong: 1.35, rate: 0.35, deep: 0, pale: boat.pale });
     rower.eyes = false;
     let v = 0.4, stroke = 0, pulled = true;
     for (let t = 0; t < 25; t += this.dt) {
@@ -455,7 +465,7 @@ export class Haunts {
       pulled = pull > 0;
       v += (pull * 1.5 - v * 0.55) * this.dt;
       boat.x += dx * v * this.dt; boat.z += dz * v * this.dt;
-      if (t > 20 || hasDock(boat.x, boat.z, 2.2) || fromBank(boat.x, boat.z) < 1.5 || this._far(boat) < 5) { rower.goal = other.goal = 0; rower.rate = other.rate = 0.45; }
+      if (t > 20 || hasDock(boat.x, boat.z, 2.2) || fromBank(boat.x, boat.z) < 1.5 || this._far(boat) < TOO_NEAR) { rower.goal = other.goal = 0; rower.rate = other.rate = 0.45; }
       boat.k = rower.k;
       boat.pitch = 0.03 * sin(this.time * 1.1);
       const lean = stroke < 0.42 ? lerp(0.42, -0.22, stroke / 0.42) : lerp(-0.22, 0.42, (stroke - 0.42) / 0.58);
@@ -465,7 +475,7 @@ export class Haunts {
       const swing = lerp(-0.55, 0.55, (lean + 0.22) / 0.64), up = pull ? -0.1 : 0.16;
       for (const s of [-1, 1]) {
         const px = dz * s, pz = -dx * s, hx = boat.x + px * 0.52, hz = boat.z + pz * 0.52, out = 1.75, ox = px * cos(swing) + dx * sin(swing), oz = pz * cos(swing) + dz * sin(swing);
-        this._limb([hx - ox * 0.55, WATER + 0.72, hz - oz * 0.55], [hx + ox * out, WATER + up, hz + oz * out], 0.035, [boat.k * 1.1, boat.pale, 12, 0]);
+        this._limb([hx - ox * 0.55, WATER + 0.72, hz - oz * 0.55], [hx + ox * out, WATER + up, hz + oz * out], 0.045, [boat.k * 1.1, boat.pale, REACH, 0]);
       }
       if (rower.goal === 0 && rower.k < 0.01) break;
       yield;
@@ -478,16 +488,16 @@ export class Haunts {
   *_heads() {
     const all = [], n = 3 + floor(random() * 4);
     for (let i = 0; i < n; i++) {
-      const at = this._spot(4.8, 8.2, 0.35, 1.5);
-      if (!at || all.some((f) => hypot(f.x - at.x, f.z - at.z) < 1.2)) continue;
-      const kind = one(['bride', 'sailor', 'sailor', 'shroud', 'keeper']), f = this._add(kind, at, { strong: this.atNight ? 2.4 : 1.5, rate: 0.9, deep: KINDS[kind].head[1] + 0.3 });
+      const at = this._spot(14, 20, 0.1, 1.2);
+      if (!at || all.some((f) => hypot(f.x - at.x, f.z - at.z) < 2)) continue;
+      const kind = one(['bride', 'sailor', 'sailor', 'shroud', 'keeper']), f = this._add(kind, at, { strong: 1.9, rate: 0.9, deep: KINDS[kind].head[1] + 0.3 });
       f.top = WATER - (KINDS[kind].head[1] - 0.05) * f.size; f.y = f.top - 0.35; f.wait = rand(0, 3);
       all.push(f);
     }
     for (let t = 0; t < 20 && all.some((f) => f.goal); t += this.dt) {
       for (const f of all) {
         if ((f.wait -= this.dt) > 0 || !f.goal) continue;
-        if (f.gone || (f.gone = f.stared > 0.8 || t > 15 || this._far(f) < 3.4)) { f.y -= 0.42 * this.dt; if (f.y < f.top - 0.36) { f.goal = f.k = 0; this._sfx('plop', f, 0.5, { rate: 0.7 }); } } else f.y = min(f.top + 0.02 * sin(this.time * 1.4 + f.phase), f.y + 0.16 * this.dt);
+        if (f.gone || (f.gone = f.stared > 0.8 || t > 15 || this._far(f) < 9)) { f.y -= 0.42 * this.dt; if (f.y < f.top - 0.36) { f.goal = f.k = 0; this._sfx('plop', f, 0.5, { rate: 0.7 }); } } else f.y = min(f.top + 0.02 * sin(this.time * 1.4 + f.phase), f.y + 0.16 * this.dt);
       }
       yield;
     }
@@ -495,13 +505,13 @@ export class Haunts {
 
   /** It comes up out of the water, higher and higher, and there's a head on it. */
   *_neck() {
-    const at = this._spot(7.4, 10, 0.35, 0.9);
+    const at = this._spot(22, 29, 0.1, 0.7);
     if (!at) return;
-    const n = 9, tall = rand(3, 3.8), pale = this.atNight ? 1 : 0, pts = Array.from({ length: n + 1 }, () => [0, 0, 0]);
-    let up = 0, k = 1.15, stared = 0, sway = rand(0, 6);
+    const n = 9, tall = rand(5.4, 7), pale = this.atNight ? 1 : 0, pts = Array.from({ length: n + 1 }, () => [0, 0, 0]);
+    let up = 0, k = this.atNight ? 2 : 1.4, stared = 0, sway = rand(0, 6);
     this.quiet = 1;
-    this._sfx('lake_splash', at, 0.6);
-    this._sfx('lake_moan', at, 0.75, { near: 5 });
+    this._sfx('lake_splash', at, 0.8);
+    this._sfx('lake_moan', at, 0.9, { near: 10 });
     const head = this.crane = { x: at.x, y: WATER, z: at.z, turn: 0, nod: 0, k: 0, pale };
     for (let t = 0; t < 22; t += this.dt) {
       stared = this._aside(at) < STARED ? stared + this.dt : stared;
@@ -511,9 +521,9 @@ export class Haunts {
       if (down && up === 0) break;
       const to = this._to(at.x, at.z), dx = sin(to), dz = cos(to), h = tall * up;
       for (let i = 0; i <= n; i++) {
-        const u = i / n, bend = 0.5 * u * u * up, side = 0.28 * sin(this.time * 0.8 + sway + u * 2.6) * u;
+        const u = i / n, bend = 0.9 * u * u * up, side = 0.5 * sin(this.time * 0.8 + sway + u * 2.6) * u;
         pts[i][0] = at.x + dx * bend * 1.6 + dz * side; pts[i][1] = WATER - 0.3 + (h + 0.3) * (u - 0.22 * up * u ** 5); pts[i][2] = at.z + dz * bend * 1.6 - dx * side;
-        if (i) this._limb(pts[i - 1], pts[i], lerp(0.15, 0.062, u), [k, pale, 12, 0]);
+        if (i) this._limb(pts[i - 1], pts[i], lerp(0.27, 0.11, u), [k, pale, REACH, 0]);
       }
       const [x, y, z] = pts[n];
       Object.assign(head, { x, y, z, k: up > 0.06 ? k : 0, turn: this._to(x, z), nod: -clamp(atan2(y - this.eye.y, this._far(head)), 0, 0.9), roll: 0.35 * sin(this.time * 0.5 + sway) });
@@ -523,67 +533,80 @@ export class Haunts {
     this._sfx('lake_splash', at, 0.8);
   }
 
-  /** Something as tall as the trees goes by, a long way out, one leg after the other. */
-  *_stride() {
-    const { eye } = this, side = random() < 0.5 ? -1 : 1, a0 = this.yaw + side * 0.75, R = 25, way = a0 - side * (PI / 2 + 0.05), dx = sin(way), dz = cos(way), px = dz, pz = -dx;
-    const hip = { x: eye.x + sin(a0) * R, z: eye.z + cos(a0) * R }, H = 9.2, L = 3.1, beat = 2.7, pale = this.atNight ? 0.85 : 0, feet = [-1, 1].map((s) => ({ s, x: hip.x + px * s * 0.9 - (s > 0 ? dx * L : 0), z: hip.z + pz * s * 0.9 - (s > 0 ? dz * L : 0) }));
-    if (fromBank(hip.x + dx * 12, hip.z + dz * 12) < 2) return;
-    let k = 0, swing = 1;
-    this.quiet = 1;
-    for (let t = 0, phase = 0; t < 27; t += this.dt) {
-      k = clamp(k + (t > 22 ? -0.4 : 0.36) * this.dt, 0, pale ? 1.9 : 1.25);
-      if (t > 22 && k <= 0) break;
-      phase += this.dt / beat;
-      if (phase >= 1) { // a foot comes down
-        phase -= 1;
-        const f = feet[swing];
-        f.from = null;
-        this._sfx('lake_huge', { x: f.x, y: 0, z: f.z }, 1.1, { near: 9, rate: rand(0.85, 1) });
-        for (const h of this.level.ctx.player.hands) this.level.ctx.player.buzz(h, 0.18 * k, 160);
-        swing = 1 - swing;
-      }
-      hip.x += dx * L / beat * this.dt; hip.z += dz * L / beat * this.dt;
-      const up = H + 0.35 * sin(phase * PI);
-      const mood = [k, pale, pale ? 40 : 26, 0.05];
-      feet.forEach((f, i) => {
-        let y = WATER - 0.5;
-        if (i === swing) { // over to where it goes next
-          f.from ||= { x: f.x, z: f.z };
-          const u = phase * phase * (3 - 2 * phase);
-          f.x = f.from.x + dx * 2 * L * u; f.z = f.from.z + dz * 2 * L * u; y += 2.1 * sin(phase * PI);
-        }
-        // Its knees bend the wrong way.
-        const hx = hip.x + px * f.s * 0.8, hz = hip.z + pz * f.s * 0.8, kx = (hx + f.x) / 2 - dx * (1.15 + 0.5 * (i === swing ? sin(phase * PI) : 0)), kz = (hz + f.z) / 2 - dz * 1.4, ky = (up + y) / 2 + 0.5;
-        this._limb([hx, up, hz], [kx, ky, kz], 0.34, mood);
-        this._limb([kx, ky, kz], [f.x, y, f.z], 0.25, mood);
-        // And its arms hang down nearly as far.
-        const sx = hip.x + px * f.s * 1.25, sz = hip.z + pz * f.s * 1.25, g = 0.9 * sin((phase + (i === swing ? 0 : 1)) * PI) * f.s;
-        this._limb([sx, up + 4.6, sz], [sx + dx * g * 0.5, up + 0.9, sz + dz * g * 0.5], 0.21, mood);
-        const wx = sx + dx * (g + 0.5), wz = sz + dz * (g + 0.5);
-        this._limb([sx + dx * g * 0.5, up + 0.9, sz + dz * g * 0.5], [wx, 3.3, wz], 0.14, mood);
-        for (const c of [-1, 0, 1]) this._limb([wx, 3.4, wz], [wx + (dx * 0.3 + px * c * 0.34), 1.7 + 0.25 * abs(c), wz + (dz * 0.3 + pz * c * 0.34)], 0.06, mood);
+  /**
+   * Where the giant can wade by, a long way out: {x, z, yaw, long (metres)}, or null. Straight on over deep water, never
+   * nearer to you than FAR_OUT, as much across the middle of your view as there is room for.
+   */
+  _wide() {
+    const { eye } = this;
+    let best = null, most = 0;
+    for (let i = 0; i < 90; i++) {
+      const a = this.yaw + rand(-1, 1), r = rand(FAR_OUT + 1, FAR_OUT + 16), x = eye.x + sin(a) * r, z = eye.z + cos(a) * r;
+      if (!this._deep(x, z)) continue;
+      const yaw = a + (random() < 0.5 ? -1 : 1) * (PI / 2 + rand(-0.3, 0.3)), dx = sin(yaw), dz = cos(yaw), ends = [-1, 1].map((way) => {
+        let d = 0;
+        while (d < 24 && this._deep(x + dx * way * (d + 1.5), z + dz * way * (d + 1.5))) d += 1.5;
+        return d;
       });
-      this._lump(hip.x, up + 2.5, hip.z, [1.0, 3.0, 0.8], way, mood);
-      this._lump(hip.x + dx * 1.0, up + 5.7, hip.z + dz * 1.0, [0.5, 0.85, 0.7], way, mood);
+      const long = ends[0] + ends[1], good = min(long, 40) - 12 * abs(near(a, this.yaw)) - 0.35 * (r - FAR_OUT) - 0.2 * abs(ends[0] - ends[1]);
+      if (long > 29 && (!best || good > most)) { most = good; best = { x: x - dx * ends[0], z: z - dz * ends[0], yaw, long }; }
+    }
+    return best;
+  }
+  _deep(x, z) { return fromBank(x, z) > 3.2 && !hasDock(x, z, 5) && hypot(x - STEEPLE.x, z - STEEPLE.z) > 5 && this._far({ x, z }) > FAR_OUT; }
+
+  /** Something as tall as the trees wades by, as far out as you can still make out anything that big (giant.js). */
+  *_stride() {
+    const { giant } = this, { player } = this.level.ctx, way = giant.ready && this._wide();
+    if (!way) return;
+    giant.begin(way.x, way.z, way.yaw);
+    this.quiet = 1;
+    const rings = [], turns = min(way.long * rand(0.34, 0.46), way.long - 21), stands = rand(5, 7);
+    let gone = 0, stood = 0, said = false;
+    this._sfx('lake_huge', { x: way.x, y: 8, z: way.z }, 0.9, { near: 12 });
+    for (let t = 0; t < 40; t += this.dt) {
+      gone = hypot(giant.at.x - way.x, giant.at.z - way.z);
+      const going = gone > way.long - 11 || this._far(giant.at) < FAR_OUT * 0.6;
+      giant.k = clamp(giant.k + (going ? -0.26 : 0.3) * this.dt, 0, 1);
+      if (going && giant.k <= 0) break;
+      // Half way he stops, and his head comes round to you. He stands there a while, and goes on with his eyes on you.
+      giant.halts = gone > turns && stood < stands && !going;
+      if (giant.halts && giant.pace < 0.3) stood += this.dt;
+      giant.look.much = stood > 0.5 && !going ? 1 : 0;
+      if (stood > 1.6 && !said) { said = true; this._sfx('lake_huge', { x: giant.at.x, y: 14, z: giant.at.z }, 1.2, { near: 14, rate: 0.8 }); }
+      for (const { lands, out, at } of giant.step(this.dt, this.eye)) {
+        if (lands) {
+          this._sfx('giant_step', at, 1.6, { near: 20, rate: rand(0.9, 1.02) });
+          for (const h of player.hands) player.buzz(h, 0.18 * giant.k, 160);
+          for (let i = 0; i < 3; i++) rings.push({ late: 2.2 + 0.5 * i + rand(0, 0.4), a: rand(-0.9, 0.9), r: rand(2.5, 6) }); // it gets to you a little later
+        } else {
+          giant.splash(at, out ? 26 : 40, out ? 4 : 5.5, out ? 1.6 : 0.6);
+          this._sfx('wade', at, 1.3, { near: 14, rate: out ? rand(0.42, 0.5) : rand(0.34, 0.4) });
+        }
+      }
+      for (const r of rings) if ((r.late -= this.dt) <= 0 && !r.was) {
+        r.was = true;
+        const a = atan2(giant.at.x - this.eye.x, giant.at.z - this.eye.z) + r.a, x = this.eye.x + sin(a) * r.r, z = this.eye.z + cos(a) * r.r;
+        if (fromBank(x, z) > 0.3 && !hasDock(x, z)) this.lake.ring?.(x, z, rand(0.5, 1));
+      }
       yield;
     }
+    giant.end();
   }
-
-  _lump(x, y, z, size, yaw, mood) { this.lumps.push({ at: [x, y, z], size, yaw, mood }); }
 
   /** Across in front of you, as fast as anyone could on land. */
   *_run() {
-    const at = this._spot(6.4, 8.4, 0.85, 1.15);
+    const at = this._spot(18, 23, 0.4, 0.6);
     if (!at) return;
-    const way = atan2(at.x - this.eye.x, at.z - this.eye.z) - at.side * (PI / 2 + 0.1), f = this._add('sailor', at, { strong: 1.4, rate: 3, deep: 0.5, turn: way, reach: 12 });
+    const way = atan2(at.x - this.eye.x, at.z - this.eye.z) - at.side * (PI / 2 + 0.1), f = this._add('sailor', at, { strong: 1.6, rate: 3, deep: 0.5, turn: way });
     let step = 0;
     this.quiet = 1;
-    for (let t = 0; t < 2.8; t += this.dt) {
+    for (let t = 0; t < 3.6; t += this.dt) {
       const s = sin(t * 13);
       f.x += sin(way) * 6.4 * this.dt; f.z += cos(way) * 6.4 * this.dt;
       f.y = WATER - 0.42 + 0.09 * abs(s); f.lean = 0.42 + 0.06 * s; f.tilt = 0.1 * cos(t * 6.5); f.loose = 3;
       if ((step -= this.dt) < 0) { step = 0.25; this._sfx('wade', f, 0.95, { rate: rand(1.15, 1.4) }); }
-      if (hasDock(f.x, f.z, 0.9) || t > 2.4) { f.goal = 0; f.rate = 4; }
+      if (hasDock(f.x, f.z, 0.9) || fromBank(f.x, f.z) < 0.4 || t > 3.2) { f.goal = 0; f.rate = 4; }
       yield;
     }
     yield* this._fade([f], 4);
@@ -591,18 +614,18 @@ export class Haunts {
 
   /** All round you. Whichever you aren't looking at come closer. */
   *_ring() {
-    const n = 9, all = [], a0 = rand(0, 6), r0 = 9.4;
+    const n = 13, all = [], a0 = rand(0, 6), r0 = 22;
     for (let i = 0; i < n; i++) {
       const a = a0 + i / n * 2 * PI + rand(-0.1, 0.1), at = { x: this.eye.x + sin(a) * r0, z: this.eye.z + cos(a) * r0 };
-      if (this._clear(at.x, at.z)) all.push(this._add(one(NAMES), at, { strong: 0.95, rate: 0.16, deep: rand(0.55, 1.1) }));
+      if (this._clear(at.x, at.z)) all.push(this._add(one(NAMES), at, { strong: 1.35, rate: 0.25, deep: rand(0.55, 1.1) }));
     }
     if (all.length < 3) { yield* this._fade(all, 2); return; }
     this.quiet = 1;
-    this._sfx('lake_hum', all[0], 0.8, { near: 5 });
-    for (let t = 0; t < 19 && !(t > 6 && all.every((f) => this._far(f) < 6.4)); t += this.dt) {
+    this._sfx('lake_hum', all[0], 0.9, { near: 11 });
+    for (let t = 0; t < 19 && !(t > 6 && all.every((f) => this._far(f) < 17)); t += this.dt) {
       for (const f of all) {
-        if (this._aside(f) < 0.8 || this._far(f) < 5.6) continue;
-        const a = this._to(f.x, f.z), x = f.x + sin(a) * 0.5 * this.dt, z = f.z + cos(a) * 0.5 * this.dt;
+        if (this._aside(f) < 0.8 || this._far(f) < 16) continue;
+        const a = this._to(f.x, f.z), x = f.x + sin(a) * 0.6 * this.dt, z = f.z + cos(a) * 0.6 * this.dt;
         if (this._clear(x, z)) { f.x = x; f.z = z; f.turn = a; }
       }
       yield;
@@ -762,14 +785,14 @@ export class Haunts {
         if (long < 1e-4) continue;
         shapes.limb.put(_m.compose(_a.set(...a), _q.setFromUnitVectors(UP, _d.divideScalar(long)), _s.set(r, long, r)), [mood[0] * much, ...mood.slice(1)]);
       }
-      for (const { at, size, yaw, mood } of this.lumps) shapes.lump.put(_m.compose(_a.set(...at), _q.setFromAxisAngle(UP, yaw), _s.set(...size)), [mood[0] * much, ...mood.slice(1)]);
-      if (this.boat) { _e.set(this.boat.pitch, this.boat.yaw, 0.04 * sin(this.time * 0.8)); shapes.boat.put(_m.compose(_a.set(this.boat.x, WATER - 0.12, this.boat.z), _q.setFromEuler(_e), _s.setScalar(1.12)), [this.boat.k * much, this.boat.pale, 12, 0]); }
-      if (this.crane) { const h = this.crane; _e.set(-h.nod, h.turn, h.roll || 0); shapes.head.put(_m.compose(_a.set(h.x, h.y - 0.02, h.z), _q.setFromEuler(_e), _s.setScalar(1.35)), [h.k * much, h.pale, 12, 0]); }
+      if (this.boat) { _e.set(this.boat.pitch, this.boat.yaw, 0.04 * sin(this.time * 0.8)); shapes.boat.put(_m.compose(_a.set(this.boat.x, WATER - 0.12, this.boat.z), _q.setFromEuler(_e), _s.setScalar(1.12)), [this.boat.k * much, this.boat.pale, REACH, 0]); }
+      if (this.crane) { const h = this.crane; _e.set(-h.nod, h.turn, h.roll || 0); shapes.head.put(_m.compose(_a.set(h.x, h.y - 0.02, h.z), _q.setFromEuler(_e), _s.setScalar(2.3)), [h.k * much, h.pale, REACH, 0]); }
       // The church is always there, more or less.
       const seen = 0.5 + 0.5 * sin(this.time * 0.047 + 1) * sin(this.time * 0.031);
       shapes.steeple.put(this.steeple, [much * lerp(0.35, 1.05, seen), dark > 0.5 ? 0.5 : 0, STEEPLE.reach, 0.02]);
     }
     for (const c of Object.values(shapes)) c.show();
+    this.giant.draw(much, dark > 0.5 ? GIANT.night : GIANT.day);
     for (const c of this.arms) c.clear();
     this.brow.clear();
     this.trunk.clear();
