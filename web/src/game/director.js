@@ -112,7 +112,7 @@ export class Director {
   _newNight() {
     this.outages = new Outages(this.clock);
     this.nextVisit = 4;
-    this.nextVoice = rand(15, 35);
+    this.nextVoice = rand(20, 60);
     this.nextFalseAlarm = rand(15, 25);
     this.crawlerTimer = rand(8, 16);
     this.strayed = null;            // which player the Stilt is following
@@ -213,8 +213,8 @@ export class Director {
   // ---------- voices in the dark ----------
 
   /**
-   * Now and then, late at night, something round the cabin says what one of you has said, in your own voice
-   * (GameSync.mimic). With nobody to copy it only mutters. Every so often it does it again soon after, from
+   * A few times a night, late on, something round the cabin says what one of you has said, in your own voice
+   * (GameSync.mimic). With nobody to copy it only mutters. Now and then it does it again soon after, from
    * somewhere else. There's nothing there to see.
    */
   _voices(dt) {
@@ -223,7 +223,7 @@ export class Director {
     if (this.nextVoice > 0) return;
     const at = this.voiceSpot(), copied = this.ctx.net?.mimic(at);
     if (!copied) this.ctx.sfx.play('voice_outside', at, { volume: 1.6 });
-    this.nextVoice = !copied ? rand(35, 60) : Math.random() < 0.35 ? rand(4, 8) : rand(20, 45);
+    this.nextVoice = copied && Math.random() < 0.2 ? rand(4, 8) : rand(60, 130);
   }
 
   /**

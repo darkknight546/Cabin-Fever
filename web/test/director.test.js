@@ -273,15 +273,20 @@ test('late at night there are voices round the cabin, and nothing there to see',
   Object.assign(d.ctx.net, { mimic: (at) => { spots.push(at); return true; } });
   d.outages.update = () => false;
   d.nextVoice = 1;
-  let quiet = 0, longest = 0;
-  for (let t = 0; t < 1500; t += 0.1) {
+  let quiet = 0;
+  const pauses = [];
+  for (let t = 0; t < 6000; t += 0.1) {
     d.clock.timeInPhase = 1;
     const n = spots.length;
     d.update(0.1);
-    quiet = spots.length > n ? 0 : quiet + 0.1;
-    longest = Math.max(longest, quiet);
+    quiet += 0.1;
+    if (spots.length > n) { pauses.push(quiet); quiet = 0; }
   }
-  assert.ok(spots.length > 45 && spots.length < 110 && longest < 46, `${spots.length} times in 25 minutes, and never quiet for more than ${longest.toFixed(0)} s`);
+  // (Conner: "make the mimic copy you less". There are five minutes to a long night in which it does.)
+  assert.ok(spots.length > 55 && spots.length < 105, `${spots.length} times in twenty nights`);
+  const soon = pauses.slice(1).filter((s) => s < 9).length;
+  assert.ok(soon > 3 && soon < spots.length / 2, `${soon} times it says something else soon after`);
+  assert.ok(pauses.slice(1).every((s) => s < 9 || (s > 59 && s < 131)), 'and otherwise it is quiet for a minute or two');
   for (let i = 0; i < 400; i++) spots.push(d.voiceSpot());
   for (const p of spots) {
     assert.ok(!d.level.isInside(p) && p.y > 0.6 && p.y < 1.5, 'out there, as high up as one of you');
@@ -295,12 +300,12 @@ test('late at night there are voices round the cabin, and nothing there to see',
   // Not beside somebody who is out there and would see that nobody is.
   heads[1].pos.set(-1.6, 0.7, 4);
   for (let i = 0; i < 200; i++) { const p = d.voiceSpot(); assert.ok(Math.hypot(p.x + 1.6, p.z - 4) > 3.5); }
-  // Nobody to copy: it mutters, not so often.
+  // Nobody to copy: it mutters, no more often than that.
   d.ctx.net.mimic = () => false;
   d.nextVoice = 1;
   for (let t = 0; t < 300; t += 0.1) { d.clock.timeInPhase = 1; d.update(0.1); }
   const n = heard.filter((x) => x === 'voice_outside').length;
-  assert.ok(n >= 5 && n <= 9, `${n} times in five minutes`);
+  assert.ok(n >= 3 && n <= 5, `${n} times in five minutes`);
   // And at nightfall not at all.
   const early = director({ phase: 'nightfall' });
   early.d.nextVoice = 0.1;
