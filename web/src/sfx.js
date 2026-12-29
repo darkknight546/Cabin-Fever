@@ -194,6 +194,17 @@ export const SOUND_FILES = {
   fish_flop: count('fishing', 'flop', 3),
   fish_wet: count('fishing', 'wet', 2),
   fish_soul: count('fishing', 'soul', 4),
+  fish_blink: count('fishing', 'blink', 3), // ...and what's in each of the others: lids that come unstuck, an empty stomach, "shh", somebody choking,
+  fish_hunger: count('fishing', 'hunger', 3), // screaming into a pillow, praying, glass, teeth, a few of them moaning together, knuckles, and suckers
+  fish_shush: count('fishing', 'shush', 3),
+  fish_choke: count('fishing', 'choke', 3),
+  fish_muffled: count('fishing', 'muffled', 2),
+  fish_pray: count('fishing', 'pray', 2),
+  fish_shards: count('fishing', 'shards', 1),
+  fish_teeth: count('fishing', 'teeth', 3),
+  fish_inmates: count('fishing', 'inmates', 3),
+  fish_knuckles: count('fishing', 'knuckles', 3),
+  fish_sucker: count('fishing', 'sucker', 3),
 };
 
 /** What's only wanted at the lake: it's fetched when somebody gets near that. */

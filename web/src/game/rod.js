@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { loadProp } from '../models.js';
 import { Grabbable } from './items.js';
-import { LOOKS } from './fish.js';
+import { LOOKS, voiceOf } from './fish.js';
 import { fetchFish } from './fish-models.js';
 import { WATER, fromBank, bedAt, hasDock } from '../levels/lake-layout.js';
 import { isNight } from './round.js';
@@ -63,6 +63,15 @@ export const LIVES = [
   { power: 0.65 }, // the Wick
   { power: 0.8 },  // the Choir
   { power: 0.35 }, // the Vessel
+  { power: 0.6 },  // the Witness
+  { power: 0.5 },  // the Beggar
+  { power: 0.7 },  // the Listener
+  { power: 0.85 }, // the Hermit
+  { power: 0.8 },  // the Suture
+  { power: 0.75 }, // the Pane
+  { power: 0.4 },  // the Shiver
+  { power: 0.7 },  // the Jailer
+  { power: 0.9 },  // the Beckoner
 ];
 const TUG = 0.55, TIRES = 10;
 /**
@@ -292,7 +301,7 @@ export class Fishing {
     p.lerp(_v.set(told.x, told.y, told.z), 1 - exp(-13 * dt));
     if (!wet && p.y < WATER + 0.05 && fromBank(p.x, p.z) > 0) { this._sfx('plop', p, 0.8, { near: 6 }); this.level.lake.ring(p.x, p.z, 1); }
     if (told.on && was && !was.on) this._sfx('fish_splash', p, 0.8, { near: 5 });
-    if (told.up && was && !was.up) { this._sfx('fish_wet', p, 1); this._sfx('fish_splash', p, 0.6, { near: 2.5 }); this._sfx('fish_soul', p, 0.8, { near: 1.5 }); this.level.lake.ring(p.x, p.z, 1); }
+    if (told.up && was && !was.up) { this._sfx('fish_wet', p, 1); this._sfx('fish_splash', p, 0.6, { near: 2.5 }); this._sfx(voiceOf(this.level.items[told.fish]?.species), p, 0.8, { near: 1.5 }); this.level.lake.ring(p.x, p.z, 1); }
     if (told.strain > STRAIN.creaks && !(was?.strain > STRAIN.creaks)) this._sfx('rod_strain', tip, 1);
     rod.strain = told.strain;
     const far = p.distanceTo(tip);
@@ -590,7 +599,7 @@ export class Fishing {
     rod.strain = 0.3 + 0.3 * c.power;
     this._sfx('fish_wet', p, 1);
     this._sfx('fish_splash', p, 0.8, { near: 2.5 });
-    this._sfx('fish_soul', p, 0.8, { near: 1.5 });
+    this._sfx(voiceOf(c.kind), p, 0.8, { near: 1.5 });
     this.level.lake.ring(p.x, p.z, 1);
     this._buzz(rod, 0.8, 150);
     learned('reel');

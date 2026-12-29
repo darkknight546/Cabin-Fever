@@ -7,6 +7,7 @@ import { packPose, unpackPose, cleanRoomCode, randomRoomCode, levelKey, parseLev
 import { ClockSync, SampleBuffer, slerpQ, lerpAngle } from '../src/net/interp.js';
 import { CabinMirror, ANIMS, CREATURE_STATES } from '../src/net/cabin-sync.js';
 import { NetSession, PROTOCOL } from '../src/net/session.js';
+import { KINDS } from '../src/game/fish.js';
 import { LoopbackHub } from '../src/net/transport-loopback.js';
 import { GameSync, cleanSeed } from '../src/net/sync.js';
 import { Outages } from '../src/game/round.js';
@@ -499,7 +500,7 @@ test('what a guest does in the cabin is asked of the host; someone who is dead c
   assert.deepEqual(h.news.filter(([n]) => /drowned|hookFish/.test(n)), [['hookFish', 2, 9], ['drowned', myId]]);
   // There are no such fish as these.
   h.asked.length = 0;
-  for (const fh of [[6, 0], [-1, 3], [1, 16], [1, -1], [1, 2.5], ['1', 2], [], [null, null]]) guest.sync.request({ fh });
+  for (const fh of [[KINDS.length, 0], [-1, 3], [1, 16], [1, -1], [1, 2.5], ['1', 2], [], [null, null]]) guest.sync.request({ fh });
   await step(1);
   assert.deepEqual(h.news, []);
   // Caught with a plank in their hands: they let go of it, and the host hears that.

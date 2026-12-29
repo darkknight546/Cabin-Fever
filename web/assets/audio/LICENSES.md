@@ -172,3 +172,17 @@ Nothing was synthesised or added. Files are renamed; `manifest.json` maps each f
 | `fishing/flop_1.ogg`, `fishing/flop_2.ogg`, `fishing/flop_3.ogg` | [fish slaps on snow writhing after caught +unhook metal hook nice.wav](https://freesound.org/people/kyles/sounds/450829/) | kyles | CC0 |
 | `fishing/wet_1.ogg`, `fishing/wet_2.ogg` | [FishFlappingTail.wav](https://freesound.org/people/ramattahatta/sounds/649003/) | ramattahatta | CC0 |
 | `fishing/soul_3.ogg` | [Ghost Woman 3](https://freesound.org/people/ParadiseCheeseburger/sounds/884113/) | ParadiseCheeseburger | CC0 |
+| `fishing/blink_1.ogg`, `fishing/blink_2.ogg`, `fishing/blink_3.ogg` | [Squishes for Mud, Fruit, and Blood](https://freesound.org/people/JelloApocalypse/sounds/802616/) | JelloApocalypse | CC0 |
+| `fishing/hunger_1.ogg`, `fishing/hunger_2.ogg`, `fishing/hunger_3.ogg` | [Famished Stomach Sounds.wav](https://freesound.org/people/UnderASpell/sounds/691594/) | UnderASpell | CC0 |
+| `fishing/shush_1.ogg`, `fishing/shush_2.ogg` | [Shhhh_ses2.wav](https://freesound.org/people/freesound/sounds/25320/) | freesound | CC0 |
+| `fishing/shush_3.ogg` | [hard shhhhh.mp3](https://freesound.org/people/yacinknn/sounds/420649/) | yacinknn | CC0 |
+| `fishing/choke_1.ogg`, `fishing/choke_2.ogg`, `fishing/choke_3.ogg` | [R08-56-Man Choking on Water.wav](https://freesound.org/people/craigsmith/sounds/482836/) | craigsmith | CC0 |
+| `fishing/muffled_1.ogg` | [Muffled Scream](https://freesound.org/people/HenKonen/sounds/757217/) | HenKonen | CC0 |
+| `fishing/muffled_2.ogg` | [muffled angry screaming.wav](https://freesound.org/people/Reitanna/sounds/343900/) | Reitanna | CC0 |
+| `fishing/pray_1.ogg`, `fishing/pray_2.ogg` | [Some people praying into the "Abbaye de La Cambre" in Brussels, Belgium.](https://freesound.org/people/felix.blume/sounds/117470/) | felix.blume | CC0 |
+| `fishing/shards_1.ogg` | [Pick up shattered picture frame, glass shards.wav](https://freesound.org/people/SpliceSound/sounds/156579/) | SpliceSound | CC0 |
+| `fishing/teeth_1.ogg`, `fishing/teeth_2.ogg`, `fishing/teeth_3.ogg` | [Real Teeth chattering back and front](https://freesound.org/people/williethewolf/sounds/789220/) | williethewolf | CC0 |
+| `fishing/inmates_1.ogg`, `fishing/inmates_2.ogg`, `fishing/inmates_3.ogg` | [ZombiesMoaningNoFX.wav](https://freesound.org/people/voiceofgup/sounds/176240/) | voiceofgup | CC0 |
+| `fishing/knuckles_1.ogg`, `fishing/knuckles_3.ogg` | [Knuckles Cracking.wav](https://freesound.org/people/SMuntsinger/sounds/449608/) | SMuntsinger | CC0 |
+| `fishing/knuckles_2.ogg` | [Cracking Knuckles.wav](https://freesound.org/people/pwausc1/sounds/118256/) | pwausc1 | CC0 |
+| `fishing/sucker_1.ogg`, `fishing/sucker_2.ogg`, `fishing/sucker_3.ogg` | [Suction Cups Popping.wav](https://freesound.org/people/ross_sinc/sounds/444791/) | ross_sinc | CC0 |

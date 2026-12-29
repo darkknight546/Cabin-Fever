@@ -315,8 +315,8 @@ test('no kind of fish is rarer than another, not even those that get away', () =
     for (let i = 0; i < 3000; i++) first[new Turns().bites()]++;
     first.forEach((n, i) => assert.ok(abs(n / 3000 - 1 / KINDS.length) < 0.04, `${KINDS[i].id} first: ${n}`));
   }
-  // The first six you get out are one of each.
-  for (let i = 0; i < 50; i++) { const turns = new Turns(), six = new Set(KINDS.map(() => { const kind = turns.bites(); turns.had(kind); return kind; })); assert.equal(six.size, KINDS.length); }
+  // The first ones you get out are one of each.
+  for (let i = 0; i < 50; i++) { const turns = new Turns(), got = new Set(KINDS.map(() => { const kind = turns.bites(); turns.had(kind); return kind; })); assert.equal(got.size, KINDS.length); }
   // Whoever can't get one of them in isn't left with that one alone.
   const turns = new Turns(), others = new Set();
   for (let i = 0; i < 200; i++) { const kind = turns.bites(); if (kind !== 1) { turns.had(kind); if (i > 100) others.add(kind); } }
