@@ -20,7 +20,8 @@ export const LOOKS = 16;   // how many ways there are to be one kind: a bit bigg
 
 /**
  * The kinds there are. size: [how thick, how high, how long] in metres, nose to tail along Z, fins and all. flat: it
- * lies on its back (a ray), all the others lie on their side.
+ * lies on its back or its belly (a ray), all the others lie on their side. voice: what there is to be heard of whoever is
+ * in it (a name in sfx.js). clinks: something else that you hear when it throws itself about.
  */
 export const KINDS = [
   { id: 'mourner', size: [0.14, 0.25, 0.53] },               // a carp with a weeping face, and hands for fins
@@ -29,7 +30,18 @@ export const KINDS = [
   { id: 'wick', size: [0.2, 0.24, 0.38] },                   // what glows in front of its mouth is a little person
   { id: 'choir', size: [0.12, 0.13, 0.79] },                 // an eel, blind, with mouths all along it
   { id: 'vessel', size: [0.14, 0.2, 0.34] },                 // swollen: there's somebody in there, and they're pushing
+  { id: 'witness', size: [0.15, 0.43, 0.36], voice: 'fish_blink' },               // a sunfish, all of it eyes. The longer you look, the more of them do
+  { id: 'beggar', size: [0.13, 0.14, 0.75], voice: 'fish_hunger' },               // starved to the bone, and it holds out its hands to you
+  { id: 'listener', size: [0.45, 0.1, 0.65], flat: true, voice: 'fish_shush' },   // a skate, its wings two ears. When you speak, all the small ones prick up
+  { id: 'hermit', size: [0.28, 0.25, 0.46], flat: true, voice: 'fish_choke' },    // what lives in the head of a drowned old man, and looks out of it
+  { id: 'suture', size: [0.22, 0.25, 0.4], voice: 'fish_muffled' },               // somebody has sewn its mouth shut, and somebody behind that wants out
+  { id: 'pane', size: [0.16, 0.17, 0.75], voice: 'fish_pray', clinks: 'fish_shards' }, // an eel that a church window has grown into. Its saint is still praying
+  { id: 'shiver', size: [0.1, 0.21, 0.28], voice: 'fish_teeth' },                 // frozen through: it can't stop its teeth
+  { id: 'jailer', size: [0.13, 0.16, 0.74], voice: 'fish_inmates' },              // there's a light on behind its ribs, and four people in there
+  { id: 'beckoner', size: [0.19, 0.14, 0.55], voice: 'fish_knuckles' },           // a hand. It never was on your hook: it has hold of that
 ];
+/** What there is to be heard of whoever is in one of them. often: how often it's its own voice, if that kind has one. */
+export const voiceOf = (species, often = 1) => (KINDS[species]?.voice && random() < often ? KINDS[species].voice : 'fish_soul');
 
 const LAST = 0.06;    // how much life there always is in one
 const FADES = 40;     // seconds till there's a third left of what it had
@@ -120,9 +132,15 @@ export class Fish extends Grabbable {
       if (off < HEARS && sfx) {
         if (on === 'hand') { sfx.play('fish_wet', at, { volume: 0.3 + 0.4 * hard }); if (hand) player.buzz?.(hand, 0.55 * hard, 60); }
         else sfx.play(on === 'place' ? 'fish_wet' : 'fish_flop', at, { volume: (on === 'place' ? 0.25 : 0.65) * hard, rate: rand(0.9, 1.1) });
+        const { clinks } = KINDS[this.species];
+        if (clinks) sfx.play(clinks, at, { volume: (on === 'place' ? 0.3 : 0.9) * hard, rate: rand(0.9, 1.15) });
       }
     }
-    if (off < SEEN) this.body.update(dt, { o, life: this.life, eye, dir, on });
+    if (off < SEEN) this.body.update(dt, { o, life: this.life, eye, dir, on, loud: this.level.ctx.voice?.localLevel?.() ?? 0 });
+    // What it does with all it has is heard as well: teeth, knuckles, an eye that opens.
+    const { says } = this.body;
+    this.body.says = null;
+    if (says && off < HEARS && !this.shut) sfx?.play(says[0], at, { volume: says[1], rate: rand(0.93, 1.07), near: 0.6 });
   }
 
   /** Lay it down here the way it lies, its nose towards `yaw` (0: -Z). on: what's under its middle. */
@@ -214,7 +232,7 @@ export class FishStock {
     if (!f) return;
     // Hold one to your ear, and it's words.
     const close = f.heldBy && _v.copy(f.object.position).distanceTo(eye) < 0.45;
-    sfx?.play(close ? 'lake_whisper' : 'fish_soul', f.object.position, { volume: close ? 0.8 : f.place ? 0.3 : 0.55, near: close ? 0.25 : 0.8 });
+    sfx?.play(close ? 'lake_whisper' : voiceOf(f.species, 0.7), f.object.position, { volume: close ? 0.8 : f.place ? 0.3 : 0.55, near: close ? 0.25 : 0.8 });
     if (close) this.quiet = rand(4, 9);
   }
 
