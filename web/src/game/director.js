@@ -203,8 +203,8 @@ export class Director {
         this.nextFalseAlarm = rand(16, 28);
         const doors = crawlerActive(this.clock.night, phase); // (before that nothing out there goes near those)
         const e = pick(this.level.entrances.filter((x) => (x.kind === 'window' || doors) && !this._taken(x)));
-        if (e.door) { e.door.rattle = 1.2; this.ctx.sfx.play('door_rattle', e.center); }
-        else { this.ctx.sfx.play('knock', e.center); for (const b of e.boards) if (b) b.shake = 0.3; }
+        if (e.door) { e.door.rattle = 1.2; this.ctx.sfx.play('door_rattle', e.center, { volume: 1.3 }); }
+        else { this.ctx.sfx.play('knock', e.center, { volume: 1.6 }); for (const b of e.boards) if (b) b.shake = 0.3; }
       }
     }
     this.level.setLamps(this.powerOn, this.flicker);
