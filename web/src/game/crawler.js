@@ -135,7 +135,7 @@ const CUES = {
 // What it's up to at a door with its hands on the lock, from so many seconds into that: then the current gets it.
 const HOLDS = { rear: 1.5, pick: 0, frenzy: 0, rattle: -9, ease: -9, shut: 1.1 };
 // Where its face is, in the model's head bone (the bone sits where the skull meets the neck).
-const FACE_IN_HEAD = new THREE.Vector3(0, 0.152, 0.095);
+const FACE_IN_HEAD = new THREE.Vector3(0, 0.149, 0.09);
 const AT_DOOR = new Set(['toDoor', 'barge', 'claw', 'square', 'rear', 'pick', 'rattle', 'ease', 'shut', 'frenzy', 'burst']);
 const UPRIGHT = new Set(['rear', 'pick', 'rattle', 'ease', 'shut', 'frenzy']); // up against the door
 const LOOKS_AT_YOU = new Set(['emerge', 'chase', 'hunt']);
