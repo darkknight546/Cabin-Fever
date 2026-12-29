@@ -173,7 +173,8 @@ class Crop {
  * Grow the woods round a level. opts: what layoutForest takes, plus
  *   allRound  draw what's behind you too (for a level with a mirror in it)
  *   drawTo    draw trees at least this far off, even past the fog (they show against a starry sky)
- *   holes     [[x0, x1, z0, z1], ...] left out of the ground, seen and solid: whoever asks for one fills it (a lake, a cellar)
+ *   holes     [[x0, x1, z0, z1, step], ...] left out of the ground, seen and solid: whoever asks for one fills it (a lake, a cellar).
+ *             step: how far apart the corners along the edge of what fills it are (leave it out if nothing drawn meets the ground there)
  */
 export function buildForest(level, opts = {}) {
   return new Forest(level, opts);
@@ -209,18 +210,33 @@ export class Forest {
 
   _ground(holes = []) {
     // Fine near the middle, where you look at it closely; coarse further out. And cut along the edges of the holes.
-    const R = this.radius + 22, at = [];
+    const R = this.radius + 22, at = [], pos = [], uv = [], idx = [];
     for (let v = -30; v <= 30; v += 2) at.push(v);
     for (let v = 30, step = 3; v < R;) { v = Math.min(R, v + step); step = Math.min(9, step + 1); at.push(v); at.unshift(-v); }
-    const lines = (edges) => [...at.filter((v) => Math.abs(v) === R || edges.every((e) => Math.abs(e - v) > 0.4)), ...edges].sort((a, b) => a - b);
-    const xs = lines([...new Set(holes.flatMap(([x0, x1]) => [x0, x1]))]), zs = lines([...new Set(holes.flatMap(([, , z0, z1]) => [z0, z1]))]);
-    const w = xs.length, pos = [], uv = [], idx = [];
-    for (const z of zs) for (const x of xs) { pos.push(x, 0, z); uv.push(x / 1.5, -z / 1.5); }
+    // The wobble moves every corner for itself. Where only one of two pieces has a corner on the edge between them, it
+    // opens a crack you can see the void through: so round a hole the ground has the very corners of what fills it.
+    const lines = (k) => {
+      const edges = holes.flatMap((h) => [h[k], h[k + 1]]), meets = (v) => holes.find((h) => h[4] && v > h[k] && v < h[k + 1]);
+      const on = at.map((v) => { const h = meets(v); return h ? h[k] + Math.round((v - h[k]) / h[4]) * h[4] : v; });
+      return [...new Set([...on.filter((v) => Math.abs(v) === R || edges.every((e) => Math.abs(e - v) > 0.4)), ...edges])].sort((a, b) => a - b);
+    };
+    const xs = lines(0), zs = lines(2), w = xs.length;
+    const corner = (x, z) => { pos.push(x, 0, z); uv.push(x / 1.5, -z / 1.5); return pos.length / 3 - 1; };
+    const hole = (x, z) => holes.find(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
+    const between = (h, a, b) => { // the corners it has from one corner of the ground to the next
+      if (!h?.[4]) return [];
+      const k = pos[a * 3] === pos[b * 3] ? 2 : 0, from = pos[a * 3 + k], to = pos[b * 3 + k], n = Math.round(Math.abs(to - from) / h[4]), first = Math.round((from - h[k]) / h[4]);
+      return Array.from({ length: n - 1 }, (_, i) => { const v = h[k] + (first + Math.sign(to - from) * (i + 1)) * h[4]; return k ? corner(pos[a * 3], v) : corner(v, pos[a * 3 + 2]); });
+    };
+    for (const z of zs) for (const x of xs) corner(x, z);
     for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < w - 1; i++) {
       const x = (xs[i] + xs[i + 1]) / 2, z = (zs[j] + zs[j + 1]) / 2;
-      if (holes.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1)) continue;
+      if (hole(x, z)) continue;
       const a = j * w + i, b = a + 1, c = a + w, d = c + 1;
-      idx.push(a, c, b, b, c, d);
+      const round = [[a, c, hole(xs[i] - 0.1, z)], [c, d, hole(x, zs[j + 1] + 0.1)], [d, b, hole(xs[i + 1] + 0.1, z)], [b, a, hole(x, zs[j] - 0.1)]].flatMap(([p, q, h]) => [p, ...between(h, p, q)]);
+      if (round.length === 4) { idx.push(a, c, b, b, c, d); continue; }
+      const mid = corner(x, z);
+      round.forEach((p, k) => idx.push(mid, p, round[(k + 1) % round.length]));
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -396,7 +412,7 @@ function propMaterial() {
   return atlasMat;
 }
 function groundMaterial() {
-  return groundMat ||= PS1.material({ map: tex('ForestFloor', 1, 1, null, { anisotropy: 4 }), vertexColors: true });
+  return groundMat ||= PS1.material({ map: tex('ForestFloor', 1, 1, null, { anisotropy: 4 }), vertexColors: true, more: PS1.MEETS });
 }
 function cliffMaterial() {
   return cliffMat ||= PS1.material({ map: tex('camp/FireStone', 1, 1, 'cabin/Stone'), vertexColors: true });

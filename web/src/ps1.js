@@ -368,6 +368,12 @@ export function material(opts = {}) {
   return mat;
 }
 
+/**
+ * `more` for two materials whose meshes share an edge (the ground, and the bed of the lake that goes on from it): each
+ * is a program of its own, and with this both have to work out the very same spot for a corner that's in the same place.
+ */
+export const MEETS = { key: 'meets', vertex: ['invariant gl_Position;\n'] };
+
 /** Swap every mesh material under root for a PS1 one, keeping its textures, colour and vertex colours. */
 export function convert(root, opts = {}) {
   root.traverse((o) => {

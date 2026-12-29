@@ -158,3 +158,18 @@ test('somebody in the water is waited for on the bank beside them', () => {
   const home = { x: 1, y: 1, z: 2 };
   assert.equal(L.dryLand(home), home);
 });
+
+test('the ground and the bed of the lake are one piece, with the same corners all along the edge between them', async () => {
+  // (The wobble moves every corner for itself. One that only the ground had, or only the bed, would open a crack to the void there.)
+  const { game } = await import('./whole.js'), { CELLAR_HOLE } = await import('../src/levels/cellar.js');
+  const { level } = await game(), sides = new Set(), R = level.forest.radius + 22;
+  level.group.traverse(({ name, geometry }) => {
+    if (name !== 'ground' && name !== 'lake bed') return;
+    const p = geometry.attributes.position, { index } = geometry, corner = (i) => { const k = index ? index.getX(i) : i; return `${p.getX(k)} ${p.getY(k)} ${p.getZ(k)}`; };
+    for (let i = 0; i < (index ?? p).count; i += 3) for (let k = 0; k < 3; k++) sides.add(`${corner(i + k)}>${corner(i + (k + 1) % 3)}`);
+  });
+  const ends = [...sides].map((side) => side.split('>')).filter(([a, b]) => !sides.has(`${b}>${a}`)); // sides of a triangle that no other one joins on to
+  const on = (list) => ([x, , z]) => list.some(([x0, x1, z0, z1]) => (abs(x - x0) < 1e-4 || abs(x - x1) < 1e-4 || abs(z - z0) < 1e-4 || abs(z - z1) < 1e-4) && x > x0 - 1e-4 && x < x1 + 1e-4 && z > z0 - 1e-4 && z < z1 + 1e-4);
+  for (const side of ends) assert.ok(side.map((c) => c.split(' ').map(Number)).every(on([CELLAR_HOLE, [-R, R, -R, R]])), `it ends at ${side.join(' to ')}`);
+  assert.ok(sides.size > 30000 && ends.length > 100, 'and only over the cellar and at the end of the world');
+});

@@ -87,7 +87,7 @@ export class Lake {
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) heights[j * w + i] = bedAt(...at(i, j));
     this.bed = this.level.addCollider(new GroundCollider({ heights, nx, nz, x0, z0, cell: CELL }));
 
-    const mat = PS1.material({ map: tex('ForestFloor', 1, 1, null, { anisotropy: 4 }), under: tex('lake/Silt', 1, 1, 'camp/Dirt', { anisotropy: 4 }), vertexColors: true });
+    const mat = PS1.material({ map: tex('ForestFloor', 1, 1, null, { anisotropy: 4 }), under: tex('lake/Silt', 1, 1, 'camp/Dirt', { anisotropy: 4 }), vertexColors: true, more: PS1.MEETS });
     this.tiles = [];
     for (let tj = 0; tj < nz; tj += TILE) for (let ti = 0; ti < nx; ti += TILE) {
       const ni = min(TILE, nx - ti), nj = min(TILE, nz - tj), pos = [], uv = [], idx = [], n = ni + 1;

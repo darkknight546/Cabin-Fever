@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { box, log, projectUV, between, xform, seeded } from './build.js';
 import { BREAKERS, CLEARING, OUT_Z, PORCH, inYard } from './cabin-build.js';
-import { DOCK_SIGN, HOLE, PATH_WIDE, lakePath, drownedTrees, inTheLake } from './lake-layout.js';
+import { CELL, DOCK_SIGN, HOLE, PATH_WIDE, lakePath, drownedTrees, inTheLake } from './lake-layout.js';
 import { atTheEdge } from './lake-things.js';
 import { CELLAR_HOLE } from './cellar.js';
 import { Lever } from './lever.js';
@@ -34,7 +34,7 @@ export const WOODS = {
   radius: 120, seed: 7, clearing: CLEARING, exclude: (x, z, pad = 0.6) => inYard(x, z, pad) || inTheLake(x, z, pad),
   reserve: [...Array.from({ length: 8 }, (_, i) => [PORCH.stepX, PORCH.z1 + 1.2 + i * 1.5, 1.3]), [GENERATOR.x, GENERATOR.z, GENERATOR.clearing]],
   paths: [{ points: TRAIL, width: 2.6 }, { points: lakePath(PORCH), width: PATH_WIDE }],
-  holes: [HOLE, CELLAR_HOLE], more: { ...drownedTrees(), ...atTheEdge() }, felled: [[...DOCK_SIGN, 2.4]],
+  holes: [[...HOLE, CELL], CELLAR_HOLE], more: { ...drownedTrees(), ...atTheEdge() }, felled: [[...DOCK_SIGN, 2.4]],
 };
 
 const STAKE_H = 0.86, HOOK = 0.68; // the stakes' height, and how high the cable hangs on them
