@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'; // (never assert.equal on things out of the game: it would write all of it out)
 import * as THREE from 'three';
 import { game, V, DT } from './whole.js';
-import { LIVES } from '../src/game/rod.js';
+import { Turns } from '../src/game/rod.js';
 import { onDock, toDock } from '../src/levels/lake-layout.js';
 
 /** The same dice every time. */
@@ -66,7 +66,7 @@ export async function angler({ seed = 5, phase = 'day', luck = 11, g = null, whi
 }
 /** Only this kind takes the hook. */
 export async function only(kind, fn) {
-  const was = LIVES.map((l) => ({ ...l }));
-  LIVES.forEach((l, i) => { l.day = l.night = i === kind ? 1 : 0; });
-  try { await fn(); } finally { LIVES.forEach((l, i) => Object.assign(l, was[i])); }
+  const { bites } = Turns.prototype;
+  Turns.prototype.bites = () => kind;
+  try { await fn(); } finally { Turns.prototype.bites = bites; }
 }

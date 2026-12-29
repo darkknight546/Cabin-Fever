@@ -35,8 +35,11 @@ const FAR_OUT = 34;          // and the giant keeps at least this far off
 const REACH = 26;            // how far off you can make out what stands on the water, more or less
 const GIANT = { day: [1.5, 0, 45, 0.02], night: [1.9, 1, 45, 0.03] }; // how he's drawn (giant.js draw)
 // Seconds between one thing and the next: on the bank, at the end of the dock, in the water. By night a little less than that.
-const EVERY = { bank: [80, 150], dock: [60, 120], water: [40, 80], night: 0.8 };
-const AT_FIRST = [25, 50];   // and till the first of them, when you get there or it has all been cleared away
+// That's one, or none, each time you go fishing: a day is seven minutes. (The clock stands still while you aren't there.)
+const EVERY = { bank: [280, 480], dock: [220, 400], water: [140, 260], night: 0.8 };
+const AT_FIRST = [110, 300]; // and till the first of them
+// And between one sound and the next: of a loon or the boards, and of something that's neither.
+const LOONS = [14, 34], STRANGE = [60, 150];
 const MOST = 26;             // figures at once
 const LIMBS = 24;            // and lengths of chain and neck and oar
 const HAND = 1.16;           // how big the hands on the dock are
@@ -198,7 +201,8 @@ export class Haunts {
     this.last = '';
     this.next = rand(...AT_FIRST); // seconds till something else does
     this.since = 0;          // how many of them there have been since the giant went by
-    this.sound = 5;          // ...and till you hear something
+    this.sound = 5;          // ...till you hear a loon, or the boards
+    this.strange = rand(...STRANGE); // ...and something that's neither
     this.hush = 0;           // 0 to 1: how quiet it has gone (frogs, and the lantern burns low)
     this.quiet = 0;          // and how quiet it's going to be
     this.fetched = false;
@@ -255,12 +259,12 @@ export class Haunts {
   }
 
   clear() {
+    if (this.act) this.next = this._wait(); // (that was one of them, even if you've missed the end of it)
     this.act = this.boat = null;
     this.giant.end();
     this.figures.length = this.limbs.length = this.hands.length = 0;
     this.crane = this.peep = null;
     this.quiet = 0;
-    this.next = rand(...AT_FIRST);
   }
 
   /** Where you are, for whoever is out there: on the bank, out on the dock, or in the water. */
@@ -276,7 +280,7 @@ export class Haunts {
   start(name = null, at = null) {
     const { place, atNight: night } = this, out = place !== 'bank';
     const odds = {
-      watch: 3.4, row: 1.4, heads: out ? 1.6 : 0.6, crowd: night ? 1.8 : 1.1, march: 1.5, neck: out ? 1.2 : 0.7, stride: 1.2 + 1.6 * this.since, // (sooner or later you see him)
+      watch: 3.4, row: 1.4, heads: out ? 1.6 : 0.6, crowd: night ? 1.8 : 1.1, march: 1.5, neck: out ? 1.2 : 0.7, stride: 1.6 + 2 * this.since, // (sooner or later you see him)
       run: night ? 1 : 0.6, hands: place === 'dock' ? (night ? 0.8 : 0.3) : 0, ring: place === 'water' || (night && out) ? 1.6 : 0, behind: toDock(this.eye.x, this.eye.z)[0] > 10 && place === 'dock' ? 1 : 0,
     };
     delete odds[this.last];
@@ -680,12 +684,18 @@ export class Haunts {
     const { sfx } = this.level.ctx, { director } = this.level, over = director.clock.state === 'lost', close = over ? 0 : smooth(-off, -HEARD, 1), { dark } = director;
     this._level('lake_water', close * 0.75);
     this._level('lake_frogs', close * lerp(0.16, 0.5, dark) * (1 - this.hush));
-    if (close <= 0 || this.lake.wet || (this.sound -= dt) > 0) return;
-    const { place, eye } = this, out = place !== 'bank', night = dark > 0.5;
-    this.sound = rand(4.5, 11) * (night ? 0.75 : 1) * (out ? 0.7 : 1.15);
-    const odds = { loon: night ? 0.8 : 2, lake_splash: 2.4, lake_chain: 1.1, lake_bell: 0.55, dock_creak: hasDock(eye.x, eye.z, 0.3) ? 1.9 : 0.4, lake_moan: night ? 0.8 : 0.25, lake_weep: night ? 0.8 : 0.3, lake_whisper: out ? (night ? 1.3 : 0.6) : 0, lake_hum: night ? 0.4 : 0.1 };
+    if (close <= 0 || this.lake.wet) return;
+    const { place, eye } = this, out = place !== 'bank', night = dark > 0.5, less = (night ? 0.8 : 1) * (out ? 1 : 1.3);
+    let odds; // (when there's somebody out there, you hear nothing else that's strange; and when it has gone quiet, nothing at all)
+    if (!this.act && (this.strange -= dt) <= 0) {
+      this.strange = rand(...STRANGE) * less;
+      odds = { lake_splash: 2, lake_chain: 1.1, lake_bell: 0.7, lake_moan: night ? 0.8 : 0.4, lake_weep: night ? 0.8 : 0.4, lake_whisper: out ? (night ? 1.2 : 0.7) : 0, lake_hum: night ? 0.5 : 0.2 };
+    } else if (this.hush < 0.4 && (this.sound -= dt) <= 0) {
+      this.sound = rand(...LOONS) * less;
+      odds = { loon: night ? 0.8 : 2, dock_creak: hasDock(eye.x, eye.z, 0.3) ? 0.8 : 0.2 };
+    } else return;
     let n = random() * Object.values(odds).reduce((a, b) => a + b, 0);
-    const name = Object.keys(odds).find((k) => (n -= odds[k]) < 0) || 'lake_splash';
+    const name = Object.keys(odds).find((k) => (n -= odds[k]) < 0) || Object.keys(odds)[0];
     if (name === 'lake_bell') { this._sfx(name, { x: STEEPLE.x, y: 2, z: STEEPLE.z }, 0.7 * close, { near: 10 }); return; }
     if (name === 'dock_creak') { // boards, a few steps behind you
       const [s] = toDock(eye.x, eye.z), [x, z] = onDock(clamp(s - rand(2, 4.5), 0, DOCK.to), rand(-0.7, 0.7));

@@ -33,7 +33,7 @@ import { Dead } from './dead.js';
 import { Remains } from './remains.js';
 import { Flies } from './flies.js';
 import { Stove } from './stove.js';
-import { Cellar, CELLAR, FLIGHT, cellarGround, keepInCellar, onStairs, storeyOf } from './cellar.js';
+import { Cellar, CELLAR, FLIGHT, STEPS, cellarGround, keepInCellar, onStairs, storeyOf } from './cellar.js';
 import { Freezer } from './freezer.js';
 import { Attic } from './attic.js';
 import { Pulley, AT as PEDESTAL, STONE, TOP, MAST } from './pulley.js';
@@ -182,6 +182,7 @@ export class CabinLevel extends Level {
     this._ways();
     // The roof, for what goes up there after you, and where that climbs up: the back wall, clear of the door, the window and the cable.
     this.roof = ROOFTOP;
+    this.steps = STEPS;
     this.climbs = waysUp([...OPENINGS.filter((o) => o.wall === 'back').map(({ u, kind }) => { const w = (kind === 'door' ? DOOR : WINDOW).w / 2 + 0.15; return [u - w, u + w]; }), [WIRE_START[0] - 0.12, WIRE_START[0] + 0.12]]);
     this._items();
     this.dead = new Dead(this, this.seed);

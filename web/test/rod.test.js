@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict'; // (never assert.equal on things out of the game: it would write all of it out)
 import { game, V, DT } from './whole.js';
 import { angler, at, OUT, only } from './angler.js';
-import { LIVES, WAITS, HANG, whatBites } from '../src/game/rod.js';
+import { LIVES, WAITS, HANG, Turns } from '../src/game/rod.js';
 import { KINDS } from '../src/game/fish.js';
 import { DOCK, WATER, onDock, toDock, fromBank, bedAt, hasDock } from '../src/levels/lake-layout.js';
 
@@ -297,12 +297,30 @@ test('at a keyboard: F casts, strikes and reels, E takes it off', async () => {
   assert.ok(rod.resting && rod.object.position.y < 0.4);
 });
 
-test('which one it is depends on how deep it is there, and the hour', () => {
-  const many = (deep, night) => { const n = KINDS.map(() => 0); for (let i = 0; i < 2000; i++) n[whatBites(deep, night, (i + 0.5) / 2000)]++; return n; };
-  const shallow = many(1, false), day = many(5, false), night = many(5, true);
-  LIVES.forEach((l, i) => { assert.equal(shallow[i] > 0, l.deep <= 1, KINDS[i].id); assert.ok(day[i] > 0 && night[i] > 0); });
-  assert.ok(night[3] > day[3] * 3, 'the Wick comes up at night');
-  assert.ok(Math.max(...day) < 1400, 'no kind is nearly all of them');
+test('no kind of fish is rarer than another, not even those that get away', () => {
+  assert.equal(LIVES.length, KINDS.length);
+  // Somebody who gets everything out, and somebody who loses half of the strong ones.
+  for (const keeps of [() => true, (kind) => Math.random() > LIVES[kind].power * 0.6]) {
+    const turns = new Turns(), had = KINDS.map(() => 0), first = KINDS.map(() => 0);
+    let was = -1;
+    for (let i = 0; i < 6000; i++) {
+      const kind = turns.bites();
+      assert.ok(KINDS[kind] && kind !== was, 'never the same one twice running');
+      was = kind;
+      if (keeps(kind)) { turns.had(kind); had[kind]++; }
+    }
+    const all = had.reduce((a, b) => a + b, 0);
+    had.forEach((n, i) => assert.ok(abs(n / all - 1 / KINDS.length) < 0.02, `${KINDS[i].id}: ${(100 * n / all).toFixed(1)}%`));
+    // And the first one you get could be any of them.
+    for (let i = 0; i < 3000; i++) first[new Turns().bites()]++;
+    first.forEach((n, i) => assert.ok(abs(n / 3000 - 1 / KINDS.length) < 0.04, `${KINDS[i].id} first: ${n}`));
+  }
+  // The first ones you get out are one of each.
+  for (let i = 0; i < 50; i++) { const turns = new Turns(), got = new Set(KINDS.map(() => { const kind = turns.bites(); turns.had(kind); return kind; })); assert.equal(got.size, KINDS.length); }
+  // Whoever can't get one of them in isn't left with that one alone.
+  const turns = new Turns(), others = new Set();
+  for (let i = 0; i < 200; i++) { const kind = turns.bites(); if (kind !== 1) { turns.had(kind); if (i > 100) others.add(kind); } }
+  assert.equal(others.size, KINDS.length - 1);
 });
 
 test('wood floats, and washes up; a hammer goes to the bottom, and stays there', async () => {

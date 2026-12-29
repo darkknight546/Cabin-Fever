@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import * as PS1 from '../ps1.js';
 import { loadProp } from '../models.js';
 import { Grabbable } from './items.js';
-import { LOOKS } from './fish.js';
+import { LOOKS, voiceOf } from './fish.js';
 import { fetchFish } from './fish-models.js';
 import { WATER, fromBank, bedAt, hasDock } from '../levels/lake-layout.js';
 import { isNight } from './round.js';
@@ -52,23 +52,46 @@ const NEAR = 7;              // metres from the water that you're told how to ca
 const PALE = '#9fd8c4';
 
 /**
- * What lives in the lake, in the order of KINDS (fish.js): how likely it is to take the hook by day and by night, how
- * deep the water has to be, how hard it pulls (0 to 1) and how long it takes to tire it (seconds or so).
+ * What lives in the lake, in the order of KINDS (fish.js): how hard you feel it pull and how fast it runs, 0 to 1. Any of
+ * them takes the hook anywhere, by day and by night. What the line has to stand (TUG) and how many seconds or so it takes
+ * to tire it (TIRES) are the same with all of them: none is harder to get in than another.
  */
 export const LIVES = [
-  { day: 5, night: 3, deep: 0.9, power: 0.55, lasts: 9 },     // the Mourner
-  { day: 1.6, night: 3, deep: 1.7, power: 0.92, lasts: 13 },  // the Gullet
-  { day: 1.4, night: 1.4, deep: 3.1, power: 0.75, lasts: 15 },// the Veil
-  { day: 0.25, night: 2.4, deep: 2.8, power: 0.65, lasts: 10 }, // the Wick
-  { day: 0.9, night: 1.7, deep: 1.2, power: 0.8, lasts: 11 }, // the Choir
-  { day: 0.6, night: 1, deep: 0.9, power: 0.35, lasts: 7 },   // the Vessel
+  { power: 0.55 }, // the Mourner
+  { power: 0.92 }, // the Gullet
+  { power: 0.75 }, // the Veil
+  { power: 0.65 }, // the Wick
+  { power: 0.8 },  // the Choir
+  { power: 0.35 }, // the Vessel
+  { power: 0.6 },  // the Witness
+  { power: 0.5 },  // the Beggar
+  { power: 0.7 },  // the Listener
+  { power: 0.85 }, // the Hermit
+  { power: 0.8 },  // the Suture
+  { power: 0.75 }, // the Pane
+  { power: 0.4 },  // the Shiver
+  { power: 0.7 },  // the Jailer
+  { power: 0.9 },  // the Beckoner
 ];
-/** Which of them takes the hook, in so much water. */
-export function whatBites(deep, night, dice = random()) {
-  const odds = LIVES.map((l) => (deep >= l.deep ? (night ? l.night : l.day) : 0));
-  let n = dice * odds.reduce((a, b) => a + b, 0);
-  const i = odds.findIndex((o) => (n -= o) < 0);
-  return i < 0 ? 0 : i;
+const TUG = 0.55, TIRES = 10;
+/**
+ * Whose turn it is to take your hook. None of them is rarer than another: you get every kind once, in any order, before
+ * one of them comes again. (One that got away hasn't had its turn.)
+ */
+export class Turns {
+  constructor(kinds = LIVES.length) {
+    this.kinds = kinds;
+    this.due = [];           // the ones you haven't had, this time round
+    this.last = -1;          // the one that was on the hook last: it isn't the next one as well
+  }
+  bites() {
+    const others = () => this.due.filter((kind) => kind !== this.last);
+    if (!others().length) this.due = Array.from({ length: this.kinds }, (_, kind) => kind);
+    const who = others();
+    return (this.last = who[floor(random() * who.length)]);
+  }
+  /** You've had that one: it's out of the water. */
+  had(kind) { this.due = this.due.filter((k) => k !== kind); }
 }
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -194,6 +217,7 @@ export class Fishing {
     this.rods = Array.from({ length: RODS }, (_, i) => new Rod(level, i));
     this.time = 0;
     this.said = new Set();   // how to do what, this match (lessons.js)
+    this.turns = new Turns();
     this.heavy = 40;         // seconds till something else than a fish could be on the hook
   }
 
@@ -277,7 +301,7 @@ export class Fishing {
     p.lerp(_v.set(told.x, told.y, told.z), 1 - exp(-13 * dt));
     if (!wet && p.y < WATER + 0.05 && fromBank(p.x, p.z) > 0) { this._sfx('plop', p, 0.8, { near: 6 }); this.level.lake.ring(p.x, p.z, 1); }
     if (told.on && was && !was.on) this._sfx('fish_splash', p, 0.8, { near: 5 });
-    if (told.up && was && !was.up) { this._sfx('fish_wet', p, 1); this._sfx('fish_splash', p, 0.6, { near: 2.5 }); this._sfx('fish_soul', p, 0.8, { near: 1.5 }); this.level.lake.ring(p.x, p.z, 1); }
+    if (told.up && was && !was.up) { this._sfx('fish_wet', p, 1); this._sfx('fish_splash', p, 0.6, { near: 2.5 }); this._sfx(voiceOf(this.level.items[told.fish]?.species), p, 0.8, { near: 1.5 }); this.level.lake.ring(p.x, p.z, 1); }
     if (told.strain > STRAIN.creaks && !(was?.strain > STRAIN.creaks)) this._sfx('rod_strain', tip, 1);
     rod.strain = told.strain;
     const far = p.distanceTo(tip);
@@ -466,11 +490,11 @@ export class Fishing {
   }
 
   _hooked(rod, deep) {
-    const night = this.atNight, odd = this.heavy <= 0 && deep > HEAVY.deep && random() < (night ? HEAVY.night : HEAVY.day), kind = odd ? -1 : whatBites(deep, night), look = floor(random() * LOOKS);
-    const life = LIVES[kind] ?? { power: 0.8, lasts: 60 }, away = _v.copy(rod.end).sub(rod.tip).setY(0).normalize();
+    const night = this.atNight, odd = this.heavy <= 0 && deep > HEAVY.deep && random() < (night ? HEAVY.night : HEAVY.day), kind = odd ? -1 : this.turns.bites(), look = floor(random() * LOOKS);
+    const away = _v.copy(rod.end).sub(rod.tip).setY(0).normalize();
     rod.mode = 'on';
     rod.bite = 0;
-    rod.catch = { kind, look, power: life.power, lasts: life.lasts, tired: 0, pull: odd ? 0 : 1, goes: !odd, next: odd ? 1e9 : 1.3, way: away.clone(), push: 1, deep: odd ? 2.2 : rand(0.5, 1.3), felt: 0, creak: 0, lost: 0 };
+    rod.catch = { kind, look, power: LIVES[kind]?.power ?? 0.8, lasts: odd ? 60 : TIRES, tired: 0, pull: odd ? 0 : 1, goes: !odd, next: odd ? 1e9 : 1.3, way: away.clone(), push: 1, deep: odd ? 2.2 : rand(0.5, 1.3), felt: 0, creak: 0, lost: 0 };
     rod.strain = 0.35;
     if (odd) this.heavy = HEAVY.rest;
     else { rod.fish = this.level.hookFish(kind, look); if (rod.fish) rod.fish.heldBy = 'line'; else rod.catch.asked = kind * LOOKS + look; }
@@ -515,7 +539,7 @@ export class Fishing {
       rod.turned -= c.pull * (0.9 + c.power) * dt / REELS.knob;
       rod.runs = 0.35 + 0.65 * c.pull;
     }
-    const strain = odd ? (reeling ? 0.62 : 0.3) : reeling ? 0.3 + 0.25 * c.power + (0.45 + 0.75 * c.power) * c.pull : 0.12 + 0.28 * c.pull * c.power;
+    const strain = odd ? (reeling ? 0.62 : 0.3) : reeling ? 0.3 + 0.25 * TUG + (0.45 + 0.75 * TUG) * c.pull : 0.12 + 0.28 * TUG * c.pull;
     rod.strain += (strain - rod.strain) * (1 - exp(-STRAIN.rate * dt));
     if ((c.felt -= dt) <= 0) { c.felt = 0.08; const much = odd ? 0.18 : 0.1 + 0.5 * c.pull * c.power + 0.35 * max(0, rod.strain - 0.6); this._buzz(rod, min(1, much * rand(0.7, 1.2)), 55); }
     if (rod.strain > STRAIN.creaks && (c.creak -= dt) <= 0) { c.creak = rand(0.6, 0.9); this._sfx('rod_strain', rod.tip, 0.6 + 0.8 * smooth(rod.strain, 0.7, 1), { rate: 0.8 + 0.4 * rod.strain }); }
@@ -571,10 +595,11 @@ export class Fishing {
   _landed(rod) {
     const p = rod.end, c = rod.catch;
     rod.mode = 'up';
+    this.turns.had(c.kind);
     rod.strain = 0.3 + 0.3 * c.power;
     this._sfx('fish_wet', p, 1);
     this._sfx('fish_splash', p, 0.8, { near: 2.5 });
-    this._sfx('fish_soul', p, 0.8, { near: 1.5 });
+    this._sfx(voiceOf(c.kind), p, 0.8, { near: 1.5 });
     this.level.lake.ring(p.x, p.z, 1);
     this._buzz(rod, 0.8, 150);
     learned('reel');

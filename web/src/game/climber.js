@@ -4,7 +4,8 @@
 //
 // The host's game decides that, and moves them. How it looks goes by nothing but where the monster is and which
 // clip it's in, so it looks the same in everybody's: up there the roof is what its hands and feet are on, and in
-// the air it stretches out until the ground comes up.
+// the air it stretches out until the ground comes up. Whatever goes on all fours lies along the stairs to the
+// cellar in the same way, with its hands and feet on the steps.
 import * as THREE from 'three';
 import { Walker, flat } from './creature.js';
 import { Climb, reach, face } from './climb.js';
@@ -14,6 +15,8 @@ const { clamp, lerp } = THREE.MathUtils;
 const UP_THERE = 1.5;    // metres: nothing else that they ever stand on is as high as that
 const SHORT = 0.62;      // up there it takes this much of its stride
 const SPAN = 0.4;        // metres either side of it that its body lies across (over the ridge that's level)
+const REACHES = 0.55;    // ...and on the stairs
+const PALM = 0.07;       // metres from its wrist to the middle of its hand (or from its ankle to that of its foot)
 const INSET = 0.3;       // metres from the edge that it goes by itself, and that it's stopped at
 const BRINK = 0.15;
 const STEPS = 2.4;       // metres a second that it goes up or down where one roof goes over into the other
@@ -28,7 +31,7 @@ const DOWN = 0.35;       // seconds on its hands and feet once it's landed
 
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _pole = new THREE.Vector3(), _s = new THREE.Vector3();
-const _q = new THREE.Quaternion(), _p = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _tilt = new THREE.Quaternion();
 
 export class Climber extends Walker {
   constructor(level, sfx, kind) {
@@ -53,6 +56,16 @@ export class Climber extends Walker {
 
   /** On all fours, does it lie along whatever it's on? */
   get prone() { return true; }
+
+  /** How steep that is here: metres up for every one toward +z (the roof and the stairs both go that way). null: it's level. */
+  _steep(p) {
+    const { roof, steps } = this.level;
+    if (p.y < UP_THERE) return steps?.steep(p, REACHES) || null;
+    return roof ? (roof.top(p.z + SPAN).y - roof.top(p.z - SPAN).y) / (2 * SPAN) : null;
+  }
+
+  /** (The Hollows' feet look after themselves: feet.js.) */
+  _along() { return this.feet ? 1 : Math.hypot(1, this.slope * this.lying * Math.cos(this.root.rotation.y)); }
 
   _ownMoves(model, clips) {
     const held = this.climb?.rig(model, clips), gallop = clips.find((c) => c.name === this.kind.leap.clip), own = held ? [held] : [];
@@ -104,10 +117,10 @@ export class Climber extends Walker {
   get flying() { return this._wanted === 'Leap' && this.bound.landed < 0 && !(this.bound.off && this.bound.t < this.kind.leap.crouch); }
 
   _carry(dt) {
-    const { position: p, quaternion: turned } = this.root, { roof } = this.level, { body } = this, up = !!roof && p.y > UP_THERE && !this.flying && this._wanted !== 'Clamber';
+    const { position: p, quaternion: turned } = this.root, { body } = this, steep = this.flying || this._wanted === 'Clamber' ? null : this._steep(p);
     const ease = (now, to, rate) => { const next = now + (to - now) * (1 - Math.exp(-dt * rate)); return Math.abs(next) < 1e-4 && !to ? 0 : next; };
-    if (up) { const steep = (roof.top(p.z + SPAN).y - roof.top(p.z - SPAN).y) / (2 * SPAN); this.slope = this.lying > 0.01 ? ease(this.slope, steep, 16) : steep; }
-    this.lying = ease(this.lying, up && this.prone ? 1 : 0, 12);
+    if (steep !== null) this.slope = this.lying > 0.01 ? ease(this.slope, steep, 16) : steep;
+    this.lying = ease(this.lying, steep !== null && this.prone ? 1 : 0, 12);
     this.dive = ease(this.dive, this.flying ? DIVES * smoothstep(clamp((p.y - this.level.groundAt(p.x, p.z)) / 1.1, 0, 1)) : 0, this.flying ? 9 : 16);
     if (this.dive) { _q.setFromAxisAngle(X, -this.dive); body.quaternion.premultiply(_q); }
     if (this.lying) {
@@ -119,19 +132,23 @@ export class Climber extends Walker {
     this.climb?.hold(dt);
   }
 
-  _grip() {
-    if (this.lying > 0.05) this._footing();
+  _grip(dt) {
+    if (this.lying > 0.05) this._footing(dt); else for (const l of this.climb?.limbs ?? []) l.off = 0;
     this.climb?.grip();
   }
 
-  /** Its body lies straight across the ridge, and where one roof goes over into the other: its hands and feet go down (or up) to what's really there. */
-  _footing() {
-    const { position: p } = this.root, { roof } = this.level;
+  /** Its body lies straight across the ridge, where one roof goes over into the other, and along the stairs: its hands and feet go down (or up) to what's really there. */
+  _footing(dt) {
+    const { position: p, rotation: { y: yaw } } = this.root, { roof, steps } = this.level, up = p.y > UP_THERE;
+    if (!up) _tilt.identity().slerp(_p.setFromUnitVectors(Y, _v.set(0, 1, -this.slope).normalize()), this.lying).invert();
     this.body.updateWorldMatrix(true, true);
     for (const l of this.climb?.limbs ?? []) {
       l.end.matrixWorld.decompose(_v, _q, _s);
-      const off = (roof.on(_v.z) - p.y - this.slope * (_v.z - p.z)) * this.lying;
-      if (Math.abs(off) < 0.004) continue;
+      let off = ((up ? roof.on(_v.z) : steps.on(_v.z - PALM * Math.cos(yaw))) - p.y - this.slope * (_v.z - p.z)) * this.lying;
+      if (!up) { // flat on it, and from one step to the next in a moment (sooner up than down, or it would go through it)
+        off = l.off += (off - l.off) * (1 - Math.exp(-dt * (off > l.off ? 50 : 25)));
+        _q.premultiply(_tilt);
+      } else if (Math.abs(off) < 0.004) continue;
       _pole.setFromMatrixPosition(l.lower.matrixWorld).sub(_w.setFromMatrixPosition(l.upper.matrixWorld).add(_v).multiplyScalar(0.5)).normalize();
       _w.copy(_v).y += off;
       reach(l, _w, _pole);

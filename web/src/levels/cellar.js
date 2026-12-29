@@ -30,6 +30,18 @@ export function cellarGround(x, z, y, walking) {
   return y < 0 && over({ ...CELLAR, x0: STAIRS.x0 }, x, z) ? CELLAR.floor : null;
 }
 
+/** The steps, as something on all fours has them that's on its way up or down (climber.js). */
+export const STEPS = {
+  /** Metres up for every one toward +z under something here that reaches so far ahead and behind. 0: it's level here. */
+  steep({ x, y, z }, reach) {
+    if (x < STAIRS.x0 || x > STAIRS.x1 || (z < STAIRS.z0 && y > CELLAR.floor / 2)) return 0;
+    const high = (at) => -UP * THREE.MathUtils.clamp((STAIRS.z1 - at) / DEEP + 0.5, 0, RISERS);
+    return (high(z + reach) - high(z - reach)) / (2 * reach);
+  },
+  /** How high a hand or a foot is there: on one of them, or on the floor at either end. */
+  on: (z) => FLOOR - UP * THREE.MathUtils.clamp(Math.floor((STAIRS.z1 - z) / DEEP) + 1, 0, RISERS),
+};
+
 /** Whoever is down there, or on the stairs, comes up against the walls (p is moved): `room` metres off them. */
 export function keepInCellar(p, room = 0.25) {
   if (p.y > -0.15 || p.z > STAIRS.z1) return; // up in the cabin

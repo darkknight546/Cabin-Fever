@@ -31,7 +31,7 @@ stencils, gauge faces, the generator's plate (CALLOWAY-PIKE is a made-up maker),
 relief and the freezer's badge (WINTERMERE is made up too). The fishing rod (assets/props/fishing_rod) is ours too, built by
 `cabin-fever-web/source/lake/`. The dead animals, skulls and ropes (assets/props/dead_*, skull_*, rope*) are our own models,
 sculpted and painted by `cabin-fever-web/source/dead-animals/`. So are the drowned in the lake (assets/props/drowned_*,
-lake/Drowned.png), by `cabin-fever-web/source/lake/`: nobody real, all four of them dreamt up. And so are the six
+lake/Drowned.png), by `cabin-fever-web/source/lake/`: nobody real, all four of them dreamt up. And so are the fifteen
 kinds of fish (assets/props/fish_*, lake/fish/), by `cabin-fever-web/source/lake/fish/`: every face in them is made up too.
 The spiders in the attic, their doll's heads (assets/models/spider.*) and their webs (cabin/Web.png) are drawn and modelled
 from nothing by `cabin-fever-web/source/spiders/`: no photographs, and nobody's doll.

@@ -96,6 +96,39 @@ test('nothing that is after you down there gets into its walls, or pops up throu
   }
 });
 
+test('the crawler lies along the stairs: down them head first and up them again, hands and feet on the steps', async () => {
+  const g = await game({ night: 3 }), { director, level } = g, { crawler } = director, p = crawler.position, v = V(0, 0, 0);
+  const you = { id: null, pos: V(0, 0, 0), dir: V(0, 0, -1), me: true }, [head, hips, ...ends] = ['head', 'pelvis', 'HandL', 'HandR', 'FootL', 'FootR'].map((b) => crawler.root.getObjectByName(b));
+  const high = (bone) => bone.getWorldPosition(v).y;
+  let got = false;
+  g.quiet('midnight');
+  Object.assign(director, { _heads: () => [you], _caught() { got = true; } });
+  crawler._comeFrom(V(0, 0, 1.5), you.pos);
+  crawler.gotIn = true;
+  crawler.state = 'hunt';
+  for (const [x, floor, z, up] of [[-2.3, CELLAR.floor, -3.4, false], [0, FLOOR, 2, true], [-1.8, CELLAR.floor, -1.8, false], [2, FLOOR, -2, true]]) {
+    you.pos.set(x, floor + EYES, z);
+    got = false;
+    let off = 0, sunk = 0, hangs = 0, frames = 0;
+    for (let i = 0; i < 72 * 25 && !got; i++) {
+      director.update(DT);
+      if (storeyOf(p) !== 'stairs') continue;
+      off = Math.max(off, Math.abs(p.y - level.groundAt(p.x, p.z, p.y, true)));
+      if (p.z < STAIRS.z0 + 0.6 || p.z > STAIRS.z1 - 0.6) continue;
+      frames++;
+      const tips = high(head) - high(hips);
+      assert.ok(up ? tips > 0.25 : tips < -0.25, `on its way ${up ? 'up' : 'down'} its head is ${tips.toFixed(2)} m above its hips`);
+      const over = ends.map((b) => high(b) - level.steps.on(v.z - 0.07 * Math.cos(crawler.root.rotation.y))); // (its palms)
+      sunk = Math.min(sunk, ...over);
+      hangs += over.sort((a, b) => a - b)[1];
+    }
+    assert.ok(got && frames > 10, `it gets to ${x}, ${z} by the stairs (${frames} frames)`);
+    assert.ok(off < 0.12, `it keeps to them: ${off.toFixed(2)} m off`);
+    assert.ok(sunk > -0.1, `a hand or a foot is ${sunk.toFixed(2)} m in a step`);
+    assert.ok(hangs / frames < 0.25, `it has hold of them with two at a time: on average the second is ${(hangs / frames).toFixed(2)} m up`);
+  }
+});
+
 test('the way across two floors goes by the stairs', async () => {
   const g = await game(), { floor } = g.level.ways, up = V(2, 0.05, 1), low = V(CELLAR.x1 - 0.7, CELLAR.floor, CELLAR.z0 + 0.7);
   const passes = (way, p) => way.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 0.01);

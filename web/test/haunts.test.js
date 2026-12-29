@@ -13,13 +13,14 @@ const STEP = 1 / 30, ALL = ['watch', 'behind', 'crowd', 'march', 'row', 'heads',
 /** The real lake, with your eyes somewhere, looking somewhere, and only what haunts it running. */
 async function lake(phase) {
   const g = await game({ seed: 5 }), { player } = g, { haunts } = g.level.lake;
-  g.quiet(phase);
+  const hour = (name) => { g.quiet(name); g.level.director._applyLook(); }; // (with the light of it: at night it's dark)
+  hour(phase);
   haunts.giant.fetch();
   for (let i = 0; i < 200 && !haunts.giant.ready; i++) await new Promise((done) => setTimeout(done, 10));
   assert.ok(haunts.giant.ready, 'the giant is there');
   const at = V(0, 1.7, 0);
   return {
-    ...g, haunts, at,
+    ...g, haunts, at, hour,
     stand(s, w, y = 1.7) { const [x, z] = onDock(s, w); at.set(x, y, z); },
     look(s, w) { const [x, z] = onDock(s, w); player.headDir.set(x - at.x, 0, z - at.z).normalize(); },
     run(seconds, each = null) {
@@ -107,28 +108,34 @@ test('the hands on the dock are where you are not looking; look, and they are go
   assert.ok(g.run(3, () => !h.hands.length) < 2, 'gone');
 });
 
-test('it is a rare thing to see anything out there; nothing in the cabin, and it goes when you do', async () => {
+test('it is a rare thing to see or hear anything out there; nothing in the cabin, and it goes when you do', async () => {
   const g = await lake('day'), { haunts: h } = g, loud = {}; // (as loud as each of them has been: it's hushed when there's something out there)
   g.ctx.sfx.loop = (name, v) => { loud[name] = Math.max(loud[name] ?? 0, v); };
   let loaded = 0; g.ctx.sfx.load = () => { loaded++; };
   g.at.set(0, 1.7, 0); g.look(0, 0);
   g.run(60);
   assert.ok(!h.act && !h.figures.length && !loaded && !loud.lake_water, 'you hear and see none of it in the cabin');
-  for (const [phase, least] of [['day', 60], ['midnight', 48]]) {
-    g.quiet(phase);
+  // Two hours at the end of the dock, by day and by night.
+  const strange = [];
+  { const listen = h._listen; let listening = false; const say = h._sfx; h._listen = function (...a) { listening = true; listen.apply(this, a); listening = false; }; h._sfx = function (name, ...a) { if (listening && !/loon|dock_/.test(name)) strange.push({ name, act: h.act }); return say.call(this, name, ...a); }; }
+  for (const [phase, least] of [['day', 220], ['midnight', 176]]) {
+    g.hour(phase);
+    assert.equal(h.atNight, phase === 'midnight');
     g.stand(11.8, 0); g.look(30, 0);
-    h.clear();
     const began = [], ended = [], names = [];
     let was = null;
-    g.run(900, (t) => {
+    strange.length = 0;
+    g.run(7200, (t) => {
       if (h.act && h.act !== was) { began.push(t); names.push(h.last); }
       if (was && h.act !== was) ended.push(t);
       was = h.act;
     });
-    assert.ok(began[0] > 20, `nothing for the first ${began[0].toFixed(0)} s`);
+    if (phase === 'day') assert.ok(began[0] > 100, `nothing for the first ${began[0].toFixed(0)} s`);
     for (let i = 1; i < began.length; i++) assert.ok(began[i] - ended[i - 1] > least - 1, `${(began[i] - ended[i - 1]).toFixed(0)} s of nothing in between`);
-    assert.ok(began.length >= 6 && began.length <= 13, `${began.length} things in a quarter of an hour, by ${phase}`);
-    assert.ok(names.includes('stride'), `and one of them is the giant (${names})`);
+    assert.ok(began.length >= 16 && began.length <= 32, `${began.length} things in two hours, by ${phase}`);
+    assert.ok(names.filter((n) => n === 'stride').length >= 2, `and some of them are the giant (${names})`);
+    assert.ok(strange.length > 30 && strange.length < 110, `${strange.length} sounds that aren't a loon or the boards, by ${phase}`);
+    assert.ok(strange.every((e) => !e.act), 'and none over what there is to see');
   }
   assert.ok(loaded === 1 && loud.lake_water > 0.6 && loud.lake_frogs > 0.05);
   assert.ok(g.heard.some((name) => /loon|lake_|dock_/.test(name)));
@@ -138,6 +145,7 @@ test('it is a rare thing to see anything out there; nothing in the cabin, and it
   g.stand(DOCK.from - 40, 0);
   g.run(0.2);
   assert.ok(!h.act && !h.figures.length);
+  assert.ok(h.next > 170, 'and it was one of them, even though you missed most of it');
   assert.ok(h.next > 20, 'nor is there something waiting for you when you come back');
 });
 
