@@ -1,5 +1,6 @@
-// The crawler, from night 3: a dead-grey woman on all fours, all long limbs and long black hair, with far too
-// wide a smile. It doesn't hide like the Hollows: it comes galloping in out of the dark and goes for a door,
+// The crawler, from night 3: a dead-grey woman slung low between her own long arms and legs like a spider, with
+// long black hair, far too wide a smile and nothing but two black holes where her eyes were. It doesn't hide
+// like the Hollows: it comes scuttling in out of the dark and goes for a door,
 // never a window, and pays no heed to anybody it passes on the way there. It claws off whatever is nailed across it,
 // rears up against it and picks the lock: scrape, scrape, and now and then its ear to the wood. The bolt
 // creeps back with every scrape: throw it home again and it has to start over. Once the bolt is back (or
@@ -22,8 +23,9 @@
 //
 // The director says when it comes out (hunt / raid); this file decides how it moves.
 // The model (assets/models/crawler.json, from the art thread) faces -Z with its origin on the
-// ground under its chest. Clips: Idle, Walk (the crawl, 1.2 m per cycle), Run (a gallop, 2.04 m),
-// Stare (craning round something, no travel), Strike (claws, the hit lands at 0.45 s), Flinch. And at a
+// ground under its chest. Clips: Idle, Walk (the crawl, 1.2 m per cycle), Run (a scuttle, 1.7 m), Stare (it
+// rises on its arms and its head goes over until it hangs upside down, no travel), Strike (claws, the hit lands
+// at 0.45 s), Flinch, Bound (what it leaps with: coiled, off, stretched out, down, and on at Run's speed). And at a
 // door, from where its right hand is at the lock (AT_LOCK): RearUp, PickLock (a loop), Rattle (the lock
 // has shut on it), EaseDoor (pushing it open), Shut (it was shoved shut in its face), Frenzy (a loop,
 // after that), BurstIn (through it: its travel is baked in) and Shocked (thrown off it and away: the same).
@@ -36,9 +38,9 @@ import { smoothstep } from './gait.js';
 import { flat, rand, pick, nearest, nearestOf } from './creature.js';
 import { Climber } from './climber.js';
 
-// gaits: metres a second its crawl and its gallop cover at normal speed (planted hands and feet slide
+// gaits: metres a second its crawl and its scuttle cover at normal speed (planted hands and feet slide
 // back exactly that fast), so the game plays them to match the ground. band: it goes over to the
-// gallop faster than the second speed and back to the crawl slower than the first, because half of
+// scuttle faster than the second speed and back to the crawl slower than the first, because half of
 // each has neither's hands and feet on the ground. steer: quick to turn and get going (gait.js Steer).
 export const CRAWLER = {
   name: 'crawler', snapScale: 0.4,
@@ -48,28 +50,28 @@ export const CRAWLER = {
   // travel baked in, so it cuts out of those (a blend would slide it back).
   fades: { foot: 0.35, Stare: 0.45, Strike: 0.12, Flinch: 0.08, RearUp: 0.2, PickLock: 0.1, Rattle: 0.1, EaseDoor: 0.18, Shut: 0.12, Frenzy: 0.12, BurstIn: [0.08, 0], Shocked: [0.08, 0], Clamber: 0.2, Leap: 0.12 },
   once: ['Strike', 'Flinch', 'RearUp', 'Rattle', 'EaseDoor', 'Shut', 'BurstIn', 'Shocked'], pingPong: ['Stare'],
-  legs: [], neck: ['neck1', 'head'], look: { side: 0.6, up: 0.4, time: 0.3 },
+  legs: [], neck: ['neck1', 'head'], look: { side: 0.6, up: 0.8, time: 0.3 }, // (its face hangs low: it has to look up at you)
   lean: 0.15, recoil: 0, lunge: 0,
-  height: 0.95, hips: 0.74, girth: 0.22, room: 0.42,
+  height: 0.62, hips: 0.5, girth: 0.22, room: 0.42,
   climb: {
-    pose: ['Walk', 0], spine: ['pelvis', 'spine1', 'spine2', 'spine3', 'spine4'],
+    pose: ['Idle', 0], spine: ['pelvis', 'spine1', 'spine2', 'spine3', 'spine4'],
     hangs: ['HairB0_1', 'HairB1_1', 'HairB2_1', 'HairB3_1', 'HairL1', 'HairR1', 'ShawlL_1', 'ShawlR_1'],
     limbs: [
-      { bones: ['UpperArmL', 'ForearmL', 'HandL'], flat: ['Walk', 0], up: 0.07, u: 0.3, phase: 0, ahead: 0.12, splay: 0.2, lift: 0.14 },
-      { bones: ['UpperArmR', 'ForearmR', 'HandR'], flat: ['Walk', 0.5], up: 0.07, u: 0.3, phase: 0.5, ahead: 0.12, splay: 0.2, lift: 0.14 },
-      { bones: ['ThighL', 'ShinL', 'FootL'], flat: ['Walk', 0.3], up: 0.11, u: 0.24, phase: 0.57, ahead: -0.2, splay: 0.3, lift: 0.12 },
-      { bones: ['ThighR', 'ShinR', 'FootR'], flat: ['Walk', 0.8], up: 0.11, u: 0.24, phase: 0.07, ahead: -0.2, splay: 0.3, lift: 0.12 },
+      { bones: ['UpperArmL', 'ForearmL', 'HandL'], flat: ['Walk', 0.56], up: 0.07, u: 0.3, phase: 0, ahead: 0.12, splay: 0.2, lift: 0.14 },
+      { bones: ['UpperArmR', 'ForearmR', 'HandR'], flat: ['Walk', 0.06], up: 0.07, u: 0.3, phase: 0.5, ahead: 0.12, splay: 0.2, lift: 0.14 },
+      { bones: ['ThighL', 'ShinL', 'FootL'], flat: ['Walk', 0.18], up: 0.11, u: 0.24, phase: 0.57, ahead: -0.2, splay: 0.3, lift: 0.12 },
+      { bones: ['ThighR', 'ShinR', 'FootR'], flat: ['Walk', 0.68], up: 0.11, u: 0.24, phase: 0.07, ahead: -0.2, splay: 0.3, lift: 0.12 },
     ],
     elbows: { x: 1, y: 0.6, z: 0.35 }, knees: { x: 1, y: 0.4, z: -0.5 },
-    stands: [0.605, -0.16], crawls: [0.605, -0.16], from: 0.85, half: 0.23, off: 0.36, round: 0.3,
+    stands: [0.485, -0.134], crawls: [0.485, -0.134], from: 0.85, half: 0.216, off: 0.36, round: 0.3,
     stride: 0.8, swing: 0.36, sway: 0.12, pace: 1.3, grips: 0.2, lets: 0.25, sound: { volume: 0.6, rate: 1 },
   },
-  // (out of its gallop: its feet under it, a push with them, its hands down)
-  leap: { clip: 'Run', gather: 0.04, spring: [0.08, 0.22], lands: 0.28, crouch: 0.2, pace: 3.4 },
+  leap: { clip: 'Bound', gather: 0, spring: [0.1, 0.38], lands: 0.5, crouch: 0.2, pace: 3.4 },
 };
 
 const CATCH = 0.6;         // its face this close to your head (across the ground): caught
 const UNDER = 0.55;        // or you're right underneath it
+const REACH = 1.85;        // and your head no more than this above its face (which is down by your knees), or below it
 const LANDS = 0.45;        // seconds into Strike that the claws hit
 const INSIDE = 0.6;        // indoors, and up on the roof, it goes this much of its speed: there's room to swing at it
 const COMES = 0.68;        // ...and on its way in from the dark, or to a door, before it's after anybody
@@ -138,7 +140,7 @@ const HOLDS = { rear: 1.5, pick: 0, frenzy: 0, rattle: -9, ease: -9, shut: 1.1 }
 const FACE_IN_HEAD = new THREE.Vector3(0, 0.149, 0.09);
 const AT_DOOR = new Set(['toDoor', 'barge', 'claw', 'square', 'rear', 'pick', 'rattle', 'ease', 'shut', 'frenzy', 'burst']);
 const UPRIGHT = new Set(['rear', 'pick', 'rattle', 'ease', 'shut', 'frenzy']); // up against the door
-const LOOKS_AT_YOU = new Set(['emerge', 'chase', 'hunt']);
+const LOOKS_AT_YOU = new Set(['emerge', 'chase', 'landed', 'hunt']);
 const HUNTS = new Set(['chase', 'landed', 'hunt']); // it has been in there, then
 const RAVING = new Set(['shut', 'frenzy', 'shocked', 'retreat']); // no quiet chuckling to itself
 
@@ -172,9 +174,9 @@ export class Crawler extends Climber {
     this.spine = [bone('pelvis'), bone('spine2')];
     this.wired = ['HandR', 'HandL', 'ForearmR', 'head', 'spine3'].map(bone).filter(Boolean);
     this.skin = [];
-    model.scene.traverse((o) => { // (not its hair, and its eyes have a shine of their own)
+    model.scene.traverse((o) => { // (not its hair, and nothing shines in the holes where its eyes were)
       const m = o.isMesh ? o.material : null;
-      if (m?.emissive && !m.emissiveMap && !m.alphaTest) this.skin.push(m);
+      if (m?.emissive && !m.alphaTest && m.name !== 'CrawlerEyes') this.skin.push(m);
     });
   }
 
@@ -267,12 +269,12 @@ export class Crawler extends Climber {
       return this.headBone.localToWorld(out.copy(FACE_IN_HEAD));
     }
     this.root.updateWorldMatrix(true, false);
-    return this.root.localToWorld(out.set(0, 0.95, -0.9));
+    return this.root.localToWorld(out.set(0, 0.42, -0.42));
   }
 
   _fitHitbox() {
     const face = this.facePos(_w), [pelvis, chest] = this.spine || [];
-    if (pelvis) pelvis.getWorldPosition(_v); else this.root.localToWorld(_v.set(0, 0.74, 0.5));
+    if (pelvis) pelvis.getWorldPosition(_v); else this.root.localToWorld(_v.set(0, 0.47, 0.35));
     if (chest) chest.getWorldPosition(_u); else _u.lerpVectors(_v, face, 0.6);
     this.hitbox[0].setEnds(_v, _u);
     this.hitbox[1].setEnds(_u, face);
@@ -563,7 +565,7 @@ export class Crawler extends Climber {
 
   _catches(target, ctx) {
     const face = this.facePos(_v);
-    if (Math.abs(target.pos.y - face.y) > 1.5 || (flat(face, target.pos) > CATCH && flat(this.root.position, target.pos) > UNDER)) return false;
+    if (Math.abs(target.pos.y - face.y) > REACH || (flat(face, target.pos) > CATCH && flat(this.root.position, target.pos) > UNDER)) return false;
     return !segmentBlocked(ctx.world, target.pos, face, (c) => c.blocksSight);
   }
 
