@@ -347,6 +347,27 @@ test('locked out on its way up, it lets go of the wall, and goes for nobody unti
   Object.assign(spiders, { out: false, stage: 'asleep' });
 });
 
+test('coming off the wall it falls from where it hung, not up first, and away from that; also when the night goes over to somebody else', () => {
+  const { level, level: { climbs: [wall] } } = here, v = V(0, 0, 0);
+  for (const kind of KINDS) {
+    for (const high of [0.3, 1.2, 1.9, 2.3, 2.6, 2.9, 3.3]) {
+      here.be(2, 1.9);
+      const cr = here.send(kind, 0.6, here.behind(2.4)), { climb: { spine }, position: p } = cr;
+      const middle = () => { cr.root.updateMatrixWorld(true); return (spine[0].getWorldPosition(v).y + spine.at(-1).getWorldPosition(v).y) / 2; };
+      let hung = null, up = 0, since = 0, down = false;
+      here.run(cr, 20, (t) => {
+        if (hung === null) { if (cr.state === 'clamber' && p.y >= high) { hung = middle(); since = t; cr.hit(); } return false; }
+        up = Math.max(up, middle() - hung);
+        if (since && t > since + 0.15) { since = 0; if (high < 2) { cr.fall = null; cr.resume(); } }
+        return (down = cr.state !== 'leap');
+      });
+      assert.ok(down && up < 0.2, `${kind} from ${high} m: its body goes up ${up.toFixed(2)} m`);
+      assert.ok(wall.outAt(p.z) > 0.6 && !level.isInside(p), `${kind} from ${high} m: it is ${wall.outAt(p.z).toFixed(2)} m from the wall`);
+      cr.hide();
+    }
+  }
+});
+
 test('there is one of them to a stretch of wall: the next takes another, and with none left it stands and looks up at you', () => {
   const { d, level } = here;
   here.be(1.2, 1.5);
