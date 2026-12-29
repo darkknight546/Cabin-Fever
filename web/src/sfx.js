@@ -1,6 +1,7 @@
 // Sound. Every sound is a CC0 recording from OpenGameArt or Freesound (see assets/audio/LICENSES.md);
-// nothing is generated. The game calls sfx.play('hook', position); each hook picks one of
-// its recordings at random. Hooks with no recordings stay silent.
+// nothing is generated, neither here nor by whoever put it there: read on its page how it was made.
+// The game calls sfx.play('hook', position); each hook picks one of its recordings at random. Hooks with
+// no recordings stay silent.
 //
 // Positional sounds use the browser's 3D audio (HRTF), so in the headset you can tell
 // which window it's at. What a monster has to say comes from the monster: it goes where it goes, gets
@@ -16,10 +17,10 @@ const count = (dir, name, n) => Array.from({ length: n }, (_, i) => `${dir}/${na
 export const SOUND_FILES = {
   // Hollows
   hollow_strike: many('monster', ['snarl_1', 'snarl_2', 'snarl_3', 'snarl_4', 'snarl_5', 'snarl_6', 'snarl_7', 'snarl_8']),
-  board_hit: many('stingers', ['hit_mid_1', 'hit_mid_6']),
-  board_off: many('stingers', ['hit_bassy_1', 'hit_bassy_5']),
+  board_hit: count('wood', 'blow', 4),
+  board_off: count('wood', 'planks', 3),
   reach: many('murmurs', ['i_see_you']),
-  hollow_near: many('murmurs', ['whisper_1', 'whisper_2', 'whisper_3', 'whisper_4', 'chanting_chant1', 'chanting_chant10', 'chanting_chant11', 'chanting_chant14', 'chanting_chant15']),
+  hollow_near: many('murmurs', ['whisper_1', 'whisper_2', 'whisper_3', 'whisper_4', 'whisper_5', 'chanting_chant1', 'chanting_chant10', 'chanting_chant11', 'chanting_chant14', 'chanting_chant15']),
   hollow_hurt: many('monster', ['hurt_1', 'hurt_2', 'hurt_3']),
   // ...with the big flashlight in its face, and running from it
   hollow_screech: many('screams', ['screech_1', 'screech_2', 'screech_3']),
@@ -29,36 +30,37 @@ export const SOUND_FILES = {
   wall_grip: many('crawler', ['scrape_1', 'scrape_2', 'scrape_3', 'scrape_4']),
   roof_step: many('wood', ['wood_hit_1', 'wood_hit_2', 'wood_hit_3']),
   // The Stilt
-  stilt_spotted: many('ambience', ['ghost_wail_distant']),
-  stilt_near: [...many('ambience', ['tree_creak']), ...many('murmurs', ['ghost_breath', 'horror_breathing'])],
-  stilt_hurt: many('murmurs', ['ghost_breath', 'horror_breathing']),
+  stilt_spotted: many('monster', ['stilt_call']),
+  stilt_near: [...many('ambience', ['tree_creak']), ...many('murmurs', ['ghost_breath']), ...count('monster', 'stilt_breath', 2)],
+  stilt_hurt: count('monster', 'stilt_snort', 2),
   stilt_listens: many('ambience', ['tree_creak']), // it has stopped: was that somebody running?
-  stilt_howl: many('monster', ['stilt_howl_1']), // it was...
-  stilt_rage: many('monster', ['stilt_howl_2', 'stilt_howl_3']), // ...and it's after them
-  creature_step: many('footsteps', ['footstep_1', 'footstep_2', 'footstep_3', 'footstep_4', 'footstep_5', 'footstep_6']),
+  stilt_howl: many('monster', ['stilt_howl']), // it was...
+  stilt_rage: count('monster', 'stilt_rage', 2), // ...and it's after them
+  creature_step: count('footsteps', 'leaves', 6),
+  floor_step: count('footsteps', 'floor', 5), // ...in the cabin
   // The crawler (from night 3)
   crawler_laugh: many('crawler', ['cackle_1', 'cackle_2']),
   crawler_rattle: many('crawler', ['rattle']),
   crawler_step: many('crawler', ['knock_1', 'knock_2', 'knock_3', 'knock_4', 'knock_5']),
   crawler_knock: many('crawler', ['knock_1', 'knock_2', 'knock_3', 'knock_4', 'knock_5']), // its head and hands on the boards
   crawler_claw: many('crawler', ['scrape_1', 'scrape_2', 'scrape_3', 'scrape_4']),
-  crawler_near: [...many('crawler', ['cackle_2', 'rattle']), ...many('murmurs', ['horror_breathing'])],
+  crawler_near: many('crawler', ['cackle_2', 'rattle', 'breath_1', 'breath_2']),
   crawler_hurt: many('screams', ['female_scream']),
   // ...with the current going through it, making off from that, and at a door it's been shoved out of
   crawler_screech: many('screams', ['shriek_1', 'shriek_2']),
   crawler_shriek: many('screams', ['shriek_3', 'shriek_4']),
   crawler_hiss: many('crawler', ['hiss_1', 'hiss_2']),
   // Events
-  knock: many('stingers', ['hit_very_bassy_1']),
-  door_rattle: many('stingers', ['hit_very_bassy_2']),
-  voice_outside: many('murmurs', ['demon_voice_1', 'demon_voice_2', 'demon_voice_3', 'demon_voice_4']), // with nobody's to copy
+  knock: count('doors', 'knock', 3),
+  door_rattle: count('doors', 'rattle', 2),
+  voice_outside: count('murmurs', 'mutter', 4), // with nobody's to copy
   power_off: many('generator', ['power_down']),
-  phase_change: many('stingers', ['hit_high_1', 'hit_high_9']),
-  defeat: many('ambience', ['low_rumble']),
+  phase_change: count('ambience', 'cymbal', 2),
+  defeat: many('ambience', ['thunder']),
   // Loops
-  wind: many('ambience', ['forest_wind_loop']),
+  wind: many('ambience', ['wind_loop']),
   crickets: many('ambience', ['crickets_loop']),
-  drone: many('ambience', ['horror_drone']),
+  drone: many('ambience', ['moan_loop']), // the same wind, in the gaps of an old house
   music: many('music', ['depth_of_despair']),
   campfire: many('ambience', ['campfire_loop']),
   // Fire, wood and tools
@@ -92,9 +94,9 @@ export const SOUND_FILES = {
   door_slap: many('doors', ['door_slap_1', 'door_slap_2', 'door_slap_3']),
   door_pat: many('crawler', ['knock_1', 'knock_2', 'knock_3', 'knock_4', 'knock_5']),
   // The generator out in the woods, its lever, and the breaker box in the cabin with no power
-  generator: many('generator', ['generator_loop']),
-  generator_start: many('generator', ['generator_start']),
-  generator_stop: many('generator', ['generator_stop']),
+  generator: many('generator', ['run_loop']),
+  generator_start: many('generator', ['start']),
+  generator_stop: many('generator', ['dies']),
   generator_lever: many('generator', ['switch_on']),
   lever_strain: many('wood', ['nail_pry_1', 'nail_pry_3']), // it's rusty
   lever_back: many('generator', ['switch_off']),
@@ -142,7 +144,7 @@ export const SOUND_FILES = {
   spider_scurry: many('spiders', ['scurry_1', 'scurry_2', 'scurry_3', 'scurry_4', 'scurry_5']),
   spider_tap: many('spiders', ['tap_1', 'tap_2', 'tap_3', 'tap_4', 'tap_5', 'tap_6']),
   spider_hiss: many('spiders', ['hiss_1', 'hiss_2', 'hiss_3', 'hiss_4', 'hiss_5', 'hiss_6']),
-  spider_doll: many('spiders', ['doll']),
+  spider_doll: count('spiders', 'doll', 3),
   // What's yours when you call for it, and the lid of a supply crate
   hammer_out: many('wood', ['metal_clank_1']),
   torch_out: many('lamp', ['shake_2']),
@@ -153,20 +155,21 @@ export const SOUND_FILES = {
   loon: count('lake', 'loon', 4),
   lake_bell: count('lake', 'bell', 2),
   dock_creak: count('lake', 'creak', 5),
-  lake_row: count('lake', 'row', 3),
-  lake_drag: count('lake', 'drag', 3),
+  lake_row: count('lake', 'row', 2),
+  lake_drag: count('lake', 'drag', 2),
   lake_chain: count('lake', 'chain', 3),
   lake_whisper: count('lake', 'whisper', 4),
   lake_hum: count('lake', 'hum', 2),
   lake_weep: count('lake', 'weep', 2),
   lake_moan: count('lake', 'moan', 2),
   lake_splash: count('lake', 'far_splash', 2),
+  giant_step: count('lake', 'step', 3), // ...somebody very big, wading, and what goes through the whole lake when he does
   lake_huge: count('lake', 'huge', 2),
   // ...and what you hear with your head under it (game/swim.js)
   under_deep: many('under', ['deep_loop']),
   under_rumble: many('under', ['rumble_loop']),
   under_heart: many('under', ['heart_loop']),
-  under_moan: count('under', 'moan', 5),
+  under_moan: count('under', 'moan', 4),
   under_groan: count('under', 'groan', 2),
   under_scream: count('under', 'scream', 5),
   under_drown: count('under', 'drown', 3),
@@ -179,30 +182,32 @@ export const SOUND_FILES = {
   wade: count('swim', 'wade', 3),
   gasp: count('swim', 'gasp', 2),
   cough: count('swim', 'cough', 2),
-  // Fishing: the rod, its reel and line, and what comes up on that (game/rod.js, game/fish.js)
-  reel_click: count('fishing', 'click', 3),
+  // Fishing: the rod, its reel (a tick or two of it, being wound, and the line running off it) and what comes up on that (game/rod.js, game/fish.js)
+  reel_click: count('fishing', 'click', 2),
+  reel_wind: many('fishing', ['wind_loop']),
   reel_run: many('fishing', ['run_loop']),
   rod_cast: count('fishing', 'cast', 2),
-  plop: count('fishing', 'plop', 4),
+  plop: count('fishing', 'plop', 3),
   rod_strain: count('fishing', 'strain', 2),
-  line_snap: count('fishing', 'snap', 2),
+  line_snap: count('fishing', 'snap', 1),
+  fish_splash: count('fishing', 'splash', 3),
   fish_flop: count('fishing', 'flop', 3),
-  fish_wet: count('fishing', 'wet', 3),
+  fish_wet: count('fishing', 'wet', 2),
   fish_soul: count('fishing', 'soul', 4),
 };
 
 /** What's only wanted at the lake: it's fetched when somebody gets near that. */
 export const LAKE_SOUNDS = Object.keys(SOUND_FILES).slice(Object.keys(SOUND_FILES).indexOf('lake_water'));
 
-// Loaded first, in the background, so the first ones aren't silent.
-const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'creature_step', 'stilt_near',
-  'stilt_spotted', 'stilt_howl', 'stilt_rage', 'hollow_hurt', 'hollow_screech', 'hollow_yelp', 'hollow_falls', 'wall_grip', 'roof_step', 'crawler_laugh', 'crawler_step', 'crawler_claw', 'crawler_hurt',
-  'crawler_screech', 'crawler_shriek', 'crawler_hiss', 'phase_change', 'knock', 'crickets', 'wind', 'drone',
+// Loaded first, in the background, so the first ones aren't silent. (All but the lake's, and the loops: those can wait.)
+const PRELOAD = ['hollow_strike', 'board_hit', 'board_off', 'hollow_near', 'reach', 'creature_step', 'floor_step', 'stilt_near', 'stilt_hurt',
+  'stilt_spotted', 'stilt_howl', 'stilt_rage', 'hollow_hurt', 'hollow_screech', 'hollow_yelp', 'hollow_falls', 'wall_grip', 'roof_step', 'crawler_laugh', 'crawler_near', 'crawler_rattle', 'crawler_step', 'crawler_claw', 'crawler_hurt',
+  'crawler_screech', 'crawler_shriek', 'crawler_hiss', 'phase_change', 'knock', 'door_rattle', 'voice_outside', 'crickets', 'wind', 'drone',
   'campfire', 'fire_catch', 'fire_crackle', 'item_land', 'grab', 'board_place', 'nail_hit', 'board_nailed',
   'board_crack', 'board_break', 'door_creak', 'door_slam', 'power_on', 'door_open', 'door_shut', 'door_lock',
   'door_unlock', 'door_locked', 'lock_pick', 'lock_tug', 'lock_rattle', 'door_slap', 'generator_start', 'generator_stop', 'generator_lever', 'breaker_dead',
   'lamp_flash', 'lamp_charge', 'lamp_clamp', 'lamp_dead', 'hammer_out', 'crate_open', 'power_off', 'defeat',
-  'nail_pry', 'nail_out', 'shock_buzz', 'shock_spark', 'torch_shake', 'freezer_open', 'freezer_creak', 'freezer_shut',
+  'nail_pry', 'nail_out', 'rope_creak', 'shock_buzz', 'shock_spark', 'torch_shake', 'freezer_open', 'freezer_creak', 'freezer_shut',
   'hatch_open', 'hatch_creak', 'hatch_slam', 'hatch_shut', 'rope_pull', 'rope_run', 'tray_fall',
   'spider_swarm', 'spider_shrill', 'spider_scurry', 'spider_tap', 'spider_hiss', 'spider_doll'];
 
@@ -272,7 +277,7 @@ export class Sfx {
       this.deep = { air, dull, water };
       this._soak(0.01);
       await this.ctx.resume();
-      for (const [name, e] of this.loops) this._startLoop(name, e); // loops asked for before unlocking
+      for (const e of this.loops.values()) this._startLoop(e); // loops asked for before unlocking
       this.load(PRELOAD);
     } catch { this.ctx = null; }
   }
@@ -399,28 +404,42 @@ export class Sfx {
   /**
    * Start (or re-level) a looping sound. With a position ({x,y,z}) it plays from that spot in
    * the world (the campfire crackles from the fire), otherwise everywhere at once. wet: only heard under water.
+   * rate: how fast it goes. as: a name of its own, for when there are several of the same (every fishing rod has its
+   * reel). One like that is over and done with once it has been turned down to nothing.
    */
-  loop(name, volume = 1, fade = 2, position = null, { wet = false } = {}) {
-    const e = this.loops.get(name);
-    if (e) {
-      e.volume = volume;
-      if (e.gain) e.gain.gain.setTargetAtTime(volume, this.ctx.currentTime, fade / 3);
-      if (position && e.panner) this._place(e.panner, position);
+  loop(name, volume = 1, fade = 2, position = null, { wet = false, rate = 1, as = name } = {}) {
+    const e = this.loops.get(as);
+    if (!e) {
+      if (!volume && as !== name) return;
+      const entry = { name, volume, fade, wet, rate, position: position ? { x: position.x, y: position.y, z: position.z } : null };
+      this.loops.set(as, entry);
+      if (this.ctx) this._startLoop(entry);
       return;
     }
-    const entry = { volume, fade, wet, position: position ? { x: position.x, y: position.y, z: position.z } : null };
-    this.loops.set(name, entry);
-    if (this.ctx) this._startLoop(name, entry);
+    if (e.src && rate !== e.rate) e.src.playbackRate.setTargetAtTime(rate, this.ctx.currentTime, 0.04);
+    e.rate = rate;
+    if (position && e.panner) this._place(e.panner, position);
+    this._level(as, e, volume, fade);
   }
 
-  async _startLoop(name, entry) {
-    const file = SOUND_FILES[name]?.[0];
+  _level(as, e, volume, fade) {
+    e.volume = volume;
+    if (e.gain) e.gain.gain.setTargetAtTime(volume, this.ctx.currentTime, fade / 3);
+    if (volume || as === e.name) return;
+    this.loops.delete(as);
+    e.over = true;
+    e.src?.stop(this.ctx.currentTime + fade * 2);
+  }
+
+  async _startLoop(entry) {
+    const file = SOUND_FILES[entry.name]?.[0];
     if (!file || entry.starting) return;
     entry.starting = true;
     const buf = await this._buffer(file);
-    if (!buf) return;
+    if (!buf || entry.over) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf; src.loop = true;
+    src.playbackRate.value = entry.rate;
     const gain = this.ctx.createGain();
     gain.gain.value = 0;
     gain.gain.setTargetAtTime(entry.volume, this.ctx.currentTime, entry.fade / 3);
@@ -434,10 +453,6 @@ export class Sfx {
 
   /** Fade every loop not named here to silence. */
   only(names, fade = 2) {
-    for (const [name, e] of this.loops) {
-      if (names.includes(name)) continue;
-      e.volume = 0;
-      if (e.gain) e.gain.gain.setTargetAtTime(0, this.ctx.currentTime, fade / 3);
-    }
+    for (const [as, e] of this.loops) if (!names.includes(e.name)) this._level(as, e, 0, fade);
   }
 }

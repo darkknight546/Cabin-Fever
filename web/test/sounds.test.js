@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { SOUND_FILES, Sfx, carried } from '../src/sfx.js';
+import { LAKE_SOUNDS, SOUND_FILES, Sfx, carried } from '../src/sfx.js';
+import { page } from '../scripts/sound-credits.mjs';
 
 const AUDIO = new URL('../assets/audio/', import.meta.url);
 
@@ -15,6 +16,34 @@ test('every recording the game plays is there, with its source, its author and a
     const row = licences.find((l) => l.includes(`\`${file}\``));
     assert.match(row ?? '', /\]\(https:\/\/(opengameart\.org|freesound\.org)\/[^)]+\) \| [^|]+ \| CC0 \|$/, `${file} in LICENSES.md`);
     assert.ok(manifest.has(file), `${file} in manifest.json`);
+  }
+});
+
+test('there is no recording that nobody has noted down, and everyone is thanked for theirs on the page', () => {
+  const listed = JSON.parse(fs.readFileSync(new URL('manifest.json', AUDIO), 'utf8')).map((row) => row.file).sort();
+  const there = fs.readdirSync(AUDIO, { recursive: true }).filter((f) => f.endsWith('.ogg')).map((f) => f.replaceAll('\\', '/')).sort();
+  assert.deepEqual(listed, there, 'manifest.json has every file once, and nothing else');
+  const { is, should } = page();
+  assert.ok(is === should, 'node scripts/sound-credits.mjs writes the credits on the page');
+});
+
+// (Conner: "never make sound effects from scratch". These were found online, but there they had been made on a computer.)
+test('nothing that turned out to be made on a computer has come back', () => {
+  const MADE = ['horror-hit-soundpack-1', 'jumpscare-sound', 'dialog-vocal-samples', 'low-rumbling', 'windy-ambient-noise', 'horror-breathing', 'freesound-730521',
+    'freesound-837799', 'freesound-853287', 'freesound-211872', 'freesound-193822', 'freesound-341173', 'freesound-531705']; // (these six out of the lake: put together on a computer, or nobody says how)
+  for (const row of JSON.parse(fs.readFileSync(new URL('manifest.json', AUDIO), 'utf8'))) for (const from of row.source.split(' + ')) assert.ok(!MADE.includes(from), `${row.file} is from ${from}`);
+});
+
+test('what is only heard now and then is there the first time', async () => {
+  const was = globalThis.AudioContext, sfx = new Sfx(null), node = () => ({ gain: { setTargetAtTime() {} }, frequency: { setTargetAtTime() {} }, Q: {}, threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect: (to) => to });
+  globalThis.AudioContext = class { constructor() { this.currentTime = 0; } createGain() { return node(); } createBiquadFilter() { return node(); } createDynamicsCompressor() { return node(); } async resume() {} };
+  let first = [];
+  sfx.load = (names) => { first = names; };
+  try { await sfx.unlock(); } finally { globalThis.AudioContext = was; }
+  const fetched = new Set(first.flatMap((name) => SOUND_FILES[name]));
+  for (const [name, files] of Object.entries(SOUND_FILES)) {
+    if (LAKE_SOUNDS.includes(name) || name === 'music' || files[0].endsWith('_loop.ogg')) continue; // (fetched when you get near, and a loop starts whenever it's there)
+    for (const file of files) assert.ok(fetched.has(file), `${name}: ${file}`);
   }
 });
 
@@ -100,6 +129,33 @@ function oggSeconds(data) {
   const rate = data.readUInt32LE(data.indexOf('\x01vorbis', 0, 'latin1') + 12), last = data.lastIndexOf('OggS', undefined, 'latin1');
   return Number(data.readBigUInt64LE(last + 6)) / rate;
 }
+
+test('every rod has a reel of its own: it goes where that goes and as fast as it is wound, and is over once it is quiet', async () => {
+  const { sfx, cut } = bench(), made = [], { createBufferSource, createPanner } = sfx.ctx;
+  const param = (value) => ({ value, setTargetAtTime(v) { this.value = v; } });
+  sfx.ctx.createBufferSource = () => { const src = Object.assign(createBufferSource(), { playbackRate: param(1) }); made.push(src); return src; };
+  sfx.ctx.createPanner = () => (made.at(-1).panner = createPanner());
+  sfx._buffer = async (file) => ({ file, duration: 2 });
+  sfx.loop('reel_wind', 0, 0.1, { x: 0, y: 1, z: 0 }, { as: 'reel_wind 0' });
+  assert.equal(sfx.loops.size, 0, 'nothing to hear, nothing begun');
+  sfx.loop('reel_wind', 0.5, 0.1, { x: 0, y: 1, z: 0 }, { as: 'reel_wind 0', rate: 0.8 });
+  sfx.loop('reel_wind', 0.5, 0.1, { x: 9, y: 1, z: 0 }, { as: 'reel_wind 1', rate: 1.2 });
+  await null; await null;
+  assert.deepEqual(made.map((src) => [src.buffer.file, src.loop, src.playbackRate.value, src.panner.at[0]]), [['fishing/wind_loop.ogg', true, 0.8, 0], ['fishing/wind_loop.ogg', true, 1.2, 9]]);
+  sfx.loop('reel_wind', 0.7, 0.1, { x: 2, y: 1, z: 0 }, { as: 'reel_wind 0', rate: 1.1 });
+  assert.deepEqual([made.length, made[0].playbackRate.value, made[0].panner.at[0], made[1].panner.at[0]], [2, 1.1, 2, 9]);
+  sfx.loop('reel_wind', 0, 0.1, null, { as: 'reel_wind 0' });
+  assert.deepEqual([cut.length, [...sfx.loops.keys()]], [1, ['reel_wind 1']], 'done with');
+  sfx.loop('wind', 0.4);
+  await null; await null;
+  sfx.only(['reel_run'], 1);
+  assert.deepEqual([cut.length, [...sfx.loops.keys()], sfx.loops.get('wind').volume], [2, ['wind'], 0], 'those that always go on are only turned down');
+  // Quiet again before it had even been fetched: then it never starts.
+  sfx.loop('reel_run', 0.5, 0.1, { x: 0, y: 1, z: 0 }, { as: 'reel_run 2' });
+  sfx.loop('reel_run', 0, 0.1, null, { as: 'reel_run 2' });
+  await null; await null;
+  assert.equal(made.length, 3);
+});
 
 test('a screech cuts off whatever that monster was in the middle of, and nobody else; nor does it mutter through one', () => {
   const { sfx, cut, monster, say } = bench(), one = monster(0), other = monster(1), said = () => [...sfx.voices].map((v) => v.src.is);

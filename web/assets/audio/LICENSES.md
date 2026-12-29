@@ -1,21 +1,30 @@
 # Cabin Fever sound licenses
 
-Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12-20 to 2026-12-24. Each source page lists its license as
+Every sound here was downloaded from OpenGameArt.org or Freesound.org on 2026-12-20 to 2026-12-29. Each source page lists its license as
 **CC0 1.0 (public domain dedication)**: https://creativecommons.org/publicdomain/zero/1.0/ .
-CC0 needs no credit, but the authors are listed so they can be credited in the game anyway.
+CC0 needs no credit, but the authors are listed so they can be credited in the game anyway
+(`node scripts/sound-credits.mjs` writes this list into the page).
+
+**Recordings of something real, nothing made from scratch.** Found online isn't enough for that: some of what there is to
+find was made on a computer by whoever put it there. On 2026-12-29 the page of every source was read for how its sound was
+made, and what turned out to be computer-made, or didn't sound like the thing it was for, was replaced (the wind, the blows
+on the boards and the knocking, some of the voices, the power going down, the generator, the Stilt's howls, a toy's laugh).
+Before a sound is added, read what its author says about it, and leave it if there is a word of synthesisers, tone
+generators or speech programs. The music is the one thing here that isn't a recording of something.
 
 Changes made: converted to Ogg Vorbis, mixed to mono for one-shot sounds, resampled to 32 kHz (music 44.1 kHz),
-and loudness-normalised; the generator's engine, the flies, the freezer's hum and the two swarms of insects were cut to a stretch that loops, and the lock, the door blows, the flash, the crates, the monsters' snarls, hisses, screeches, yelps and fall, the electric shock, the nails being pried out, the shaken flashlight, the creaking ropes, the freezer's lid, the attic's trapdoor, the pulley's rope and tray, the spiders' scurrying, hissing and tapping, the doll's laugh and the lamps going out are short stretches of longer recordings. The Stilt's howls are two of these recordings at once, slowed down. Of the lake's (`lake/`, `under/`, `swim/`, `fishing/`) most are short stretches too; the bells, some moans, groans, voices and chains are slowed down, what is under water has its high notes taken out, and the loons have the hiss taken out from round them. Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
+and evened out in loudness. Most are short stretches of longer recordings. The loops (`..._loop`) are a stretch of one that runs over
+into its own beginning. Of the monsters, the Stilt's howls and growls are elk, moose and a bear, slowed down and laid over each
+other, and its breath is a horse's, slowed down; what mutters outside is a man, a little slowed down. The power going down is one big
+switch, and the hum behind it running down. Of the lake's (`lake/`, `under/`, `swim/`, `fishing/`) the bells, some moans, groans, voices and
+chains, the ice of a frozen lake and the giant's steps (people jumping into a pool) are slowed down, what is under water has its
+high notes taken out, and the loons have the hiss taken out from round them.
+Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
 
 | Files | Source pack | Author | License |
 |---|---|---|---|
-| `ambience/forest_wind_loop.ogg` | [windy ambient noise](https://opengameart.org/content/windy-ambient-noise) | Some Weirdo | CC0 |
 | `ambience/campfire_loop.ogg` | [Fireplace Sound loop](https://opengameart.org/content/fireplace-sound-loop) | PagDev | CC0 |
-| `ambience/crickets_loop.ogg` | [Crickets Ambient Noise - loopable](https://opengameart.org/content/crickets-ambient-noise-loopable) | Wolfgang_ | CC0 |
-| `ambience/horror_drone.ogg` | [Ambient horror](https://opengameart.org/content/ambient-horror) | techiew | CC0 |
-| `ambience/low_rumble.ogg`, `generator/power_down.ogg` | [Low Rumbling](https://opengameart.org/content/low-rumbling) | Musheran | CC0 |
 | `ambience/tree_creak.ogg` | [Tree Creaking](https://opengameart.org/content/tree-creaking) | AntumDeluge | CC0 |
-| `ambience/ghost_wail_distant.ogg` | [Scary High-pitched Ghost](https://opengameart.org/content/scary-high-pitched-ghost) | Fupi | CC0 |
 | `music/depth_of_despair.ogg` | [Depth of Despair](https://opengameart.org/content/depth-of-despair) | Tsorthan Grove | CC0 |
 | `screams/female_scream.ogg` | [Female Scream 1](https://opengameart.org/content/female-scream-1) | Nocturnal_Vanguard | CC0 |
 | `screams/female_screams_high.ogg` | [Female high-pitched scream SFX](https://opengameart.org/content/female-high-pitched-scream-sfx) | WuxiaScrub | CC0 |
@@ -28,16 +37,10 @@ and loudness-normalised; the generator's engine, the flies, the freezer's hum an
 | `murmurs/weird_chanting.ogg` | [weird chanting sound](https://opengameart.org/content/weird-chanting-sound) | primbal | CC0 |
 | `murmurs/i_see_you.ogg` | ["I see you" Voice](https://opengameart.org/content/i-see-you-voice) | Vinrax | CC0 |
 | `murmurs/ghost_breath.ogg` | [Ghost breath](https://opengameart.org/content/ghost-breath) | qubodup | CC0 |
-| `murmurs/horror_breathing.ogg` | [horror breathing](https://opengameart.org/content/horror-breathing) | primbal | CC0 |
-| `murmurs/whisper_1.ogg`, `murmurs/whisper_2.ogg`, `murmurs/whisper_3.ogg`, `murmurs/whisper_4.ogg`, `murmurs/demon_voice_1.ogg`, `murmurs/demon_voice_2.ogg`, `murmurs/demon_voice_3.ogg`, `murmurs/demon_voice_4.ogg` | [Dialog vocal samples](https://opengameart.org/content/dialog-vocal-samples) | MirceaKitsune | CC0 |
 | `monster/ghost_moan_1.ogg`, `monster/ghost_moan_2.ogg`, `monster/ghost_moan_3.ogg`, `monster/ghost_moan_4.ogg`, `monster/ghost_moan_5.ogg` | [Ghost Monster Voice Moaning & Growling](https://opengameart.org/content/ghost-monster-voice-moaning-growling) | qubodup | CC0 |
 | `monster/deep_roar.ogg` | [CC0 Deep Monster Roar](https://opengameart.org/content/cc0-deep-monster-roar) | trazzz123 | CC0 |
-| `monster/stilt_howl_1.ogg`, `monster/stilt_howl_2.ogg`, `monster/stilt_howl_3.ogg` | [Horror scream1](https://opengameart.org/content/horror-scream1) and [CC0 Deep Monster Roar](https://opengameart.org/content/cc0-deep-monster-roar) | Vinrax, trazzz123 | CC0 |
 | `monster/hungry_ghoul.ogg` | [Hungry ghoul](https://opengameart.org/content/hungry-ghoul) | Darsycho | CC0 |
 | `monster/snarl_1.ogg`, `monster/snarl_2.ogg`, `monster/snarl_3.ogg`, `monster/snarl_4.ogg`, `monster/snarl_5.ogg`, `monster/snarl_6.ogg`, `monster/snarl_7.ogg`, `monster/snarl_8.ogg`, `monster/hurt_1.ogg`, `monster/hurt_2.ogg`, `monster/hurt_3.ogg` | [Monster snarls](https://opengameart.org/content/monster-snarls) | Darsycho | CC0 |
-| `stingers/jumpscare.ogg` | [Jumpscare sound](https://opengameart.org/content/jumpscare-sound) | Orcblood Finegold | CC0 |
-| `stingers/hit_very_bassy_1.ogg`, `stingers/hit_very_bassy_2.ogg`, `stingers/hit_bassy_1.ogg`, `stingers/hit_bassy_5.ogg`, `stingers/hit_mid_1.ogg`, `stingers/hit_mid_6.ogg`, `stingers/hit_high_1.ogg`, `stingers/hit_high_9.ogg` | [Horror Hit Soundpack 1](https://opengameart.org/content/horror-hit-soundpack-1) | psychhead_ | CC0 |
-| `footsteps/footstep_1.ogg`, `footsteps/footstep_2.ogg`, `footsteps/footstep_3.ogg`, `footsteps/footstep_4.ogg`, `footsteps/footstep_5.ogg`, `footsteps/footstep_6.ogg` | [Footsteps](https://opengameart.org/content/footsteps-0) | GboxMikeFozzy | CC0 |
 | `fire/catch_fire.ogg` | [Catching fire](https://opengameart.org/content/catching-fire) | themightyglider | CC0 |
 | `fire/flare_ignite.ogg` | [Flare ignition](https://opengameart.org/content/flare-ignition) | qubodup | CC0 |
 | `fire/fire_crackle.ogg` | [Fire crackling](https://opengameart.org/content/fire-crackling) | AntumDeluge | CC0 |
@@ -49,9 +52,6 @@ and loudness-normalised; the generator's engine, the flies, the freezer's hum an
 | `crawler/scrape_1.ogg`, `crawler/scrape_2.ogg`, `crawler/scrape_3.ogg`, `crawler/scrape_4.ogg` | [Scrapes](https://opengameart.org/content/scrapes) | AntumDeluge | CC0 |
 | `doors/bolt_lock.ogg`, `doors/bolt_unlock.ogg`, `doors/locked_jiggle.ogg` | [Door Lock Sounds](https://opengameart.org/content/door-lock-sounds) | Cough-E | CC0 |
 | `doors/door_open_1.ogg`, `doors/door_open_2.ogg`, `doors/door_open_3.ogg`, `doors/door_shut_1.ogg`, `doors/door_shut_2.ogg`, `doors/door_shut_3.ogg` | [Door Open, Door Close Set](https://opengameart.org/content/door-open-door-close-set) | qubodup | CC0 |
-| `generator/generator_loop.ogg` | [Engine sounds(2)](https://opengameart.org/content/engine-sounds2) | pauliuw | CC0 |
-| `generator/generator_start.ogg` | [Car engine start 01](https://opengameart.org/content/car-engine-start-01) | looneybits | CC0 |
-| `generator/generator_stop.ogg` | [Machine shutting down](https://opengameart.org/content/machine-shutting-down) | Cough-E | CC0 |
 | `generator/switch_on.ogg`, `generator/switch_off.ogg` | [SFX - Circuit breaker](https://opengameart.org/content/sfx-circuit-breaker) | CleytonKauffman | CC0 |
 | `doors/lock_pick_1.ogg`, `doors/lock_pick_2.ogg`, `doors/lock_pick_3.ogg`, `doors/lock_pick_4.ogg`, `doors/lock_pick_5.ogg`, `doors/lock_pick_6.ogg` | [Lockpicking Sound](https://opengameart.org/content/lockpicking-sound) | Tegurd | CC0 |
 | `doors/lock_rattle_1.ogg`, `doors/lock_rattle_2.ogg`, `doors/lock_tug_1.ogg`, `doors/lock_tug_2.ogg`, `doors/lock_tug_3.ogg` | [Rattling Locked Door](https://freesound.org/people/shelbyshark/sounds/513392/) | shelbyshark | CC0 |
@@ -89,7 +89,33 @@ and loudness-normalised; the generator's engine, the flies, the freezer's hum an
 | `spiders/scurry_1.ogg`, `spiders/scurry_2.ogg`, `spiders/scurry_3.ogg`, `spiders/scurry_4.ogg`, `spiders/scurry_5.ogg` | [Scuttling in the Bushes](https://freesound.org/people/FairhavenCollection/sounds/874461/) | FairhavenCollection | CC0 |
 | `spiders/hiss_1.ogg`, `spiders/hiss_2.ogg`, `spiders/hiss_3.ogg`, `spiders/hiss_4.ogg`, `spiders/hiss_5.ogg`, `spiders/hiss_6.ogg` | [Insects - Madagascar Hissing Cockroach, Several Hisses](https://freesound.org/people/TheKingOfGeeks360/sounds/811205/) | TheKingOfGeeks360 | CC0 |
 | `spiders/tap_1.ogg`, `spiders/tap_2.ogg`, `spiders/tap_3.ogg`, `spiders/tap_4.ogg`, `spiders/tap_5.ogg`, `spiders/tap_6.ogg` | [rapping-accel.wav](https://freesound.org/people/sadlyshoe/sounds/544264/) | sadlyshoe | CC0 |
-| `spiders/doll.ogg` | [Toy Doll Laugh](https://freesound.org/people/Jerimee/sounds/730521/) | Jerimee | CC0 |
+| `wood/blow_1.ogg`, `wood/blow_2.ogg` | [door wood old heavy kick open good impact 1 with rattle 1 without.wav](https://freesound.org/people/kyles/sounds/452609/) | kyles | CC0 |
+| `wood/blow_3.ogg`, `wood/blow_4.ogg` | [S35-06 Battering ram bangs against heavy door.wav](https://freesound.org/people/craigsmith/sounds/675969/) | craigsmith | CC0 |
+| `wood/planks_1.ogg`, `wood/planks_2.ogg`, `wood/planks_3.ogg` | [Planks Clattering](https://freesound.org/people/Fission9/sounds/478238/) | Fission9 | CC0 |
+| `doors/knock_1.ogg` | [Door knock 3 slow](https://freesound.org/people/Blueturtle_adl/sounds/867000/) | Blueturtle_adl | CC0 |
+| `doors/knock_2.ogg` | [knock.wav](https://freesound.org/people/merle0092/sounds/570296/) | merle0092 | CC0 |
+| `doors/knock_3.ogg` | [knocking on the wall from the next room](https://freesound.org/people/spaghettiSFX/sounds/795281/) | spaghettiSFX | CC0 |
+| `doors/rattle_1.ogg`, `doors/rattle_2.ogg` | [Door rattles, wood, 2011.wav](https://freesound.org/people/TRP/sounds/577273/) | TRP | CC0 |
+| `ambience/wind_loop.ogg` | [silent windy pine forest.wav](https://freesound.org/people/bruno.auzet/sounds/670307/) | bruno.auzet | CC0 |
+| `ambience/moan_loop.ogg` | [meluzine](https://freesound.org/people/ondrosik/sounds/726469/) | ondrosik | CC0 |
+| `ambience/crickets_loop.ogg` | [Night Crickets 02](https://freesound.org/people/Vrymaa/sounds/805466/) | Vrymaa | CC0 |
+| `ambience/thunder.ogg` | [thunder.rumble.ogg](https://freesound.org/people/xUMR/sounds/486557/) | xUMR | CC0 |
+| `ambience/cymbal_1.ogg` | [BowedCymbal_2.wav](https://freesound.org/people/ceich93/sounds/333063/) | ceich93 | CC0 |
+| `ambience/cymbal_2.ogg` | [BowedCymbal_1.wav](https://freesound.org/people/ceich93/sounds/333064/) | ceich93 | CC0 |
+| `murmurs/whisper_1.ogg`, `murmurs/whisper_2.ogg`, `murmurs/whisper_3.ogg` | [Set Me upon your brow - Whispering Rough Latin](https://freesound.org/people/JoelMcDaniel/sounds/851760/) | JoelMcDaniel | CC0 |
+| `murmurs/whisper_4.ogg`, `murmurs/whisper_5.ogg` | [indistinctwhispering.wav](https://freesound.org/people/BlueSiren/sounds/377743/) | BlueSiren | CC0 |
+| `murmurs/mutter_1.ogg`, `murmurs/mutter_2.ogg`, `murmurs/mutter_3.ogg`, `murmurs/mutter_4.ogg` | [Indistinct deep male mumble](https://freesound.org/people/dynamique/sounds/536967/) | dynamique | CC0 |
+| `generator/power_down.ogg` | [Switch.Big.Power.wav](https://freesound.org/people/jessepash/sounds/139970/) | jessepash | CC0 |
+| `generator/start.ogg`, `generator/run_loop.ogg` | [Honda Generator Start-Up.](https://freesound.org/people/Skybonator/sounds/709272/) | Skybonator | CC0 |
+| `generator/dies.ogg` | [StartingPowerWasher.wav](https://freesound.org/people/CLaforet/sounds/434660/) | CLaforet | CC0 |
+| `monster/stilt_breath_1.ogg`, `monster/stilt_breath_2.ogg`, `monster/stilt_snort_1.ogg`, `monster/stilt_snort_2.ogg` | [Horse breathing.mp3](https://freesound.org/people/mrrap4food/sounds/619069/) | mrrap4food | CC0 |
+| `monster/stilt_call.ogg` | [Wildlife Creature Warning Howl](https://freesound.org/people/qubodup/sounds/743078/) | qubodup | CC0 |
+| `monster/stilt_howl.ogg` | [Moose_Elk.mp3](https://freesound.org/people/gleith/sounds/486554/) | gleith | CC0 |
+| `monster/stilt_rage_1.ogg`, `monster/stilt_rage_2.ogg` | [Bear Angry Growl](https://freesound.org/people/celldroid/sounds/763026/) and [Moose_Elk.mp3](https://freesound.org/people/gleith/sounds/486554/) | celldroid, gleith | CC0 |
+| `crawler/breath_1.ogg`, `crawler/breath_2.ogg` | [Heavy Breathing](https://freesound.org/people/jcdeegs123/sounds/757113/) | jcdeegs123 | CC0 |
+| `spiders/doll_1.ogg`, `spiders/doll_2.ogg`, `spiders/doll_3.ogg` | [Children's Toys Laughing](https://freesound.org/people/f-r-a-g-i-l-e/sounds/483159/) | f-r-a-g-i-l-e | CC0 |
+| `footsteps/leaves_1.ogg`, `footsteps/leaves_2.ogg`, `footsteps/leaves_3.ogg`, `footsteps/leaves_4.ogg`, `footsteps/leaves_5.ogg`, `footsteps/leaves_6.ogg` | [Woodland Footsteps (Mono).wav](https://freesound.org/people/James.Keeble/sounds/419312/) | James.Keeble | CC0 |
+| `footsteps/floor_1.ogg`, `footsteps/floor_2.ogg`, `footsteps/floor_3.ogg`, `footsteps/floor_4.ogg`, `footsteps/floor_5.ogg` | [heavy barefoot on wood_bip.wav](https://freesound.org/people/iggy1345/sounds/76932/) | iggy1345 | CC0 |
 | `lake/water_loop.ogg` | [Water_Lapping_River.wav](https://freesound.org/people/ceich93/sounds/318064/) | ceich93 | CC0 |
 | `lake/frogs_loop.ogg` | [FrogsAndCrickets_ExcerptB_JMA_24Bit_48k.wav](https://freesound.org/people/greysound/sounds/32655/) | greysound | CC0 |
 | `lake/loon_1.ogg`, `lake/loon_2.ogg`, `lake/loon_3.ogg`, `lake/loon_4.ogg` | [loonsnippets.ogg](https://freesound.org/people/stackpool/sounds/39339/) | stackpool | CC0 |
@@ -99,8 +125,8 @@ and loudness-normalised; the generator's engine, the flies, the freezer's hum an
 | `lake/creak_2.ogg` | [Creaking Floorboards 13 Long Slow](https://freesound.org/people/qubodup/sounds/802595/) | qubodup | CC0 |
 | `lake/creak_3.ogg`, `lake/creak_4.ogg` | [Wood creaking (wooden chair)](https://freesound.org/people/PicklesSuck/sounds/547570/) | PicklesSuck | CC0 |
 | `lake/creak_5.ogg` | [door wood old slow creaks open close or ship hull list2.flac](https://freesound.org/people/kyles/sounds/455757/) | kyles | CC0 |
-| `lake/row_1.ogg`, `lake/row_2.ogg`, `lake/row_3.ogg` | [rowing boat rear wave.wav](https://freesound.org/people/Fenodyrie/sounds/588308/) | Fenodyrie | CC0 |
-| `lake/drag_1.ogg`, `lake/drag_2.ogg`, `lake/drag_3.ogg`, `under/chain_1.ogg`, `under/chain_2.ogg`, `under/chain_3.ogg` | [Chain Drag Floor.flac](https://freesound.org/people/Hitrison/sounds/191513/) | Hitrison | CC0 |
+| `lake/row_1.ogg`, `lake/row_2.ogg` | [rowing boat rear wave.wav](https://freesound.org/people/Fenodyrie/sounds/588308/) | Fenodyrie | CC0 |
+| `lake/drag_1.ogg`, `lake/drag_2.ogg`, `under/chain_1.ogg`, `under/chain_2.ogg`, `under/chain_3.ogg` | [Chain Drag Floor.flac](https://freesound.org/people/Hitrison/sounds/191513/) | Hitrison | CC0 |
 | `lake/chain_1.ogg`, `lake/chain_2.ogg`, `lake/chain_3.ogg` | [chain](https://freesound.org/people/nettimato/sounds/387240/) | nettimato | CC0 |
 | `lake/whisper_1.ogg`, `lake/whisper_2.ogg`, `lake/whisper_3.ogg` | [Unreal Whispers](https://freesound.org/people/IENBA/sounds/698722/) | IENBA | CC0 |
 | `lake/whisper_4.ogg`, `under/voices_1.ogg` | [Four_Voices_Whispering.wav](https://freesound.org/people/geoneo0/sounds/143902/) | geoneo0 | CC0 |
@@ -108,40 +134,41 @@ and loudness-normalised; the generator's engine, the flies, the freezer's hum an
 | `lake/weep_1.ogg` | [Female Ghost Crying](https://freesound.org/people/mvVoiceActing/sounds/238501/) | mvVoiceActing | CC0 |
 | `lake/weep_2.ogg`, `fishing/soul_4.ogg` | [Sobbing+Breathing.mp3](https://freesound.org/people/jmr_online/sounds/196156/) | jmr_online | CC0 |
 | `lake/moan_1.ogg` | [Ghost Woman 1](https://freesound.org/people/ParadiseCheeseburger/sounds/884111/) | ParadiseCheeseburger | CC0 |
-| `lake/moan_2.ogg` | [Ghost Woman 2](https://freesound.org/people/ParadiseCheeseburger/sounds/884112/) | ParadiseCheeseburger | CC0 |
+| `lake/moan_2.ogg`, `fishing/soul_2.ogg` | [Ghost Woman 2](https://freesound.org/people/ParadiseCheeseburger/sounds/884112/) | ParadiseCheeseburger | CC0 |
 | `lake/far_splash_1.ogg` | [Rock Splash](https://freesound.org/people/Fission9/sounds/583348/) | Fission9 | CC0 |
 | `lake/far_splash_2.ogg` | [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) | qubodup | CC0 |
-| `lake/huge_1.ogg` | [Deep sea monster.flac](https://freesound.org/people/cylon8472/sounds/341173/) | cylon8472 | CC0 |
-| `lake/huge_2.ogg` | [Sea Creature Roar](https://freesound.org/people/Bikkit99/sounds/837799/) | Bikkit99 | CC0 |
+| `lake/huge_1.ogg`, `lake/huge_2.ogg`, `under/rumble_loop.ogg` | [rumbling_ice](https://freesound.org/people/aerror/sounds/847807/) | aerror | CC0 |
+| `lake/step_1.ogg`, `swim/splash_in_1.ogg` | [5 meters dive.wav](https://freesound.org/people/bruno.auzet/sounds/529794/) | bruno.auzet | CC0 |
+| `lake/step_2.ogg`, `swim/splash_in_2.ogg` | [jump into water splash sound.wav](https://freesound.org/people/NIkhill%20Kumar/sounds/320330/) | NIkhill Kumar | CC0 |
+| `lake/step_3.ogg` | [Water Splash](https://freesound.org/people/felix.blume/sounds/434978/) | felix.blume | CC0 |
 | `under/deep_loop.ogg` | [Underwater (Loop) AMB.wav](https://freesound.org/people/DCSFX/sounds/366159/) | DCSFX | CC0 |
-| `under/rumble_loop.ogg` | [Deep Sea Ambience](https://freesound.org/people/jhumbucker/sounds/193822/) | jhumbucker | CC0 |
 | `under/heart_loop.ogg` | [Heartbeats 61.wav](https://freesound.org/people/patobottos/sounds/369017/) | patobottos | CC0 |
 | `under/moan_1.ogg`, `under/moan_2.ogg`, `under/moan_3.ogg` | [LowWhalesong.wav](https://freesound.org/people/RebekahDay/sounds/171945/) | RebekahDay | CC0 |
-| `under/moan_4.ogg` | [UnderwaterMonsterVoice](https://freesound.org/people/Rickplayer/sounds/531705/) | Rickplayer | CC0 |
-| `under/moan_5.ogg` | [Underwater Creature](https://freesound.org/people/shealcudahy/sounds/370167/) | shealcudahy | CC0 |
+| `under/moan_4.ogg` | [Underwater Creature](https://freesound.org/people/shealcudahy/sounds/370167/) | shealcudahy | CC0 |
 | `under/groan_1.ogg`, `under/groan_2.ogg` | [Whale Sound made out of door creaking](https://freesound.org/people/McDrok_the_RhythmDoc/sounds/673463/) | McDrok_the_RhythmDoc | CC0 |
 | `under/scream_1.ogg`, `under/scream_2.ogg`, `under/scream_3.ogg`, `under/scream_4.ogg` | [Man Drowning Underwater](https://freesound.org/people/simonjeffery13/sounds/752733/) | simonjeffery13 | CC0 |
 | `under/scream_5.ogg` | [43_Grito_Agua.wav](https://freesound.org/people/Atrius1/sounds/470174/) | Atrius1 | CC0 |
 | `under/drown_1.ogg`, `under/drown_2.ogg`, `under/drown_3.ogg` | [Drowning.wav](https://freesound.org/people/sarson/sounds/144201/) | sarson | CC0 |
 | `under/voices_2.ogg` | [Ghostly Whispers](https://freesound.org/people/dimbark1/sounds/316797/) | dimbark1 | CC0 |
 | `under/bubbles_1.ogg`, `under/bubbles_2.ogg`, `under/bubbles_3.ogg` | [SFX_UnderWater](https://freesound.org/people/Perel/sounds/173439/) | Perel | CC0 |
-| `swim/splash_in_1.ogg` | [5 meters dive.wav](https://freesound.org/people/bruno.auzet/sounds/529794/) | bruno.auzet | CC0 |
-| `swim/splash_in_2.ogg` | [jump into water splash sound.wav](https://freesound.org/people/NIkhill%20Kumar/sounds/320330/) | NIkhill Kumar | CC0 |
 | `swim/surface_1.ogg` | [Splash](https://freesound.org/people/swordofkings128/sounds/398032/) | swordofkings128 | CC0 |
 | `swim/surface_2.ogg` | [water splash- small](https://freesound.org/people/morganveilleux/sounds/390005/) | morganveilleux | CC0 |
 | `swim/stroke_1.ogg`, `swim/stroke_2.ogg`, `swim/stroke_3.ogg`, `swim/stroke_4.ogg` | [G54-26-Person Swimming.wav](https://freesound.org/people/craigsmith/sounds/438845/) | craigsmith | CC0 |
 | `swim/wade_1.ogg`, `swim/wade_2.ogg`, `swim/wade_3.ogg` | [Splashing Footsteps Shallow Water](https://freesound.org/people/ChristopherJngs/sounds/861369/) | ChristopherJngs | CC0 |
 | `swim/gasp_1.ogg`, `swim/gasp_2.ogg`, `swim/cough_1.ogg`, `swim/cough_2.ogg`, `fishing/soul_1.ogg` | [Guy retching water and gasping for air.wav](https://freesound.org/people/Tonsofpaperbrokenpen/sounds/157835/) | Tonsofpaperbrokenpen | CC0 |
-| `fishing/click_1.ogg`, `fishing/click_2.ogg`, `fishing/click_3.ogg` | [Spinning reel.wav](https://freesound.org/people/tosha73/sounds/509902/) | tosha73 | CC0 |
-| `fishing/run_loop.ogg` | [reel.wav](https://freesound.org/people/j1987/sounds/95564/) | j1987 | CC0 |
-| `fishing/cast_1.ogg` | [Casting Fishing Rod for Game Fishing SFX](https://freesound.org/people/el_boss/sounds/853287/) | el_boss | CC0 |
-| `fishing/cast_2.ogg` | [Fishing Rod Cast - Swoosh](https://freesound.org/people/mwchristian95/sounds/725426/) | mwchristian95 | CC0 |
-| `fishing/plop_1.ogg`, `fishing/plop_2.ogg`, `fishing/plop_3.ogg`, `fishing/plop_4.ogg` | [water_splash_10shots.wav](https://freesound.org/people/vibe_crc/sounds/50623/) | vibe_crc | CC0 |
-| `fishing/strain_1.ogg`, `fishing/strain_2.ogg` | [Stretch - Medium](https://freesound.org/people/NearTheAtmoshphere/sounds/676987/) | NearTheAtmoshphere | CC0 |
-| `fishing/snap_1.ogg`, `fishing/snap_2.ogg` | [Guitar string snap or breaks - various sounds](https://freesound.org/people/khenshom/sounds/537084/) | khenshom | CC0 |
-| `fishing/flop_1.ogg`, `fishing/flop_2.ogg` | [Fish Flopping.wav](https://freesound.org/people/RatBird/sounds/570208/) | RatBird | CC0 |
-| `fishing/flop_3.ogg` | [Fish flopping over on sand](https://freesound.org/people/adviseme333/sounds/679389/) | adviseme333 | CC0 |
-| `fishing/wet_1.ogg`, `fishing/wet_2.ogg` | [slime - squishing sounds](https://freesound.org/people/rubberduck9999/sounds/680447/) | rubberduck9999 | CC0 |
-| `fishing/wet_3.ogg` | [squishes.wav](https://freesound.org/people/Eneasz/sounds/216882/) | Eneasz | CC0 |
-| `fishing/soul_2.ogg` | [whispers and screams](https://freesound.org/people/Fyodore/sounds/211872/) | Fyodore | CC0 |
+| `fishing/wind_loop.ogg` | [PRO_Fishing Rod Reel](https://freesound.org/people/Sami_Zadoud/sounds/755837/) | Sami_Zadoud | CC0 |
+| `fishing/run_loop.ogg` | [FishingRod Winding.aif](https://freesound.org/people/esperri/sounds/118973/) | esperri | CC0 |
+| `fishing/click_1.ogg` | [Angel Fly Fish Reel Slow Pull_1.wav](https://freesound.org/people/paulprit/sounds/507076/) | paulprit | CC0 |
+| `fishing/click_2.ogg` | [Angel Fly Fish Reel Slow Wind_1.wav](https://freesound.org/people/paulprit/sounds/507078/) | paulprit | CC0 |
+| `fishing/cast_1.ogg`, `fishing/cast_2.ogg` | [Fishing Rod Swish Swoosh.wav](https://freesound.org/people/Mrthenoronha/sounds/371313/) | Mrthenoronha | CC0 |
+| `fishing/plop_1.ogg` | [Fishing Lure-Sinker Hitting water](https://freesound.org/people/JoelMcDaniel/sounds/849752/) | JoelMcDaniel | CC0 |
+| `fishing/plop_2.ogg` | [Pebbles into a pond.wav](https://freesound.org/people/HenKonen/sounds/682165/) | HenKonen | CC0 |
+| `fishing/plop_3.ogg` | [9_stones_lake.aiff](https://freesound.org/people/helupema/sounds/137752/) | helupema | CC0 |
+| `fishing/splash_1.ogg` | [Fish Splashing Release 2.wav](https://freesound.org/people/paulprit/sounds/507093/) | paulprit | CC0 |
+| `fishing/splash_2.ogg` | [Fish Jumping Splash 2.wav](https://freesound.org/people/paulprit/sounds/507091/) | paulprit | CC0 |
+| `fishing/splash_3.ogg` | [Fish Jumping Splash 1.wav](https://freesound.org/people/paulprit/sounds/507092/) | paulprit | CC0 |
+| `fishing/strain_1.ogg`, `fishing/strain_2.ogg` | [BambooCracking.aif](https://freesound.org/people/klakmart/sounds/108263/) | klakmart | CC0 |
+| `fishing/snap_1.ogg` | [Rope - Quick snatch](https://freesound.org/people/Vrymaa/sounds/802697/) | Vrymaa | CC0 |
+| `fishing/flop_1.ogg`, `fishing/flop_2.ogg`, `fishing/flop_3.ogg` | [fish slaps on snow writhing after caught +unhook metal hook nice.wav](https://freesound.org/people/kyles/sounds/450829/) | kyles | CC0 |
+| `fishing/wet_1.ogg`, `fishing/wet_2.ogg` | [FishFlappingTail.wav](https://freesound.org/people/ramattahatta/sounds/649003/) | ramattahatta | CC0 |
 | `fishing/soul_3.ogg` | [Ghost Woman 3](https://freesound.org/people/ParadiseCheeseburger/sounds/884113/) | ParadiseCheeseburger | CC0 |

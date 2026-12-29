@@ -1,6 +1,6 @@
-// The crawler, from night 3: a pale thing on all fours with long limbs, long black hair and a smile. It
-// doesn't hide like the Hollows: it comes galloping in out of the dark and goes for a door, never a window,
-// and pays no heed to anybody it passes on the way there. It claws off whatever is nailed across it,
+// The crawler, from night 3: a dead-grey woman on all fours, all long limbs and long black hair, with far too
+// wide a smile. It doesn't hide like the Hollows: it comes galloping in out of the dark and goes for a door,
+// never a window, and pays no heed to anybody it passes on the way there. It claws off whatever is nailed across it,
 // rears up against it and picks the lock: scrape, scrape, and now and then its ear to the wood. The bolt
 // creeps back with every scrape: throw it home again and it has to start over. Once the bolt is back (or
 // if it never was across) it eases the door open, slowly, just a little way, and looks in. Then it bursts
@@ -105,7 +105,9 @@ const KEPT = 4;            // seconds you can hold it shut before it goes wild
 const FRENZY = 2;          // times through Frenzy, at a door nobody has bolted, before it pushes again
 const CURRENT = 1.5;       // seconds of Shocked that it hangs there
 const TEARS = 3.4;         // metres a second it's going when that's over
-const SCARED = 4.2;        // ...and once it has got into its stride
+const SCARED = 5.6;        // ...and once it has got into its stride
+const RUNS_OFF = 4.6;      // running away from anything else: always faster than it ever came for you (round.js, speed)
+const GETS_OUT = 1.5;      // ...and indoors, times what it goes in there otherwise
 
 // What goes with its clips at a door, and when: at the lock, at the handle, a hand on the wood.
 const scrape = (c, d) => { c.raked++; c.sfx.play('lock_pick', d.lock, { rate: rand(0.94, 1.08) }); };
@@ -133,7 +135,7 @@ const CUES = {
 // What it's up to at a door with its hands on the lock, from so many seconds into that: then the current gets it.
 const HOLDS = { rear: 1.5, pick: 0, frenzy: 0, rattle: -9, ease: -9, shut: 1.1 };
 // Where its face is, in the model's head bone (the bone sits where the skull meets the neck).
-const FACE_IN_HEAD = new THREE.Vector3(0, 0.165, 0.113);
+const FACE_IN_HEAD = new THREE.Vector3(0, 0.149, 0.09);
 const AT_DOOR = new Set(['toDoor', 'barge', 'claw', 'square', 'rear', 'pick', 'rattle', 'ease', 'shut', 'frenzy', 'burst']);
 const UPRIGHT = new Set(['rear', 'pick', 'rattle', 'ease', 'shut', 'frenzy']); // up against the door
 const LOOKS_AT_YOU = new Set(['emerge', 'chase', 'hunt']);
@@ -170,7 +172,10 @@ export class Crawler extends Climber {
     this.spine = [bone('pelvis'), bone('spine2')];
     this.wired = ['HandR', 'HandL', 'ForearmR', 'head', 'spine3'].map(bone).filter(Boolean);
     this.skin = [];
-    model.scene.traverse((o) => { if (o.isMesh && o.material.emissive) this.skin.push(o.material); });
+    model.scene.traverse((o) => { // (not its hair, and its eyes have a shine of their own)
+      const m = o.isMesh ? o.material : null;
+      if (m?.emissive && !m.emissiveMap && !m.alphaTest) this.skin.push(m);
+    });
   }
 
   /** Where the current runs along it, from its hands up: spots on its body, in the world. */
@@ -467,10 +472,10 @@ export class Crawler extends Climber {
       case 'flinch': this._flinch(dt, ctx); break;
       case 'retreat':
         if (!this.awayTo) this.awayTo = this._treeAway(ctx, this.scared ? this.scared.normal : null);
-        if (ctx.isInside(p)) { this._getOut(dt, ctx, this.awayTo, ctx.speed * INSIDE * 1.2); break; }
+        if (ctx.isInside(p)) { this._getOut(dt, ctx, this.awayTo, ctx.speed * INSIDE * GETS_OUT); break; }
         if (this._lostToSight(ctx)) { this.hide(); break; }
         if (this.scared && (this.wail -= dt) <= 0) { this.wail = rand(2.4, 3.6); this.say('crawler_shriek', { rate: rand(0.95, 1.08) }); }
-        if (this._run(dt, this.awayTo, this.scared ? SCARED : 3.4, ctx)) this.awayTo = this._treeAway(ctx);
+        if (this._run(dt, this.awayTo, this.scared ? SCARED : RUNS_OFF, ctx)) this.awayTo = this._treeAway(ctx);
         break;
     }
     // Bursting in, and thrown off the door, the clip carries it: square to the doorway.

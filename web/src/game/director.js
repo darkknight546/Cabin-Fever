@@ -110,9 +110,9 @@ export class Director {
 
   /** What starts afresh with every new day. */
   _newNight() {
-    this.outages = new Outages(this.clock.night, this.clock.lengthScale);
+    this.outages = new Outages(this.clock);
     this.nextVisit = 4;
-    this.nextVoice = rand(15, 35);
+    this.nextVoice = rand(20, 60);
     this.nextFalseAlarm = rand(15, 25);
     this.crawlerTimer = rand(8, 16);
     this.strayed = null;            // which player the Stilt is following
@@ -127,7 +127,6 @@ export class Director {
   /** This game has just taken over the night from the one that ran it: from how things stand, with plans of its own. */
   resume() {
     const c = this.clock;
-    this.outages = new Outages(c.night, c.lengthScale);
     this.nextVisit = Math.max(this.nextVisit, 6);
     this.empty = 0;
     this.raging = false;
@@ -194,7 +193,7 @@ export class Director {
   _power(dt) {
     const phase = this.clock.phase.id, theirs = this.level.spiders.holds; // (with nobody in the cabin the generator is no use to anyone)
     if (this.powerOn) {
-      if (!theirs && this.outages.update(dt, phase)) this._breakDown();
+      if (!theirs && this.outages.update(dt)) this._breakDown();
       this.flicker = this.powerOn && !theirs && this.outages.stuttering ? 1 : 0;
     }
     if (phase === 'deepnight' && !theirs) {
@@ -204,8 +203,8 @@ export class Director {
         this.nextFalseAlarm = rand(16, 28);
         const doors = crawlerActive(this.clock.night, phase); // (before that nothing out there goes near those)
         const e = pick(this.level.entrances.filter((x) => (x.kind === 'window' || doors) && !this._taken(x)));
-        if (e.door) { e.door.rattle = 1.2; this.ctx.sfx.play('door_rattle', e.center); }
-        else { this.ctx.sfx.play('knock', e.center); for (const b of e.boards) if (b) b.shake = 0.3; }
+        if (e.door) { e.door.rattle = 1.2; this.ctx.sfx.play('door_rattle', e.center, { volume: 1.3 }); }
+        else { this.ctx.sfx.play('knock', e.center, { volume: 1.6 }); for (const b of e.boards) if (b) b.shake = 0.3; }
       }
     }
     this.level.setLamps(this.powerOn, this.flicker);
@@ -214,8 +213,8 @@ export class Director {
   // ---------- voices in the dark ----------
 
   /**
-   * Now and then, late at night, something round the cabin says what one of you has said, in your own voice
-   * (GameSync.mimic). With nobody to copy it only mutters. Every so often it does it again soon after, from
+   * A few times a night, late on, something round the cabin says what one of you has said, in your own voice
+   * (GameSync.mimic). With nobody to copy it only mutters. Now and then it does it again soon after, from
    * somewhere else. There's nothing there to see.
    */
   _voices(dt) {
@@ -224,7 +223,7 @@ export class Director {
     if (this.nextVoice > 0) return;
     const at = this.voiceSpot(), copied = this.ctx.net?.mimic(at);
     if (!copied) this.ctx.sfx.play('voice_outside', at, { volume: 1.6 });
-    this.nextVoice = !copied ? rand(35, 60) : Math.random() < 0.35 ? rand(4, 8) : rand(20, 45);
+    this.nextVoice = copied && Math.random() < 0.2 ? rand(4, 8) : rand(60, 130);
   }
 
   /**

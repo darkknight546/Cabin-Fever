@@ -35,7 +35,7 @@ export const HOLLOW = {
   legs: [['ThighL', 'ShinL', 'FootL', ['Toe1aL', 'Toe0aL', 'Toe2aL']], ['ThighR', 'ShinR', 'FootR', ['Toe1aR', 'Toe0aR', 'Toe2aR']]],
   neck: ['neck2', 'neck4', 'head'], look: { side: 1.1, up: 0.5, time: 0.4 }, face: [0, 0.11, 0.13],
   feet: { lift: 0.13, speed: 1.3 },
-  height: 1.73, hips: 0.89, girth: 0.24, room: 0.38, stoop: 0.35, step: { volume: 0.6, rate: 1.1 },
+  height: 1.73, hips: 0.89, girth: 0.24, room: 0.38, stoop: 0.35, step: { volume: 1, rate: 1.1 },
   climb: {
     pose: ['Flee', 0.1], spine: ['pelvis', 'spine1', 'spine2', 'spine3', 'spine4', 'spine5', 'spine6'],
     hangs: ['HairB0_1', 'HairB1_1', 'HairB2_1', 'HairB3_1', 'HairSL_1', 'HairSR_1'],

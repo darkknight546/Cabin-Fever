@@ -66,18 +66,46 @@ test('the day is long: longer than any part of the night, and you have it to you
 
 test('the lights only fail once it is dark, stutter first, and stay on a while once they are back', () => {
   for (let night = 1; night <= nightsIn(1); night++) {
-    const power = new Outages(night, 1, () => 0.5);
-    for (let i = 0; i < 400; i++) assert.equal(power.update(1, i < 300 ? 'day' : 'dusk'), false, 'never by day');
+    const clock = new RoundClock(1, night), power = new Outages(clock, () => 0.5);
+    for (const phase of ['day', 'dusk']) {
+      clock.skipTo(phase);
+      for (let i = 0; i < 200; i++) assert.equal(power.update(1), false, 'never by day');
+    }
     assert.equal(power.stuttering, false);
     let t = 0, stuttered = false;
-    const phase = tuning(night).outage;
-    while (!power.update(0.5, phase)) { t += 0.5; stuttered ||= power.stuttering; assert.ok(t < 60, `the lights go out on night ${night}`); }
+    clock.skipTo(tuning(night).outage);
+    while (!power.update(0.5)) { t += 0.5; stuttered ||= power.stuttering; assert.ok(t < 60, `the lights go out on night ${night}`); }
     assert.ok(stuttered, 'with a warning');
     power.restored();
-    for (let i = 0; i < 80; i++) assert.equal(power.update(1, phase), false, 'the generator is good for more than a minute');
+    for (let i = 0; i < 74; i++) assert.equal(power.update(1), false, 'the generator is good for more than a minute');
   }
-  const short = new Outages(1, 0.5, () => 0.5), full = new Outages(1, 1, () => 0.5);
+  const [short, full] = [0.5, 1].map((length) => new Outages(new RoundClock(length), () => 0.5));
   assert.ok(short.timer < full.timer, 'sooner in a short night');
+});
+
+test('the generator gives up two or three times a night at most, however quick or slow you are with it', () => {
+  let s = 3;
+  const chance = () => (s = (s * 16807) % 2147483647) / 2147483647, DT = 0.25;
+  for (const length of [1, 0.5]) for (let night = 1; night <= nightsIn(length); night++) {
+    const usual = new Map(); // how often in a night, when it takes somebody a minute
+    for (let go = 0; go < 240; go++) {
+      const clock = new RoundClock(length, night), power = new Outages(clock, chance), takes = [2, 20, 60, 130][go % 4];
+      clock.skipTo('nightfall');
+      let times = 0, on = 0, off = 0; // seconds that it has been running, and until it does again
+      while (clock.update(DT)?.id !== 'sunrise') {
+        if (off > 0) { off -= DT; on = 0; if (off <= 0) power.restored(); continue; }
+        on += DT;
+        if (!power.update(DT)) continue;
+        if (++times > 1) assert.ok(on >= 75, `night ${night}: again after ${on} s`);
+        assert.ok(clock.nightLeft > 29, 'never when there is no time left to do anything about it');
+        off = takes;
+      }
+      assert.ok(times >= 1 && times <= (night < 5 ? 2 : 3), `night ${night}: ${times} times, ${takes} s each`);
+      if (off <= 0) assert.equal(power.stuttering, false, 'the last one is the last one');
+      if (takes === 60) usual.set(times, (usual.get(times) ?? 0) + 1);
+    }
+    if (length === 1 && night >= 5) assert.ok(usual.get(2) > usual.get(3) && usual.get(3) > 5, `mostly twice, now and then three times: ${[...usual]}`);
+  }
 });
 
 test('the crawler only comes from night 3, and never by day, at dusk or sunrise', () => {

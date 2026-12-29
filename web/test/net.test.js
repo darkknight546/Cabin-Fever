@@ -9,6 +9,7 @@ import { CabinMirror, ANIMS, CREATURE_STATES } from '../src/net/cabin-sync.js';
 import { NetSession, PROTOCOL } from '../src/net/session.js';
 import { LoopbackHub } from '../src/net/transport-loopback.js';
 import { GameSync, cleanSeed } from '../src/net/sync.js';
+import { Outages } from '../src/game/round.js';
 import { RemotePlayers } from '../src/net/remote-players.js';
 import { CollisionWorld, BoxCollider, segmentBlocked } from '../src/collision.js';
 import { wallBetween } from '../src/net/occlusion.js';
@@ -250,8 +251,9 @@ class FakeCabin extends FakeLevel {
     this.spiders = { told: [0], hears(told) { this.told = told; }, update() {} };
     this.flashlight = { slot: null, charge: 1, mine: false, clampTo(e) { this.slot = { entrance: e }; }, unclamp() { this.slot = null; }, goOff: does('goOff') };
     this.power = true;
+    const clock = { index: 3, timeInPhase: 1, state: 'running', lostReason: '', night, lengthScale: 1, phase: { id: 'midnight' } };
     this.director = {
-      clock: { index: 3, timeInPhase: 1, state: 'running', lostReason: '', night, lengthScale: 1, phase: { id: 'midnight' } },
+      clock, outages: new Outages(clock),
       powerOn: true, flicker: 0, endTimer: -1, sunriseT: 0, time: 0, out: new Set(), creatures: [], crawler: { holds: () => this.caught, leansOn: () => false, breaksIn: () => false },
       restorePower: does('restorePower'), drowned: does('drowned'), flashed: does('flashed'), resume: does('resume'), living: () => [], _applyLook() {}, _ambience() {},
     };
@@ -780,7 +782,7 @@ test("what's packed away isn't there on any headset, and turns up where it is wh
   assert.ok(near(theirs.object.position.x, 30, 0.01) && near(theirs.object.position.z, -40, 0.01), `${theirs.object.position.toArray()}`);
 });
 
-test('the crates, the stove, the freezer, the flashlight and who is dead: every headset has them as the host does', async () => {
+test('the crates, the stove, the freezer, the flashlight, who is dead and how the generator is doing: every headset has them as the host does', async () => {
   const { h, g, clock, step } = await twoInTheCabin();
   h.crates.mask = 0b100101;
   h.fish.looks = [-1, 37];
@@ -792,6 +794,7 @@ test('the crates, the stove, the freezer, the flashlight and who is dead: every 
   h.flashlight.charge = 0.25;
   h.entrances[1].door.picked = 0.5;
   h.director.out.add('birch');
+  Object.assign(h.director.outages, { left: 3, timer: 42.5 }); // (three times more tonight, the next in 42.5 s)
   await step(4);
   assert.equal(g.crates.mask, 0b100101);
   assert.deepEqual(g.fish.looks, [-1, 37]);
@@ -801,6 +804,7 @@ test('the crates, the stove, the freezer, the flashlight and who is dead: every 
   assert.equal(g.flashlight.charge, 0.25);
   assert.equal(g.entrances[1].door.picked, 0.5);
   assert.deepEqual([...g.director.out], ['birch']);
+  assert.deepEqual(g.director.outages.told, [3, 42500]);
   h.flashlight.slot = null;
   h.director.out.clear();
   clock.t += 2000;
