@@ -14,6 +14,7 @@ import { Crawler, CRAWLER, easedOpen, easedFor } from '../src/game/crawler.js';
 import { Director } from '../src/game/director.js';
 import { Entrance } from '../src/game/barricade.js';
 import { FloorMap, Ways, inBox } from '../src/game/nav.js';
+import { NIGHT_TUNING } from '../src/game/round.js';
 import { ANIMS, CREATURE_STATES } from '../src/net/cabin-sync.js';
 import { seeded } from '../src/levels/build.js';
 
@@ -530,8 +531,26 @@ test('sent after somebody, the crawler is nowhere near when it sets out, and let
   assert.equal(ctx.dead, me);
 });
 
+test('driven off, the crawler is faster than it ever was when it came', () => {
+  for (const { speed } of NIGHT_TUNING) {
+    const { level, sfx, ctx, me } = night(), crawler = new Crawler(level, sfx), fast = {};
+    ctx.mayChase = () => true;
+    ctx.speed = speed;
+    me.pos.set(0, 0.7, 9);
+    crawler._comeFrom({ x: 0, z: 34 }, me.pos);
+    crawler._chase(me);
+    run(crawler, ctx, 40, () => {
+      fast[crawler.state] = Math.max(fast[crawler.state] ?? 0, crawler.steer.speed);
+      if (crawler.state === 'chase' && apart(crawler, me) < 3) assert.ok(crawler.hit());
+      return !crawler.busy;
+    }, { fastest: 4.8 });
+    assert.equal(crawler.state, 'away');
+    assert.ok(fast.retreat > fast.chase, `it comes at ${fast.chase.toFixed(1)} m/s and goes at ${fast.retreat.toFixed(1)}`);
+  }
+});
+
 /** Send the crawler to a door, from near by, and put `each` to what it does. The states it goes through, in order. */
-function raid({ level, sfx, ctx, me }, door, seconds, each) {
+function raid({ level, sfx, ctx, me }, door, seconds, each, limits) {
   const crawler = new Crawler(level, sfx), states = [];
   me.pos.set(-1.5, 0.7, 0);
   crawler.raid(door);
@@ -539,7 +558,7 @@ function raid({ level, sfx, ctx, me }, door, seconds, each) {
     if (states[states.length - 1] !== crawler.state) states.push(crawler.state);
     assert.ok(!crawler.entrance || crawler.entrance.kind === 'door', 'it never tries a window');
     return each(crawler, states) || ctx.dead;
-  });
+  }, limits);
   return { crawler, states };
 }
 
@@ -676,10 +695,10 @@ test('the current, through the lock: it hangs there, is thrown off, and runs for
       fast = Math.max(fast, c.gauge.speed);
     }
     return !c.busy;
-  });
+  }, { fastest: 5.8 });
   assert.deepEqual(states, ['toDoor', 'square', 'rear', 'pick', 'shocked', 'retreat', 'away']);
   assert.ok(Math.abs(at.x - (lock.x - 0.2)) < 0.01);
-  assert.ok(fast > CRAWLER.gaits.Run, `at ${fast.toFixed(1)} m/s`);
+  assert.ok(fast > Math.max(...NIGHT_TUNING.map((k) => k.speed)), `at ${fast.toFixed(1)} m/s`);
   assert.equal(heard[0], 'crawler_screech');
   assert.ok(heard.includes('crawler_shriek'), 'screeching as it goes');
   assert.ok(!crawler.gotIn && !ctx.dead && front.model.locked);
@@ -713,7 +732,7 @@ test('a game that takes over the night while the current is in it lets it run', 
   heir.resume();
   assert.equal(heir.state, 'retreat');
   assert.equal(heir.scared, front);
-  run(heir, ctx, 40, () => !heir.busy);
+  run(heir, ctx, 40, () => !heir.busy, { fastest: 5.8 });
   assert.equal(heir.state, 'away');
 });
 

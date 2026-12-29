@@ -35,3 +35,8 @@ lake/Drowned.png), by `cabin-fever-web/source/lake/`: nobody real, all four of t
 kinds of fish (assets/props/fish_*, lake/fish/), by `cabin-fever-web/source/lake/fish/`: every face in them is made up too.
 The spiders in the attic, their doll's heads (assets/models/spider.*) and their webs (cabin/Web.png) are drawn and modelled
 from nothing by `cabin-fever-web/source/spiders/`: no photographs, and nobody's doll.
+
+The crawler (assets/models/crawler.*) is our own model, built by `ps1-horror/source/creatures/crawler3/`. Her bones and moves
+are ours, and her skin, hair, eyes and dress are painted from nothing: no photographs. Under all the sculpting is the
+[MakeHuman](https://static.makehumancommunity.org/about/license.html) base mesh with some of its morph targets, whose authors have
+put them in the public domain (CC0); nothing of that program's code is in here. She is nobody real, and nothing in her was taken from another game.
