@@ -101,18 +101,21 @@ scene.add(sky);
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.computeVertexNormals();
   scene.add(new THREE.Mesh(g, PS1.material({ map: tex('ForestFloor.png', size / 1.5, size / 1.5, { anisotropy: 4 }), vertexColors: true })));
-  // Packed dirt in front of the cabin.
-  const dirt = new THREE.Mesh(new THREE.CircleGeometry(6.5, 24).rotateX(-Math.PI / 2),
-    PS1.material({ map: tex('camp/Dirt.png', 8, 8), transparent: true, opacity: 0.85, depthWrite: false }));
-  dirt.position.set(0.3, 0.01, 4.2);
-  scene.add(dirt);
 }
 
 // ---------------------------------------------------------------- the cabin
-const HX = 3.2, HZ = 2.6;          // half width (x) and half depth (z)
-const R = 0.17, S = 0.3, ROWS = 9;  // log radius, row spacing, rows
+// The game's cabin (web/src/levels/cabin-build.js): ten metres of logs by eight, eleven logs high under
+// a 30 degree shingled roof, a porch all along the front under a tin roof, a railing with a gap at the
+// door, and the stone chimney on the left gable. Its own frame is the game's: the front is +Z and the
+// middle of the room is 0, 0. Where it stands in the shot is up to the layout (render.mjs).
+const HX = 5, HZ = 4;                // half width (x) and half depth (z), to the middle of the logs
+const R = 0.13, S = 0.26, ROWS = 11; // log radius, row spacing, rows
 const WALL_H = R + (ROWS - 1) * S + R;
-const OVER = 0.38;                  // logs stick out past the corners
+const OVER = 0.24;                   // logs stick out past the corners
+const OUT_X = HX + R, OUT_Z = HZ + R; // outer faces
+const PITCH = Math.PI / 6;
+const RIDGE = WALL_H + Math.tan(PITCH) * OUT_Z;
+const DOOR_X = 1.2;
 const cabin = new THREE.Group();
 scene.add(cabin);
 
@@ -131,12 +134,13 @@ function log(axis, length, x, y, z) {
   m.rotation[axis === 'x' ? 'x' : 'z'] = rnd() * 6.28;
   cabin.add(m);
 }
-// Openings: [wall, centre along the wall, width, bottom, top]
+// Openings, where the game has them: [wall, centre along the wall, width, bottom, top]
 const OPENINGS = [
-  ['front', -1.75, 1.0, 0.95, 1.9],
-  ['front', 1.0, 1.05, 0, 2.15],
-  ['left', 0.2, 1.0, 0.95, 1.9],
-  ['back', 1.2, 1.0, 0.95, 1.9],
+  ['front', -2.4, 0.9, 0.8, 1.72],
+  ['front', DOOR_X, 1.05, 0, 2.15],
+  ['left', 0.4, 0.9, 0.8, 1.72],
+  ['right', 0.2, 0.9, 0.8, 1.72],
+  ['back', 2.2, 0.9, 0.8, 1.72],
 ];
 function wall(name, axis, fixed, half, rowOffset) {
   for (let i = 0; i < ROWS; i++) {
@@ -160,69 +164,93 @@ wall('back', 'x', -HZ, HX, 0);
 wall('left', 'z', -HX, HZ, S / 2);
 wall('right', 'z', HX, HZ, S / 2);
 // Gables: shorter and shorter logs up to the ridge, on the side walls.
-const RISE = 1.7;
-for (let y = WALL_H + S / 2; y < WALL_H + RISE - 0.1; y += S) {
-  const half = (HZ + 0.1) * (1 - (y - WALL_H) / RISE);
+for (let y = WALL_H + S / 2; y < RIDGE - 0.1; y += S) {
+  const half = OUT_Z * (1 - (y - WALL_H) / (RIDGE - WALL_H));
   log('z', half * 2, -HX, y, 0);
   log('z', half * 2, HX, y, 0);
 }
 // Roof: two slopes of shakes, with a ridge log.
 {
-  const eave = HZ + 0.7, run = eave, len = Math.hypot(run, RISE + 0.15), width = HX * 2 + 1.3;
+  const eave = OUT_Z + 0.45, drop = Math.tan(PITCH) * eave, len = eave / Math.cos(PITCH), width = (OUT_X + 0.35) * 2;
   const shakes = tex('cabin/RoofShingles.png', width / 1.5, len / 1.5);
   for (const s of [1, -1]) {
-    const g = new THREE.BoxGeometry(width, 0.09, len);
+    const g = new THREE.BoxGeometry(width, 0.16, len);
     const uv = g.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setY(i, s > 0 ? 1 - uv.getY(i) : uv.getY(i));
     const roof = new THREE.Mesh(g, PS1.material({ map: shakes, color: 0xb8b0a4 }));
-    const ang = Math.atan2(RISE + 0.15, run);
-    roof.position.set(0, WALL_H + (RISE + 0.15) / 2 - 0.08, s * run / 2);
-    roof.rotation.x = s * ang;
+    roof.position.set(0, RIDGE + 0.08 - drop / 2, s * eave / 2);
+    roof.rotation.x = s * PITCH;
     cabin.add(roof);
   }
-  log('x', width + 0.1, 0, WALL_H + RISE + 0.12, 0);
+  log('x', width + 0.1, 0, RIDGE + 0.12, 0);
 }
-// Chimney of river stone on the right wall.
+// Chimney of river stone on the left gable.
 {
-  const h = WALL_H + RISE + 1.1;
-  const m = new THREE.Mesh(new THREE.BoxGeometry(1.0, h, 1.1), PS1.material({ map: tex('cabin/Stone.png', 1, h) }));
-  m.position.set(HX + 0.55, h / 2, -0.7);
+  const h = 5.75;
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.9, h, 1.1), PS1.material({ map: tex('cabin/Stone.png', 1, h) }));
+  m.position.set(-OUT_X - 0.3, h / 2, 2.1);
   cabin.add(m);
 }
-// Porch deck and step.
+// The porch along the front: a low deck, posts, a railing with a gap at the door, a tin roof.
 {
-  const boards = PS1.material({ map: tex('cabin/FloorBoards.png', 1, 4), color: 0x9a8a74 });
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(HX * 2 + 0.6, 0.22, 1.7), boards);
-  deck.position.set(0, 0.11, HZ + 0.95);
+  const z0 = OUT_Z, z1 = OUT_Z + 1.75, x0 = -OUT_X - 0.25, x1 = OUT_X + 0.25, postZ = z1 - 0.15;
+  const gap = [DOOR_X - 1.18, DOOR_X + 1.18];
+  const posts = [x0 + 0.12, -3.55, -1.25, ...gap, 3.82, x1 - 0.12];
+  const boards = PS1.material({ map: tex('cabin/FloorBoards.png', (x1 - x0) / 2, 1), color: 0x9a8a74 });
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.14, z1 - z0), boards);
+  deck.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
   cabin.add(deck);
-  const step = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.5), boards);
-  step.position.set(1.0, 0.06, HZ + 2.05);
-  cabin.add(step);
+  const roofIn = WALL_H - 0.32, roofOut = WALL_H - 0.6;
+  const wood = PS1.material({ map: tex('cabin/DoorWood.png', 0.25, 2), color: 0x9a8a78 });
+  const stick = (w, h, d, x, y, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wood);
+    m.position.set(x, y, z);
+    cabin.add(m);
+  };
+  for (const x of posts) stick(0.15, roofOut, 0.15, x, roofOut / 2, postZ);
+  stick(x1 - x0, 0.15, 0.15, (x0 + x1) / 2, roofOut - 0.075, postZ);
+  // The railing between the posts, but not across the gap at the door.
+  for (let i = 0; i + 1 < posts.length; i++) {
+    const a = posts[i] + 0.075, b = posts[i + 1] - 0.075;
+    if (Math.abs(posts[i] - gap[0]) < 1e-6) continue;
+    stick(b - a, 0.07, 0.07, (a + b) / 2, 0.92, postZ);
+    stick(b - a, 0.05, 0.05, (a + b) / 2, 0.16, postZ);
+    for (let x = a + 0.1; x < b - 0.04; x += 0.12) stick(0.035, 0.74, 0.035, x, 0.54, postZ);
+  }
+  // Its tin roof, from just under the eaves down to the front edge.
+  const depth = z1 + 0.25 - z0, fall = roofIn - roofOut;
+  const tin = new THREE.Mesh(new THREE.BoxGeometry(2 * (x1 + 0.15), 0.055, Math.hypot(depth, fall)),
+    PS1.material({ map: tex('cabin/RoofTin.png', (x1 + 0.15) * 2 / 1.5, 1), color: 0x9c968c }));
+  tin.position.set(0, (roofIn + roofOut) / 2 + 0.03, z0 + depth / 2);
+  tin.rotation.x = Math.atan2(fall, depth);
+  cabin.add(tin);
 }
-// Interior, seen through the window and the open door: a warm, lit room.
+// Interior, seen through the windows and the open door: a warm, lit room.
 {
-  const w = HX * 2 - 0.46, d = HZ * 2 - 0.46, h = WALL_H;
+  const w = (HX - R) * 2 - 0.1, d = (HZ - R) * 2 - 0.1, h = WALL_H;
   const inner = PS1.material({ map: tex('cabin/LogWall.png', 1, 3), color: 0xd9a87a, side: THREE.BackSide });
-  const floor = PS1.material({ map: tex('cabin/FloorBoards.png', 3, 3), color: 0xd0a070, side: THREE.BackSide });
+  const floor = PS1.material({ map: tex('cabin/FloorBoards.png', 4, 4), color: 0xd0a070, side: THREE.BackSide });
   const room = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [inner, inner, inner, floor, inner, inner]);
   room.position.y = h / 2 + 0.01;
   cabin.add(room);
-  const lamp = new THREE.PointLight(0xffa04a, 14, 4.2, 2);
-  lamp.position.set(-0.6, 1.9, 0.2);
-  cabin.add(lamp);
-  // A table and a hanging lantern for the eye to land on through the door.
+  for (const [x, z] of [[-2.4, 2.4], [DOOR_X - 0.4, 2.2], [-4.0, 0.4]]) {
+    const lamp = new THREE.PointLight(0xffa04a, 14, 4.6, 2);
+    lamp.position.set(x, 1.9, z);
+    cabin.add(lamp);
+  }
+  // A table and a candle on it for the eye to land on through the door.
   const table = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.8), PS1.material({ map: tex('Planks.png', 1, 0.5), color: 0x8a6440 }));
-  table.position.set(0.4, 0.78, 0.6);
+  table.position.set(DOOR_X + 0.4, 0.78, 1.8);
   cabin.add(table);
   const flame = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.14), new THREE.MeshBasicMaterial({ color: 0xffc070, fog: false }));
-  flame.position.set(0.4, 0.95, 0.6);
+  flame.position.set(DOOR_X + 0.4, 0.95, 1.8);
   cabin.add(flame);
 }
-// Window frames with lit curtains, and warm light spilling out of each opening.
+// Window frames with lit curtains, and warm light spilling out of each one.
 function windowAt(x, z, rotY) {
   const g = new THREE.Group();
   const frameMat = PS1.material({ map: tex('cabin/WindowFrame.png', 1, 1), color: 0xcfc6b6 });
-  const W = 1.0, H = 0.95, t = 0.09;
+  const W = 0.9, H = 0.92, t = 0.08;
   const bars = [[W + t * 2, t, 0, H / 2 + t / 2], [W + t * 2, t, 0, -H / 2 - t / 2], [t, H, -W / 2 - t / 2, 0], [t, H, W / 2 + t / 2, 0], [0.05, H, 0, 0], [W, 0.05, 0, 0.08]];
   for (const [bw, bh, bx, by] of bars) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.12), frameMat);
@@ -231,47 +259,63 @@ function windowAt(x, z, rotY) {
   }
   const curtain = PS1.material({ map: tex('cabin/Curtain.png', 1, 1), color: 0xffd9a8, emissive: 0x5a2a08, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
-    const c = new THREE.Mesh(new THREE.PlaneGeometry(0.34, H), curtain);
-    c.position.set(s * (W / 2 - 0.17), 0, -0.16);
+    const c = new THREE.Mesh(new THREE.PlaneGeometry(0.3, H), curtain);
+    c.position.set(s * (W / 2 - 0.15), 0, -0.16);
     g.add(c);
   }
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ color: 0xff9a40, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
   glass.position.z = -0.02;
   g.add(glass);
-  g.position.set(x, 1.425, z);
+  g.position.set(x, 1.26, z);
   g.rotation.y = rotY;
   cabin.add(g);
   const spill = new THREE.SpotLight(0xff9440, 22, 9, Math.PI / 3.2, 0.7, 1.5);
   const out = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
-  spill.position.set(x - out.x * 0.4, 1.7, z - out.z * 0.4);
+  spill.position.set(x - out.x * 0.4, 1.6, z - out.z * 0.4);
   spill.target.position.set(x + out.x * 3, 0, z + out.z * 3);
   cabin.add(spill, spill.target);
 }
-windowAt(-1.75, HZ + 0.02, 0);
-windowAt(-HX - 0.02, 0.2, -Math.PI / 2);
+windowAt(-2.4, HZ + 0.02, 0);
+windowAt(-HX - 0.02, 0.4, -Math.PI / 2);
 // The front door, standing open a hand's width, light leaking around it.
 {
   const doorMat = PS1.material({ map: tex('cabin/DoorWood.png', 1, 1) });
   const door = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.1, 0.07), doorMat);
   door.geometry.translate(0.5, 1.05, 0);
   const hinge = new THREE.Group();
-  hinge.position.set(1.0 - 0.52, 0.22, HZ - 0.05);
+  hinge.position.set(DOOR_X - 0.52, 0.07, HZ - 0.05);
   hinge.rotation.y = 0.5;
   hinge.add(door);
   cabin.add(hinge);
   const spill = new THREE.SpotLight(0xffa050, 40, 12, Math.PI / 4, 0.6, 1.4);
-  spill.position.set(1.15, 2.0, HZ - 0.6);
-  spill.target.position.set(1.6, 0, HZ + 5);
+  spill.position.set(DOOR_X + 0.15, 2.0, HZ - 0.6);
+  spill.target.position.set(DOOR_X + 0.6, 0, HZ + 5);
   cabin.add(spill, spill.target);
-  // Porch lantern by the door.
+  // The lantern on the wall by the door.
   const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.16), new THREE.MeshBasicMaterial({ color: 0xffb860, fog: false }));
-  lantern.position.set(1.85, 2.05, HZ + 0.25);
+  lantern.position.set(DOOR_X + 0.85, 2.0, OUT_Z + 0.12);
   cabin.add(lantern);
   const ll = new THREE.PointLight(0xff9a48, 6, 7, 1.6);
   ll.position.copy(lantern.position).add(new THREE.Vector3(0, 0, 0.25));
   cabin.add(ll);
 }
+// Packed dirt in front of the porch.
+{
+  const dirt = new THREE.Mesh(new THREE.CircleGeometry(6.5, 24).rotateX(-Math.PI / 2),
+    PS1.material({ map: tex('camp/Dirt.png', 8, 8), transparent: true, opacity: 0.85, depthWrite: false }));
+  dirt.position.set(DOOR_X - 0.6, 0.01, OUT_Z + 3.2);
+  cabin.add(dirt);
+}
 cabin.rotation.y = 0.18;
+/** World (x, z) to the cabin's own frame, to keep plants and trees out of it. */
+function toCabin(x, z) {
+  const dx = x - cabin.position.x, dz = z - cabin.position.z, c = Math.cos(cabin.rotation.y), s = Math.sin(cabin.rotation.y);
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+const inCabinYard = (x, z, spare) => {
+  const [lx, lz] = toCabin(x, z);
+  return Math.abs(lx) < OUT_X + 0.5 + spare && lz > -OUT_Z - 0.5 - spare && lz < OUT_Z + 2.2 + spare;
+};
 
 // ---------------------------------------------------------------- forest
 const atlas = PS1.texture(tl.load(KIT + 'textures/ForestAtlas.png'));
@@ -341,6 +385,11 @@ let built = false;
 function build(layout) {
   if (built) return;
   built = true;
+  if (layout.cabin) {
+    cabin.position.set(layout.cabin.x, 0, layout.cabin.z);
+    cabin.rotation.y = layout.cabin.rot;
+    cabin.updateMatrixWorld(true);
+  }
   forest = new THREE.Group();
   scene.add(forest);
   const [cx, , cz] = layout.cam;
@@ -351,7 +400,7 @@ function build(layout) {
     const a = rnd() * Math.PI * 2, d = 10 + Math.pow(rnd(), 0.8) * 70;
     const x = Math.cos(a) * d, z = Math.sin(a) * d + 1;
     if (distToSegment(x, z, cx, cz, 0, 1) < 4.5) continue;
-    if (Math.hypot(x - cx, z - cz) < 7.5) continue;
+    if (Math.hypot(x - cx, z - cz) < 7.5 || inCabinYard(x, z, 1.5)) continue;
     const kind = trees[Math.floor(rnd() * trees.length)];
     lists[kind].push([x, z, range(0.8, 1.25), rnd() * 6.28]);
   }
@@ -360,12 +409,15 @@ function build(layout) {
   for (let i = 0; i < 2600; i++) {
     const a = rnd() * Math.PI * 2, d = 4 + Math.pow(rnd(), 0.7) * 40;
     const x = Math.cos(a) * d, z = Math.sin(a) * d + 2;
-    if (Math.hypot(x - 0.3, z - 4.2) < 6) continue;
+    if (inCabinYard(x, z, 0.3) || Math.hypot(x - 0.3, z - 4.2) < 6) continue;
+    { const [lx, lz] = toCabin(x, z); if (Math.hypot(lx - (DOOR_X - 0.6), lz - (OUT_Z + 3.2)) < 6) continue; }
     const fromCam = Math.hypot(x - cx, z - cz);
     const kind = small[Math.floor(rnd() * small.length)];
     // Keep the near ground open: only low plants close to the camera, no bushes in the view.
     if (fromCam < (kind.startsWith('bush') ? 12 : 3.5)) continue;
     if (kind.startsWith('bush') && distToSegment(x, z, cx, cz, 0, 1) < 6) continue;
+    // Nothing between you and a Hollow.
+    if ((layout.hollows || []).some(([hx, hz]) => distToSegment(x, z, cx, cz, hx, hz) < 1.4)) continue;
     lists[kind].push([x, z, range(0.7, 1.2), rnd() * 6.28]);
   }
   for (const [kind, x, z, s, r] of layout.extras || []) lists[kind].push([x, z, s, r]);

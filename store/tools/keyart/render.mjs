@@ -48,11 +48,18 @@ function at(bearing, dist, y = 0) {
   return [CAM[0] + Math.sin(a) * dist, y, CAM[2] + Math.cos(a) * dist];
 }
 // Looking from CAM towards the origin, "left" turns the direction counter-clockwise seen from above.
+// The cabin (the game's, 10 m long since it grew): turned a little to the camera, set back and to the
+// right so its long porch runs out of the right of the frame. onCabin() turns a spot in its own frame
+// (front +Z, the middle of the room 0, 0) into one in the shot.
+const CABIN = (() => { const rot = 0.18, x = 1.8, z = -1.7; return { rot, x: x * Math.cos(rot) + z * Math.sin(rot), z: -x * Math.sin(rot) + z * Math.cos(rot) }; })();
+const onCabin = (x, z) => [CABIN.x + x * Math.cos(CABIN.rot) + z * Math.sin(CABIN.rot), CABIN.z - x * Math.sin(CABIN.rot) + z * Math.cos(CABIN.rot)];
 const trunk = at(-20.5, 3.5);
-const hollow = at(-15.2, 4.6);
+const hollow = at(-12.5, 4.6);
 const watcher = at(24, 19);
+const porch = onCabin(-1.9, 4.7), porchFace = onCabin(-4.5, 9);
 const layout = {
   cam: CAM,
+  cabin: CABIN,
   extras: [
     ['fern_a', ...at(-8, 2.6).filter((_, i) => i !== 1), 1.1, 1.0],
     ['fern_b', ...at(14, 3.1).filter((_, i) => i !== 1), 1.0, 2.0],
@@ -63,9 +70,9 @@ const layout = {
   hollows: [
     // x, z, face x, face z, clip, time, scale
     // Peeking out from behind the tree, mirrored so it leans out towards the cabin.
-    [hollow[0], hollow[2], CAM[0], CAM[2], 'Peek', 1.5, -1.0],
+    [hollow[0], hollow[2], CAM[0], CAM[2], 'Peek', 1.6, -1.0],
     // At the front window, half turned towards you.
-    [-1.0, 4.3, -3.4, 7.2, 'Idle', 2.0, 1.0],
+    [porch[0], porch[1], porchFace[0], porchFace[1], 'Idle', 2.0, 1.0],
     // Far off at the edge of the trees, watching.
     [watcher[0], watcher[2], CAM[0], CAM[2], 'Idle', 0.5, 1.0],
   ],
@@ -93,8 +100,8 @@ const SHOTS = [
   shot('cover-landscape', 2560, 1440, 50, -9, 6, 22, 24),
   shot('cover-square', 1440, 1440, 58, -9, 7, 17, 19),
   shot('cover-portrait', 1008, 1440, 66, -4, 9, 15, 19),
-  shot('hero', 3000, 900, 28, -9, 5, 26, 11),
-  shot('mini-landscape', 1080, 360, 30, -9, 5, 26, 12),
+  shot('hero', 3000, 900, 28, -9, 1.5, 26, 11),
+  shot('mini-landscape', 1080, 360, 30, -9, 1.5, 26, 12),
 ].filter((s) => !only?.length || only.includes(s.name));
 
 // ---------------------------------------------------------------- server
