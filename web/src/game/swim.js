@@ -235,16 +235,16 @@ export class Swim {
 
   _hear(dt, wet, deep) {
     const { player, sfx } = this.level.ctx, eye = player.headPos, { next, dread } = this;
-    this._level('under_deep', wet ? 0.9 : 0);
-    this._level('under_rumble', wet ? 0.35 + 0.65 * max(dread, smooth(WATER - eye.y, 1, 5)) : 0);
-    this._level('under_heart', this.under && !player.watching ? 1.1 * smooth(max(1 - this.air, dread * 0.6), 0.4, 0.9) : 0);
+    this._level('under_deep', wet ? 0.5 : 0);
+    this._level('under_rumble', wet ? 0.3 + 0.4 * max(dread, smooth(WATER - eye.y, 1, 5)) : 0);
+    this._level('under_heart', this.under && !player.watching ? 0.85 * smooth(max(1 - this.air, dread * 0.6), 0.4, 0.9) : 0);
     if (!this.under || (next.voice -= dt) > 0) return;
     next.voice = rand(2.6, 6.5) * (1 - 0.55 * dread);
     // Somewhere round you, and mostly below: further off at first, and then nearer and nearer.
     const a = random() * 2 * PI, r = rand(4, 11) * (1 - 0.6 * dread), p = random();
     const name = p < 0.26 ? 'under_moan' : p < 0.42 ? 'under_chain' : p < 0.56 ? 'under_groan' : p < 0.7 + 0.1 * dread ? 'under_voices'
       : dread < 0.35 ? 'under_moan' : random() < 0.7 ? 'under_scream' : 'under_drown';
-    sfx.play(name, _v.set(eye.x + cos(a) * r, max(WATER - deep, eye.y - rand(0, 3)), eye.z + sin(a) * r), { wet: true, near: 3, volume: 0.65 + 0.5 * dread, rate: rand(0.82, 1.08) });
+    sfx.play(name, _v.set(eye.x + cos(a) * r, max(WATER - deep, eye.y - rand(0, 3)), eye.z + sin(a) * r), { wet: true, near: 4, volume: 0.8 + 0.5 * dread, rate: rand(0.82, 1.08) });
   }
 
   /** How loud a sound that goes on all the time is, down there. (Only told when it changes.) */
