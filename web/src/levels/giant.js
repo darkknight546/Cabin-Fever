@@ -385,7 +385,7 @@ export class Giant {
         uniform vec3 uFog; uniform vec4 uMood; varying float vA;
         void main() {
           if ( vA <= 0.0 ) discard;
-          gl_FragColor = vec4( uFog * 1.18 + 0.02, vA * 0.55 * min( 1.0, uMood.x ) );
+          gl_FragColor = vec4( uFog * 1.12 + 0.012, vA * 0.45 * min( 1.0, uMood.x ) );
         }`,
     }));
     this.spray.frustumCulled = this.spray.visible = false;

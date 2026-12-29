@@ -573,7 +573,12 @@ export class Haunts {
       giant.halts = gone > turns && stood < stands && !going;
       if (giant.halts && giant.pace < 0.3) stood += this.dt;
       giant.look.much = stood > 0.5 && !going ? 1 : 0;
-      if (stood > 1.6 && !said) { said = true; this._sfx('lake_huge', { x: giant.at.x, y: 14, z: giant.at.z }, 1.2, { near: 14, rate: 0.8 }); }
+      if (stood > 1.6 && !said) { // ...and out of his mouth, very low and long, comes a woman crying
+        said = true;
+        const from = { x: giant.at.x, y: 13, z: giant.at.z };
+        this._sfx('lake_huge', from, 1.2, { near: 14, rate: 0.8 });
+        this._sfx('lake_moan', from, 1.5, { near: 20, rate: rand(0.5, 0.56) });
+      }
       for (const { lands, out, at } of giant.step(this.dt, this.eye)) {
         if (lands) {
           this._sfx('giant_step', at, 1.6, { near: 20, rate: rand(0.9, 1.02) });

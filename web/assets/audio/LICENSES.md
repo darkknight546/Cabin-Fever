@@ -17,7 +17,8 @@ and evened out in loudness. Most are short stretches of longer recordings. The l
 into its own beginning. Of the monsters, the Stilt's howls and growls are elk, moose and a bear, slowed down and laid over each
 other, and its breath is a horse's, slowed down; what mutters outside is a man, a little slowed down. The power going down is one big
 switch, and the hum behind it running down. Of the lake's (`lake/`, `under/`, `swim/`, `fishing/`) the bells, some moans, groans, voices and
-chains are slowed down, what is under water has its high notes taken out, and the loons have the hiss taken out from round them.
+chains, the ice of a frozen lake and the giant's steps (people jumping into a pool) are slowed down, what is under water has its
+high notes taken out, and the loons have the hiss taken out from round them.
 Nothing was synthesised or added. Files are renamed; `manifest.json` maps each file to its original.
 
 | Files | Source pack | Author | License |
@@ -139,7 +140,7 @@ Nothing was synthesised or added. Files are renamed; `manifest.json` maps each f
 | `lake/huge_1.ogg`, `lake/huge_2.ogg`, `under/rumble_loop.ogg` | [rumbling_ice](https://freesound.org/people/aerror/sounds/847807/) | aerror | CC0 |
 | `lake/step_1.ogg`, `swim/splash_in_1.ogg` | [5 meters dive.wav](https://freesound.org/people/bruno.auzet/sounds/529794/) | bruno.auzet | CC0 |
 | `lake/step_2.ogg`, `swim/splash_in_2.ogg` | [jump into water splash sound.wav](https://freesound.org/people/NIkhill%20Kumar/sounds/320330/) | NIkhill Kumar | CC0 |
-| `lake/step_3.ogg` | [Big rock into water at Spfd Lake.wav](https://freesound.org/people/williew705/sounds/98451/) | williew705 | CC0 |
+| `lake/step_3.ogg` | [Water Splash](https://freesound.org/people/felix.blume/sounds/434978/) | felix.blume | CC0 |
 | `under/deep_loop.ogg` | [Underwater (Loop) AMB.wav](https://freesound.org/people/DCSFX/sounds/366159/) | DCSFX | CC0 |
 | `under/heart_loop.ogg` | [Heartbeats 61.wav](https://freesound.org/people/patobottos/sounds/369017/) | patobottos | CC0 |
 | `under/moan_1.ogg`, `under/moan_2.ogg`, `under/moan_3.ogg` | [LowWhalesong.wav](https://freesound.org/people/RebekahDay/sounds/171945/) | RebekahDay | CC0 |

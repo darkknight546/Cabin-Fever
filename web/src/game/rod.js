@@ -270,15 +270,15 @@ export class Fishing {
       if (rod.heldBy) this._move(rod, dt); else { p.copy(tip).y -= HANG; rod.speed.set(0, 0, 0); }
       return;
     }
-    if (!was) { p.set(told.x, told.y, told.z); this._sfx('rod_cast', tip, 0.8); }
+    if (!was) { p.set(told.x, told.y, told.z); this._sfx('rod_cast', tip, 1.2); }
     const wet = p.y < WATER + 0.05;
     rod.mode = told.up ? 'up' : told.on ? 'on' : 'out';
     rod.flying = told.flying;
     p.lerp(_v.set(told.x, told.y, told.z), 1 - exp(-13 * dt));
-    if (!wet && p.y < WATER + 0.05 && fromBank(p.x, p.z) > 0) { this._sfx('plop', p, 0.7, { near: 3 }); this.level.lake.ring(p.x, p.z, 1); }
-    if (told.on && was && !was.on) this._sfx('fish_splash', p, 0.8, { near: 3 });
+    if (!wet && p.y < WATER + 0.05 && fromBank(p.x, p.z) > 0) { this._sfx('plop', p, 0.8, { near: 6 }); this.level.lake.ring(p.x, p.z, 1); }
+    if (told.on && was && !was.on) this._sfx('fish_splash', p, 0.8, { near: 5 });
     if (told.up && was && !was.up) { this._sfx('fish_wet', p, 1); this._sfx('fish_splash', p, 0.6, { near: 2.5 }); this._sfx('fish_soul', p, 0.8, { near: 1.5 }); this.level.lake.ring(p.x, p.z, 1); }
-    if (told.strain > STRAIN.creaks && !(was?.strain > STRAIN.creaks)) this._sfx('rod_strain', tip, 0.7);
+    if (told.strain > STRAIN.creaks && !(was?.strain > STRAIN.creaks)) this._sfx('rod_strain', tip, 1);
     rod.strain = told.strain;
     const far = p.distanceTo(tip);
     if (rod.flying) rod.runs = 0.5;
@@ -309,7 +309,7 @@ export class Fishing {
     rod.flying = true;
     rod.dip = 0;
     this._buzz(rod, 0.3, 60);
-    this._sfx('rod_cast', rod.tip, clamp(v.length() / 9, 0.25, 1));
+    this._sfx('rod_cast', rod.tip, clamp(v.length() / 6.5, 0.35, 1.4));
   }
 
   /** The end of the line, on its way: through the air, on the water, over the ground, or hanging there. */
@@ -354,7 +354,7 @@ export class Fishing {
     rod.end.y = WATER;
     const hard = -rod.speed.y;
     rod.speed.multiplyScalar(0.15);
-    this._sfx('plop', rod.end, clamp(0.35 + hard * 0.09, 0.4, 1), { near: 3 });
+    this._sfx('plop', rod.end, clamp(0.4 + hard * 0.1, 0.5, 1.1), { near: 6 });
     this.level.lake.ring(rod.end.x, rod.end.z, 1);
     rod.wait = rand(...WAITS);
     learned('cast');
@@ -427,7 +427,7 @@ export class Fishing {
       rod.runs = 0.7;
       if ((rod.felt = (rod.felt ?? 0) - dt) <= 0) { rod.felt = 0.09; this._buzz(rod, 0.75, 70); }
       if (v > YANK || reeled > 0.004) { this._hooked(rod, deep); return; }
-      if ((rod.bite -= dt) <= 0) { rod.bite = 0; rod.wait = rand(WAITS[0] * 0.8, WAITS[1] * 0.7); this._sfx('plop', p, 0.4, { near: 2.5 }); this.level.lake.ring(p.x, p.z, 0.6); }
+      if ((rod.bite -= dt) <= 0) { rod.bite = 0; rod.wait = rand(WAITS[0] * 0.8, WAITS[1] * 0.7); this._sfx('plop', p, 0.5, { near: 5 }); this.level.lake.ring(p.x, p.z, 0.6); }
       return;
     }
     rod.dip *= exp(-2.5 * dt);
@@ -448,8 +448,8 @@ export class Fishing {
       rod.felt = 0;
       const a = rand(0, 2 * PI);
       rod.drag = new THREE.Vector3(sin(a), 0, cos(a));
-      this._sfx('plop', p, 0.9, { rate: 0.75, near: 3 });
-      this._sfx('fish_splash', p, 0.35, { rate: 0.85, near: 3 });
+      this._sfx('plop', p, 1, { rate: 0.75, near: 6 });
+      this._sfx('fish_splash', p, 0.35, { rate: 0.85, near: 5 });
       this.level.lake.ring(p.x, p.z, 1);
       return;
     }
@@ -518,7 +518,7 @@ export class Fishing {
     const strain = odd ? (reeling ? 0.62 : 0.3) : reeling ? 0.3 + 0.25 * c.power + (0.45 + 0.75 * c.power) * c.pull : 0.12 + 0.28 * c.pull * c.power;
     rod.strain += (strain - rod.strain) * (1 - exp(-STRAIN.rate * dt));
     if ((c.felt -= dt) <= 0) { c.felt = 0.08; const much = odd ? 0.18 : 0.1 + 0.5 * c.pull * c.power + 0.35 * max(0, rod.strain - 0.6); this._buzz(rod, min(1, much * rand(0.7, 1.2)), 55); }
-    if (rod.strain > STRAIN.creaks && (c.creak -= dt) <= 0) { c.creak = rand(0.6, 0.9); this._sfx('rod_strain', rod.tip, 0.4 + 0.6 * smooth(rod.strain, 0.7, 1), { rate: 0.8 + 0.4 * rod.strain }); }
+    if (rod.strain > STRAIN.creaks && (c.creak -= dt) <= 0) { c.creak = rand(0.6, 0.9); this._sfx('rod_strain', rod.tip, 0.6 + 0.8 * smooth(rod.strain, 0.7, 1), { rate: 0.8 + 0.4 * rod.strain }); }
     rod.over = rod.strain > 1 ? rod.over + dt : 0;
     if (rod.over > STRAIN.snaps) { this._snap(rod); return; }
     if (odd) { this._heavy(rod); return; }
@@ -590,7 +590,7 @@ export class Fishing {
       c.next = rand(0.5, 2.2);
       const hard = rand(0.5, 1.4);
       rod.speed.x += rand(-1, 1) * hard; rod.speed.z += rand(-1, 1) * hard; rod.speed.y += 0.6 * hard;
-      this._sfx('fish_flop', rod.end, 0.35 + 0.3 * hard);
+      this._sfx('fish_flop', rod.end, 0.6 + 0.4 * hard);
       this._buzz(rod, 0.35 * hard, 70);
       rod.whip.y -= 0.6 * hard;
       rod.spun = (rod.spun ?? 0) + rand(-1.6, 1.6) * hard;
@@ -729,7 +729,7 @@ export class Fishing {
 
   /** Its reel, and what comes from there: a tick of it... */
   _spool(rod) { return _v.copy(REEL).applyQuaternion(rod.object.quaternion).add(rod.object.position); }
-  _tick(rod, volume, rate = 1) { this._sfx('reel_click', this._spool(rod), volume, { rate: rate * rand(0.92, 1.08) }); }
+  _tick(rod, volume, rate = 1) { this._sfx('reel_click', this._spool(rod), 1.7 * volume, { rate: rate * rand(0.92, 1.08) }); }
   /** ...one for every 11 cm of line that come in, as long as that's slow enough to tell them apart... */
   _ticks(rod, was, now, volume) {
     if (floor(was / 0.11) === floor(now / 0.11)) return false;
@@ -739,8 +739,8 @@ export class Fishing {
   /** ...and the whirr of it when it's quicker than that, or when the line runs off it. */
   _whirr(rod, dt) {
     rod.pace += (rod.winds - rod.pace) * (1 - exp(-9 * dt)); // (nobody turns a crank evenly)
-    this._hum(rod, 'reel_wind', 0.75 * smooth(rod.pace, ...WHIRR), clamp(0.6 + 0.45 * rod.pace, 0.65, 1.35));
-    this._hum(rod, 'reel_run', 0.85 * rod.runs, 0.8 + 0.35 * rod.runs);
+    this._hum(rod, 'reel_wind', 1.15 * smooth(rod.pace, ...WHIRR), clamp(0.6 + 0.45 * rod.pace, 0.65, 1.35));
+    this._hum(rod, 'reel_run', 1.05 * rod.runs, 0.8 + 0.35 * rod.runs);
   }
   _hum(rod, name, loud, rate) {
     if (loud < 0.02) loud = 0;
