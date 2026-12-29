@@ -124,8 +124,8 @@ Nothing was synthesised or added. Files are renamed; `manifest.json` maps each f
 | `lake/creak_2.ogg` | [Creaking Floorboards 13 Long Slow](https://freesound.org/people/qubodup/sounds/802595/) | qubodup | CC0 |
 | `lake/creak_3.ogg`, `lake/creak_4.ogg` | [Wood creaking (wooden chair)](https://freesound.org/people/PicklesSuck/sounds/547570/) | PicklesSuck | CC0 |
 | `lake/creak_5.ogg` | [door wood old slow creaks open close or ship hull list2.flac](https://freesound.org/people/kyles/sounds/455757/) | kyles | CC0 |
-| `lake/row_1.ogg`, `lake/row_2.ogg`, `lake/row_3.ogg` | [rowing boat rear wave.wav](https://freesound.org/people/Fenodyrie/sounds/588308/) | Fenodyrie | CC0 |
-| `lake/drag_1.ogg`, `lake/drag_2.ogg`, `lake/drag_3.ogg`, `under/chain_1.ogg`, `under/chain_2.ogg`, `under/chain_3.ogg` | [Chain Drag Floor.flac](https://freesound.org/people/Hitrison/sounds/191513/) | Hitrison | CC0 |
+| `lake/row_1.ogg`, `lake/row_2.ogg` | [rowing boat rear wave.wav](https://freesound.org/people/Fenodyrie/sounds/588308/) | Fenodyrie | CC0 |
+| `lake/drag_1.ogg`, `lake/drag_2.ogg`, `under/chain_1.ogg`, `under/chain_2.ogg`, `under/chain_3.ogg` | [Chain Drag Floor.flac](https://freesound.org/people/Hitrison/sounds/191513/) | Hitrison | CC0 |
 | `lake/chain_1.ogg`, `lake/chain_2.ogg`, `lake/chain_3.ogg` | [chain](https://freesound.org/people/nettimato/sounds/387240/) | nettimato | CC0 |
 | `lake/whisper_1.ogg`, `lake/whisper_2.ogg`, `lake/whisper_3.ogg` | [Unreal Whispers](https://freesound.org/people/IENBA/sounds/698722/) | IENBA | CC0 |
 | `lake/whisper_4.ogg`, `under/voices_1.ogg` | [Four_Voices_Whispering.wav](https://freesound.org/people/geoneo0/sounds/143902/) | geoneo0 | CC0 |
@@ -133,40 +133,41 @@ Nothing was synthesised or added. Files are renamed; `manifest.json` maps each f
 | `lake/weep_1.ogg` | [Female Ghost Crying](https://freesound.org/people/mvVoiceActing/sounds/238501/) | mvVoiceActing | CC0 |
 | `lake/weep_2.ogg`, `fishing/soul_4.ogg` | [Sobbing+Breathing.mp3](https://freesound.org/people/jmr_online/sounds/196156/) | jmr_online | CC0 |
 | `lake/moan_1.ogg` | [Ghost Woman 1](https://freesound.org/people/ParadiseCheeseburger/sounds/884111/) | ParadiseCheeseburger | CC0 |
-| `lake/moan_2.ogg` | [Ghost Woman 2](https://freesound.org/people/ParadiseCheeseburger/sounds/884112/) | ParadiseCheeseburger | CC0 |
+| `lake/moan_2.ogg`, `fishing/soul_2.ogg` | [Ghost Woman 2](https://freesound.org/people/ParadiseCheeseburger/sounds/884112/) | ParadiseCheeseburger | CC0 |
 | `lake/far_splash_1.ogg` | [Rock Splash](https://freesound.org/people/Fission9/sounds/583348/) | Fission9 | CC0 |
 | `lake/far_splash_2.ogg` | [Big Water Splash](https://freesound.org/people/qubodup/sounds/442773/) | qubodup | CC0 |
-| `lake/huge_1.ogg` | [Deep sea monster.flac](https://freesound.org/people/cylon8472/sounds/341173/) | cylon8472 | CC0 |
-| `lake/huge_2.ogg` | [Sea Creature Roar](https://freesound.org/people/Bikkit99/sounds/837799/) | Bikkit99 | CC0 |
+| `lake/huge_1.ogg`, `lake/huge_2.ogg`, `under/rumble_loop.ogg` | [rumbling_ice](https://freesound.org/people/aerror/sounds/847807/) | aerror | CC0 |
+| `lake/step_1.ogg`, `swim/splash_in_1.ogg` | [5 meters dive.wav](https://freesound.org/people/bruno.auzet/sounds/529794/) | bruno.auzet | CC0 |
+| `lake/step_2.ogg`, `swim/splash_in_2.ogg` | [jump into water splash sound.wav](https://freesound.org/people/NIkhill%20Kumar/sounds/320330/) | NIkhill Kumar | CC0 |
+| `lake/step_3.ogg` | [Big rock into water at Spfd Lake.wav](https://freesound.org/people/williew705/sounds/98451/) | williew705 | CC0 |
 | `under/deep_loop.ogg` | [Underwater (Loop) AMB.wav](https://freesound.org/people/DCSFX/sounds/366159/) | DCSFX | CC0 |
-| `under/rumble_loop.ogg` | [Deep Sea Ambience](https://freesound.org/people/jhumbucker/sounds/193822/) | jhumbucker | CC0 |
 | `under/heart_loop.ogg` | [Heartbeats 61.wav](https://freesound.org/people/patobottos/sounds/369017/) | patobottos | CC0 |
 | `under/moan_1.ogg`, `under/moan_2.ogg`, `under/moan_3.ogg` | [LowWhalesong.wav](https://freesound.org/people/RebekahDay/sounds/171945/) | RebekahDay | CC0 |
-| `under/moan_4.ogg` | [UnderwaterMonsterVoice](https://freesound.org/people/Rickplayer/sounds/531705/) | Rickplayer | CC0 |
-| `under/moan_5.ogg` | [Underwater Creature](https://freesound.org/people/shealcudahy/sounds/370167/) | shealcudahy | CC0 |
+| `under/moan_4.ogg` | [Underwater Creature](https://freesound.org/people/shealcudahy/sounds/370167/) | shealcudahy | CC0 |
 | `under/groan_1.ogg`, `under/groan_2.ogg` | [Whale Sound made out of door creaking](https://freesound.org/people/McDrok_the_RhythmDoc/sounds/673463/) | McDrok_the_RhythmDoc | CC0 |
 | `under/scream_1.ogg`, `under/scream_2.ogg`, `under/scream_3.ogg`, `under/scream_4.ogg` | [Man Drowning Underwater](https://freesound.org/people/simonjeffery13/sounds/752733/) | simonjeffery13 | CC0 |
 | `under/scream_5.ogg` | [43_Grito_Agua.wav](https://freesound.org/people/Atrius1/sounds/470174/) | Atrius1 | CC0 |
 | `under/drown_1.ogg`, `under/drown_2.ogg`, `under/drown_3.ogg` | [Drowning.wav](https://freesound.org/people/sarson/sounds/144201/) | sarson | CC0 |
 | `under/voices_2.ogg` | [Ghostly Whispers](https://freesound.org/people/dimbark1/sounds/316797/) | dimbark1 | CC0 |
 | `under/bubbles_1.ogg`, `under/bubbles_2.ogg`, `under/bubbles_3.ogg` | [SFX_UnderWater](https://freesound.org/people/Perel/sounds/173439/) | Perel | CC0 |
-| `swim/splash_in_1.ogg` | [5 meters dive.wav](https://freesound.org/people/bruno.auzet/sounds/529794/) | bruno.auzet | CC0 |
-| `swim/splash_in_2.ogg` | [jump into water splash sound.wav](https://freesound.org/people/NIkhill%20Kumar/sounds/320330/) | NIkhill Kumar | CC0 |
 | `swim/surface_1.ogg` | [Splash](https://freesound.org/people/swordofkings128/sounds/398032/) | swordofkings128 | CC0 |
 | `swim/surface_2.ogg` | [water splash- small](https://freesound.org/people/morganveilleux/sounds/390005/) | morganveilleux | CC0 |
 | `swim/stroke_1.ogg`, `swim/stroke_2.ogg`, `swim/stroke_3.ogg`, `swim/stroke_4.ogg` | [G54-26-Person Swimming.wav](https://freesound.org/people/craigsmith/sounds/438845/) | craigsmith | CC0 |
 | `swim/wade_1.ogg`, `swim/wade_2.ogg`, `swim/wade_3.ogg` | [Splashing Footsteps Shallow Water](https://freesound.org/people/ChristopherJngs/sounds/861369/) | ChristopherJngs | CC0 |
 | `swim/gasp_1.ogg`, `swim/gasp_2.ogg`, `swim/cough_1.ogg`, `swim/cough_2.ogg`, `fishing/soul_1.ogg` | [Guy retching water and gasping for air.wav](https://freesound.org/people/Tonsofpaperbrokenpen/sounds/157835/) | Tonsofpaperbrokenpen | CC0 |
-| `fishing/click_1.ogg`, `fishing/click_2.ogg`, `fishing/click_3.ogg` | [Spinning reel.wav](https://freesound.org/people/tosha73/sounds/509902/) | tosha73 | CC0 |
-| `fishing/run_loop.ogg` | [reel.wav](https://freesound.org/people/j1987/sounds/95564/) | j1987 | CC0 |
-| `fishing/cast_1.ogg` | [Casting Fishing Rod for Game Fishing SFX](https://freesound.org/people/el_boss/sounds/853287/) | el_boss | CC0 |
-| `fishing/cast_2.ogg` | [Fishing Rod Cast - Swoosh](https://freesound.org/people/mwchristian95/sounds/725426/) | mwchristian95 | CC0 |
-| `fishing/plop_1.ogg`, `fishing/plop_2.ogg`, `fishing/plop_3.ogg`, `fishing/plop_4.ogg` | [water_splash_10shots.wav](https://freesound.org/people/vibe_crc/sounds/50623/) | vibe_crc | CC0 |
-| `fishing/strain_1.ogg`, `fishing/strain_2.ogg` | [Stretch - Medium](https://freesound.org/people/NearTheAtmoshphere/sounds/676987/) | NearTheAtmoshphere | CC0 |
-| `fishing/snap_1.ogg`, `fishing/snap_2.ogg` | [Guitar string snap or breaks - various sounds](https://freesound.org/people/khenshom/sounds/537084/) | khenshom | CC0 |
-| `fishing/flop_1.ogg`, `fishing/flop_2.ogg` | [Fish Flopping.wav](https://freesound.org/people/RatBird/sounds/570208/) | RatBird | CC0 |
-| `fishing/flop_3.ogg` | [Fish flopping over on sand](https://freesound.org/people/adviseme333/sounds/679389/) | adviseme333 | CC0 |
-| `fishing/wet_1.ogg`, `fishing/wet_2.ogg` | [slime - squishing sounds](https://freesound.org/people/rubberduck9999/sounds/680447/) | rubberduck9999 | CC0 |
-| `fishing/wet_3.ogg` | [squishes.wav](https://freesound.org/people/Eneasz/sounds/216882/) | Eneasz | CC0 |
-| `fishing/soul_2.ogg` | [whispers and screams](https://freesound.org/people/Fyodore/sounds/211872/) | Fyodore | CC0 |
+| `fishing/wind_loop.ogg` | [PRO_Fishing Rod Reel](https://freesound.org/people/Sami_Zadoud/sounds/755837/) | Sami_Zadoud | CC0 |
+| `fishing/run_loop.ogg` | [FishingRod Winding.aif](https://freesound.org/people/esperri/sounds/118973/) | esperri | CC0 |
+| `fishing/click_1.ogg` | [Angel Fly Fish Reel Slow Pull_1.wav](https://freesound.org/people/paulprit/sounds/507076/) | paulprit | CC0 |
+| `fishing/click_2.ogg` | [Angel Fly Fish Reel Slow Wind_1.wav](https://freesound.org/people/paulprit/sounds/507078/) | paulprit | CC0 |
+| `fishing/cast_1.ogg`, `fishing/cast_2.ogg` | [Fishing Rod Swish Swoosh.wav](https://freesound.org/people/Mrthenoronha/sounds/371313/) | Mrthenoronha | CC0 |
+| `fishing/plop_1.ogg` | [Fishing Lure-Sinker Hitting water](https://freesound.org/people/JoelMcDaniel/sounds/849752/) | JoelMcDaniel | CC0 |
+| `fishing/plop_2.ogg` | [Pebbles into a pond.wav](https://freesound.org/people/HenKonen/sounds/682165/) | HenKonen | CC0 |
+| `fishing/plop_3.ogg` | [9_stones_lake.aiff](https://freesound.org/people/helupema/sounds/137752/) | helupema | CC0 |
+| `fishing/splash_1.ogg` | [Fish Splashing Release 2.wav](https://freesound.org/people/paulprit/sounds/507093/) | paulprit | CC0 |
+| `fishing/splash_2.ogg` | [Fish Jumping Splash 2.wav](https://freesound.org/people/paulprit/sounds/507091/) | paulprit | CC0 |
+| `fishing/splash_3.ogg` | [Fish Jumping Splash 1.wav](https://freesound.org/people/paulprit/sounds/507092/) | paulprit | CC0 |
+| `fishing/strain_1.ogg`, `fishing/strain_2.ogg` | [BambooCracking.aif](https://freesound.org/people/klakmart/sounds/108263/) | klakmart | CC0 |
+| `fishing/snap_1.ogg` | [Rope - Quick snatch](https://freesound.org/people/Vrymaa/sounds/802697/) | Vrymaa | CC0 |
+| `fishing/flop_1.ogg`, `fishing/flop_2.ogg`, `fishing/flop_3.ogg` | [fish slaps on snow writhing after caught +unhook metal hook nice.wav](https://freesound.org/people/kyles/sounds/450829/) | kyles | CC0 |
+| `fishing/wet_1.ogg`, `fishing/wet_2.ogg` | [FishFlappingTail.wav](https://freesound.org/people/ramattahatta/sounds/649003/) | ramattahatta | CC0 |
 | `fishing/soul_3.ogg` | [Ghost Woman 3](https://freesound.org/people/ParadiseCheeseburger/sounds/884113/) | ParadiseCheeseburger | CC0 |

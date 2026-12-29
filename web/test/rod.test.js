@@ -7,7 +7,7 @@ import { LIVES, WAITS, HANG, whatBites } from '../src/game/rod.js';
 import { KINDS } from '../src/game/fish.js';
 import { DOCK, WATER, onDock, toDock, fromBank, bedAt, hasDock } from '../src/levels/lake-layout.js';
 
-const { abs, hypot, PI } = Math;
+const { abs, floor, hypot, PI } = Math;
 
 test('there is a fishing rod in every second crate, four of them, and you find it when you lift the lid', async () => {
   const { level, player, ...g } = await game({ seed: 8 }), { crates, fishing } = level;
@@ -91,6 +91,55 @@ test('something tries the hook, takes it, and is on if you pull up then and ther
   fish.resting = false;
   g.step(200);
   assert.ok(!fish.caught && !fish.object.visible, 'back where it came from');
+});
+
+test('what you hear of the reel is the reel: it ticks when it is wound slowly, whirrs when it is quick, and runs when something pulls the line off it', async () => {
+  const g = await angler(), { rod, player, heard } = g, hums = new Map(), had = [], count = (name) => heard.filter((n) => n === name).length;
+  g.ctx.sfx.loop = (name, loud, fade, from, { as, rate } = {}) => {
+    if (!name.startsWith('reel')) return;
+    assert.equal(as, `${name} ${rod.index}`);
+    if (loud) { hums.set(name, { loud, rate, off: from.distanceTo(player.right.position) }); had.push(name); } else hums.delete(name);
+  };
+  g.cast();
+  assert.ok(heard.includes('reel_click') && heard.includes('rod_cast') && heard.includes('plop'));
+  assert.ok(had.includes('reel_run') && !had.includes('reel_wind'), 'off it runs');
+  g.step(30);
+  assert.equal(hums.size, 0, 'and then it is quiet');
+  // Round and round with your other hand: slowly it ticks, quickly it whirrs, and quicker and quicker.
+  rod.wait = 1e9;
+  const knob = (a) => V(-0.05, -0.052 + 0.055 * Math.cos(a), -0.115 + 0.055 * Math.sin(a)).applyQuaternion(rod.object.quaternion).add(rod.object.position);
+  let a = 0;
+  const wind = (rounds, seconds) => { heard.length = had.length = 0; g.step(floor(seconds * 72), () => { g.palm('left', knob(a += 2 * PI * rounds * DT)); }); };
+  g.reach('left', knob(0), 20);
+  g.squeeze('left');
+  assert.ok(player.left.fixture?.rod === rod);
+  wind(0.24, 0.5);
+  wind(0.24, 4);
+  assert.ok(count('reel_click') >= 3 && count('reel_click') <= 6 && !had.length, `${count('reel_click')} ticks`);
+  wind(0.9, 1.5);
+  const slow = hums.get('reel_wind');
+  wind(1.8, 1.5);
+  const quick = hums.get('reel_wind');
+  assert.ok(slow.loud > 0.3 && quick.loud > slow.loud && quick.rate > slow.rate + 0.1, `${slow.loud} ${quick.loud}`);
+  assert.ok(quick.off < 0.25 && !had.includes('reel_run'), 'from the reel in your hand');
+  assert.ok(count('reel_click') < 3, 'and it does not tick as well');
+  g.squeeze('left', false);
+  g.reach('left', at(11.6, -0.9, 1.2), 12);
+  g.step(60);
+  assert.equal(hums.size, 0);
+  // Something takes it: the water where the float is, and the line running out as long as nobody holds it back.
+  rod.wait = 0.3;
+  g.bite();
+  g.step(15);
+  g.yank();
+  assert.equal(rod.mode, 'on');
+  assert.ok(count('fish_splash') >= 1);
+  had.length = 0;
+  g.step(200);
+  assert.ok(had.includes('reel_run') && !had.includes('reel_wind'));
+  g.squeeze('right', false);
+  g.step(3);
+  assert.equal(hums.size, 0, 'you have let go of it');
 });
 
 test('all you are told is how it is done, near the water, and each thing only until you have done it', async () => {

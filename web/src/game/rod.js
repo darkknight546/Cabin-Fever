@@ -43,6 +43,7 @@ export const WAITS = [6, 19];// seconds till something does
 const BITES = 1.8;           // ...and how long it has it in its mouth before it lets go again
 const STRAIN = { rate: 1.3, snaps: 0.25, creaks: 0.7 }; // how fast it builds up, how long the line stands too much of it, and from when you hear that
 const HEAVY = { day: 0.09, night: 0.16, rest: 240, deep: 2.6 }; // now and then it isn't a fish: how often, at most once in so many seconds, and how deep it is there
+const WHIRR = [0.15, 0.5];   // metres a second from which on its reel doesn't tick any more but whirrs, and from which on it does nothing else
 const CRANK_REACH = 0.13, CRANK_SLIPS = 0.34;
 const SEEN = [8.5, 15];      // metres off that you begin to lose sight of the red of the float in the mist, and that you have
 const SPOTS = 15;            // points along the line that's drawn
@@ -115,6 +116,10 @@ export class Rod extends Grabbable {
     this.bend = new THREE.Vector2(); // how far its tip is pulled to one side and down, metres
     this.whip = new THREE.Vector2(); // ...and how fast that's changing
     this.turned = 0;         // radians the crank has gone round
+    this.runs = 0;           // how fast the line runs off its reel, 0 to 1
+    this.winds = 0;          // ...or is being wound onto it, metres a second
+    this.pace = 0;           // ...and that without the jerks in it
+    this.hums = {};          // what there is to be heard of that just now: {reel_run: how loud, reel_wind: how loud}
     this.tip = new THREE.Vector3();
     this.trail = [];         // how fast the tip has been going, just now: [{t, v}]
     this.was = null;         // where it was against your body a frame ago
@@ -189,7 +194,6 @@ export class Fishing {
     this.rods = Array.from({ length: RODS }, (_, i) => new Rod(level, i));
     this.time = 0;
     this.said = new Set();   // how to do what, this match (lessons.js)
-    this.running = 0;        // how loud the reel runs
     this.heavy = 40;         // seconds till something else than a fish could be on the hook
   }
 
@@ -210,16 +214,14 @@ export class Fishing {
     this.heavy = max(0, this.heavy - dt);
     const others = this.level.ctx.net?.rodsOut?.() ?? [];
     for (const h of this.level.ctx.player.hands) if (h.fixture?.part === this && !this._in(h.fixture.rod)) this.level.releaseFixture(h); // (the rod has gone from under it)
-    let run = 0;
     for (const rod of this.rods) {
       const hand = this._in(rod);
       if (hand) this._mine(rod, hand === true ? null : hand, dt);
       else this._others(rod, rod.heldBy ? others.find((o) => o.rod === rod.index) : null, dt);
       this._bend(rod, dt);
       this._show(rod);
-      if (hand) run = max(run, rod.runs || 0);
+      this._whirr(rod, dt);
     }
-    if (run !== this.running) this.level.ctx.sfx.loop('reel_run', this.running = run, 0.12);
     if (!this.fetched && this.rods.some((r) => r.heldBy)) { this.fetched = true; fetchFish(); } // somebody's going fishing
   }
 
@@ -233,17 +235,19 @@ export class Fishing {
     const rel = _v.copy(rod.tip).sub(player.rig.position);
     if (rod.was) { rod.trail.push({ t: this.time, v: rel.clone().sub(rod.was).divideScalar(dt) }); while (rod.trail[0].t < this.time - 0.13) rod.trail.shift(); }
     (rod.was ||= new THREE.Vector3()).copy(rel);
-    rod.runs = 0;
+    rod.runs = rod.winds = 0;
     if (rod.snapped > 0) rod.snapped -= dt;
     // Whoever has taken it off the hook has it now.
     if (rod.fish && rod.fish.heldBy !== 'line') { if (player.hands.some((h) => h.held === rod.fish)) learned('unhook'); rod.fish = null; this._windIn(rod); this.level.ctx.sfx.play('fish_wet', rod.end, { volume: 0.7 }); }
 
-    if (rod.mode === 'in' && hand && began && rod.snapped <= 0) { rod.mode = 'armed'; this._buzz(rod, 0.25, 30); this._sfx('reel_click', rod.tip, 0.5); }
+    if (rod.mode === 'in' && hand && began && rod.snapped <= 0) { rod.mode = 'armed'; this._buzz(rod, 0.25, 30); this._tick(rod, 0.6); }
     if (rod.mode === 'armed' && ended) this._cast(rod);
     const turn = this._cranked(rod, dt), reeled = rod.hasLineOut && !rod.flying ? this._reel(rod, turn, squeeze ? held : 0, dt) : 0;
     if (rod.mode === 'out' && !rod.flying) this._wait(rod, reeled, dt);
     if (rod.mode === 'on') this._fight(rod, reeled, dt);
     this._move(rod, dt);
+    if (rod.flying) rod.runs = 0.25 + 0.03 * rod.speed.length();
+    rod.winds = reeled / dt;
     if (rod.mode === 'on' && rod.end.y > WATER + 0.04) this._landed(rod);
     if (rod.mode === 'up') this._dangle(rod, dt);
     rod.squeezed = squeeze;
@@ -258,7 +262,7 @@ export class Fishing {
     const was = rod.told, { end: p, tip } = rod;
     rod.told = told;
     rod.squeezed = false;
-    rod.runs = 0;
+    rod.runs = rod.winds = 0;
     rod._tip(tip);
     if (!told) {
       if (was) { if (was.strain > 0.95) this._sfx('line_snap', tip, 1); this._windIn(rod); }
@@ -272,11 +276,19 @@ export class Fishing {
     rod.flying = told.flying;
     p.lerp(_v.set(told.x, told.y, told.z), 1 - exp(-13 * dt));
     if (!wet && p.y < WATER + 0.05 && fromBank(p.x, p.z) > 0) { this._sfx('plop', p, 0.7, { near: 3 }); this.level.lake.ring(p.x, p.z, 1); }
-    if (told.up && was && !was.up) { this._sfx('fish_wet', p, 1); this._sfx('fish_soul', p, 0.8, { near: 1.5 }); this.level.lake.ring(p.x, p.z, 1); }
+    if (told.on && was && !was.on) this._sfx('fish_splash', p, 0.8, { near: 3 });
+    if (told.up && was && !was.up) { this._sfx('fish_wet', p, 1); this._sfx('fish_splash', p, 0.6, { near: 2.5 }); this._sfx('fish_soul', p, 0.8, { near: 1.5 }); this.level.lake.ring(p.x, p.z, 1); }
     if (told.strain > STRAIN.creaks && !(was?.strain > STRAIN.creaks)) this._sfx('rod_strain', tip, 0.7);
     rod.strain = told.strain;
     const far = p.distanceTo(tip);
-    if (!rod.flying) { if (floor(rod.out / 0.11) > floor(far / 0.11)) this._sfx('reel_click', tip, 0.25); rod.turned += (rod.out - far) / REELS.knob; }
+    if (rod.flying) rod.runs = 0.5;
+    else {
+      const comes = was ? rod.out - far : 0; // (so much nearer than it was: it has been wound in, or the rod has only been moved about a little)
+      rod.turned += comes / REELS.knob;
+      rod.comes = (rod.comes ?? 0) * exp(-6 * dt) + comes / dt * (1 - exp(-6 * dt));
+      if (rod.comes > 0.2) rod.winds = rod.comes; else if (rod.comes < -0.35 && told.on) rod.runs = min(1, -0.6 * rod.comes);
+      if (comes > 0) this._ticks(rod, rod.out, far, 0.3);
+    }
     rod.out = far;
     const fish = this.level.items[told.fish];
     rod.fish = fish?.kind === 'fish' && fish.caught && fish.heldBy === 'remote' ? fish : null;
@@ -362,7 +374,7 @@ export class Fishing {
     rod.out = max(least, min(rod.out, rod.end.distanceTo(rod.tip) + 0.02) - speed * dt);
     const reeled = max(0, was - rod.out);
     if (turn <= 0) rod.turned += reeled / REELS.knob;
-    if (floor(was / 0.11) !== floor(rod.out / 0.11)) { this._sfx('reel_click', rod.tip, 0.28 + 0.3 * rod.strain, { rate: 0.9 + 0.3 * random() }); this._buzz(rod, 0.08 + 0.25 * rod.strain, 12); }
+    if (this._ticks(rod, was, rod.out, 0.35 + 0.3 * rod.strain)) this._buzz(rod, 0.08 + 0.25 * rod.strain, 12);
     if (rod.mode === 'out' && rod.out <= HANG + 0.01) this._windIn(rod);
     return reeled;
   }
@@ -427,7 +439,7 @@ export class Fishing {
       if (rod.tries.length) { // it only tries it
         rod.dip = rand(0.035, 0.06);
         this._buzz(rod, 0.3, 45);
-        this._sfx('reel_click', rod.tip, 0.45, { rate: 1.2 });
+        this._tick(rod, 0.6, 1.15);
         this.level.lake.ring(p.x, p.z, 0.35);
         return;
       }
@@ -437,6 +449,7 @@ export class Fishing {
       const a = rand(0, 2 * PI);
       rod.drag = new THREE.Vector3(sin(a), 0, cos(a));
       this._sfx('plop', p, 0.9, { rate: 0.75, near: 3 });
+      this._sfx('fish_splash', p, 0.35, { rate: 0.85, near: 3 });
       this.level.lake.ring(p.x, p.z, 1);
       return;
     }
@@ -462,7 +475,7 @@ export class Fishing {
     if (odd) this.heavy = HEAVY.rest;
     else { rod.fish = this.level.hookFish(kind, look); if (rod.fish) rod.fish.heldBy = 'line'; else rod.catch.asked = kind * LOOKS + look; }
     this._buzz(rod, 1, 180);
-    this._sfx('plop', rod.end, 1, { rate: 0.6, near: 3 });
+    this._sfx('fish_splash', rod.end, odd ? 0.5 : 1, { rate: odd ? 0.55 : rand(0.85, 1.05), near: 3 });
     this.level.lake.ring(rod.end.x, rod.end.z, 1);
     learned('hook');
     this._teach('reel', 'Turn the crank with your other hand, or hold the trigger. When it pulls, let it run.', 'Hold F to reel it in. When it pulls, let it run.');
@@ -486,7 +499,11 @@ export class Fishing {
     if ((c.next -= dt) <= 0) {
       c.goes = !c.goes && c.tired < 0.92;
       c.next = c.goes ? rand(0.8, 1.9) * (1.1 - 0.5 * c.tired) : rand(1.1, 2.6) * (1 + c.tired);
-      if (c.goes) { const a = atan2(p.x - rod.tip.x, p.z - rod.tip.z) + rand(-1.3, 1.3); c.way.set(sin(a), 0, cos(a)); }
+      if (c.goes) {
+        const a = atan2(p.x - rod.tip.x, p.z - rod.tip.z) + rand(-1.3, 1.3);
+        c.way.set(sin(a), 0, cos(a));
+        if (p.y > WATER - 0.9) this._sfx('fish_splash', p, 0.25 + 0.4 * (1 - c.tired), { rate: rand(0.85, 1.15), near: 3 });
+      }
     }
     c.pull += clamp((c.goes ? (1 - 0.6 * c.tired) : 0) - c.pull, -2.5 * dt, 3.5 * dt);
     c.tired = min(1, c.tired + dt * (reeling ? 1.3 : 0.7) / c.lasts);
@@ -556,7 +573,7 @@ export class Fishing {
     rod.mode = 'up';
     rod.strain = 0.3 + 0.3 * c.power;
     this._sfx('fish_wet', p, 1);
-    this._sfx('plop', p, 0.8, { near: 3 });
+    this._sfx('fish_splash', p, 0.8, { near: 2.5 });
     this._sfx('fish_soul', p, 0.8, { near: 1.5 });
     this.level.lake.ring(p.x, p.z, 1);
     this._buzz(rod, 0.8, 150);
@@ -709,6 +726,29 @@ export class Fishing {
     this.level.forYou(() => player.banner('', renderer?.xr?.isPresenting ? hands : keys, PALE));
   }
   _sfx(name, at, volume = 1, opts = {}) { this.level.ctx.sfx.play(name, at, { volume, ...opts }); }
+
+  /** Its reel, and what comes from there: a tick of it... */
+  _spool(rod) { return _v.copy(REEL).applyQuaternion(rod.object.quaternion).add(rod.object.position); }
+  _tick(rod, volume, rate = 1) { this._sfx('reel_click', this._spool(rod), volume, { rate: rate * rand(0.92, 1.08) }); }
+  /** ...one for every 11 cm of line that come in, as long as that's slow enough to tell them apart... */
+  _ticks(rod, was, now, volume) {
+    if (floor(was / 0.11) === floor(now / 0.11)) return false;
+    if (rod.pace < WHIRR[1]) this._tick(rod, volume * (1 - smooth(rod.pace, ...WHIRR)));
+    return true;
+  }
+  /** ...and the whirr of it when it's quicker than that, or when the line runs off it. */
+  _whirr(rod, dt) {
+    rod.pace += (rod.winds - rod.pace) * (1 - exp(-9 * dt)); // (nobody turns a crank evenly)
+    this._hum(rod, 'reel_wind', 0.75 * smooth(rod.pace, ...WHIRR), clamp(0.6 + 0.45 * rod.pace, 0.65, 1.35));
+    this._hum(rod, 'reel_run', 0.85 * rod.runs, 0.8 + 0.35 * rod.runs);
+  }
+  _hum(rod, name, loud, rate) {
+    if (loud < 0.02) loud = 0;
+    if (!loud && !rod.hums[name]) return;
+    rod.hums[name] = loud;
+    this.level.ctx.sfx.loop(name, loud, 0.12, this._spool(rod), { as: `${name} ${rod.index}`, rate });
+  }
+
   _buzz(rod, strength, ms) { const h = this._in(rod); if (h && h !== true) this.level.ctx.player.buzz(h, strength, ms); }
 
   /** What the others have to know about the rods in your hands: which have a line out, is there something on that and is it up, where its end is, what pull there's on it, and which of level.items it is (-1: that isn't known yet). */

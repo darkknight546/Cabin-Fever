@@ -155,20 +155,21 @@ export const SOUND_FILES = {
   loon: count('lake', 'loon', 4),
   lake_bell: count('lake', 'bell', 2),
   dock_creak: count('lake', 'creak', 5),
-  lake_row: count('lake', 'row', 3),
-  lake_drag: count('lake', 'drag', 3),
+  lake_row: count('lake', 'row', 2),
+  lake_drag: count('lake', 'drag', 2),
   lake_chain: count('lake', 'chain', 3),
   lake_whisper: count('lake', 'whisper', 4),
   lake_hum: count('lake', 'hum', 2),
   lake_weep: count('lake', 'weep', 2),
   lake_moan: count('lake', 'moan', 2),
   lake_splash: count('lake', 'far_splash', 2),
+  giant_step: count('lake', 'step', 3), // ...somebody very big, wading, and what goes through the whole lake when he does
   lake_huge: count('lake', 'huge', 2),
   // ...and what you hear with your head under it (game/swim.js)
   under_deep: many('under', ['deep_loop']),
   under_rumble: many('under', ['rumble_loop']),
   under_heart: many('under', ['heart_loop']),
-  under_moan: count('under', 'moan', 5),
+  under_moan: count('under', 'moan', 4),
   under_groan: count('under', 'groan', 2),
   under_scream: count('under', 'scream', 5),
   under_drown: count('under', 'drown', 3),
@@ -181,15 +182,17 @@ export const SOUND_FILES = {
   wade: count('swim', 'wade', 3),
   gasp: count('swim', 'gasp', 2),
   cough: count('swim', 'cough', 2),
-  // Fishing: the rod, its reel and line, and what comes up on that (game/rod.js, game/fish.js)
-  reel_click: count('fishing', 'click', 3),
+  // Fishing: the rod, its reel (a tick or two of it, being wound, and the line running off it) and what comes up on that (game/rod.js, game/fish.js)
+  reel_click: count('fishing', 'click', 2),
+  reel_wind: many('fishing', ['wind_loop']),
   reel_run: many('fishing', ['run_loop']),
   rod_cast: count('fishing', 'cast', 2),
-  plop: count('fishing', 'plop', 4),
+  plop: count('fishing', 'plop', 3),
   rod_strain: count('fishing', 'strain', 2),
-  line_snap: count('fishing', 'snap', 2),
+  line_snap: count('fishing', 'snap', 1),
+  fish_splash: count('fishing', 'splash', 3),
   fish_flop: count('fishing', 'flop', 3),
-  fish_wet: count('fishing', 'wet', 3),
+  fish_wet: count('fishing', 'wet', 2),
   fish_soul: count('fishing', 'soul', 4),
 };
 
@@ -274,7 +277,7 @@ export class Sfx {
       this.deep = { air, dull, water };
       this._soak(0.01);
       await this.ctx.resume();
-      for (const [name, e] of this.loops) this._startLoop(name, e); // loops asked for before unlocking
+      for (const e of this.loops.values()) this._startLoop(e); // loops asked for before unlocking
       this.load(PRELOAD);
     } catch { this.ctx = null; }
   }
@@ -401,28 +404,42 @@ export class Sfx {
   /**
    * Start (or re-level) a looping sound. With a position ({x,y,z}) it plays from that spot in
    * the world (the campfire crackles from the fire), otherwise everywhere at once. wet: only heard under water.
+   * rate: how fast it goes. as: a name of its own, for when there are several of the same (every fishing rod has its
+   * reel). One like that is over and done with once it has been turned down to nothing.
    */
-  loop(name, volume = 1, fade = 2, position = null, { wet = false } = {}) {
-    const e = this.loops.get(name);
-    if (e) {
-      e.volume = volume;
-      if (e.gain) e.gain.gain.setTargetAtTime(volume, this.ctx.currentTime, fade / 3);
-      if (position && e.panner) this._place(e.panner, position);
+  loop(name, volume = 1, fade = 2, position = null, { wet = false, rate = 1, as = name } = {}) {
+    const e = this.loops.get(as);
+    if (!e) {
+      if (!volume && as !== name) return;
+      const entry = { name, volume, fade, wet, rate, position: position ? { x: position.x, y: position.y, z: position.z } : null };
+      this.loops.set(as, entry);
+      if (this.ctx) this._startLoop(entry);
       return;
     }
-    const entry = { volume, fade, wet, position: position ? { x: position.x, y: position.y, z: position.z } : null };
-    this.loops.set(name, entry);
-    if (this.ctx) this._startLoop(name, entry);
+    if (e.src && rate !== e.rate) e.src.playbackRate.setTargetAtTime(rate, this.ctx.currentTime, 0.04);
+    e.rate = rate;
+    if (position && e.panner) this._place(e.panner, position);
+    this._level(as, e, volume, fade);
   }
 
-  async _startLoop(name, entry) {
-    const file = SOUND_FILES[name]?.[0];
+  _level(as, e, volume, fade) {
+    e.volume = volume;
+    if (e.gain) e.gain.gain.setTargetAtTime(volume, this.ctx.currentTime, fade / 3);
+    if (volume || as === e.name) return;
+    this.loops.delete(as);
+    e.over = true;
+    e.src?.stop(this.ctx.currentTime + fade * 2);
+  }
+
+  async _startLoop(entry) {
+    const file = SOUND_FILES[entry.name]?.[0];
     if (!file || entry.starting) return;
     entry.starting = true;
     const buf = await this._buffer(file);
-    if (!buf) return;
+    if (!buf || entry.over) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf; src.loop = true;
+    src.playbackRate.value = entry.rate;
     const gain = this.ctx.createGain();
     gain.gain.value = 0;
     gain.gain.setTargetAtTime(entry.volume, this.ctx.currentTime, entry.fade / 3);
@@ -436,10 +453,6 @@ export class Sfx {
 
   /** Fade every loop not named here to silence. */
   only(names, fade = 2) {
-    for (const [name, e] of this.loops) {
-      if (names.includes(name)) continue;
-      e.volume = 0;
-      if (e.gain) e.gain.gain.setTargetAtTime(0, this.ctx.currentTime, fade / 3);
-    }
+    for (const [as, e] of this.loops) if (!names.includes(e.name)) this._level(as, e, 0, fade);
   }
 }
