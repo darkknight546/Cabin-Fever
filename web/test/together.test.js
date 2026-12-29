@@ -1,5 +1,5 @@
-// The lake with two of you: two whole games of the same night, each with a headset of its own, and a network between
-// them that's only in here. What one does with their hands is there on the other's game.
+// The lake with two of you, and what lives in the attic: two whole games of the same night, each with a headset of its
+// own, and a network between them that's only in here. What one does with their hands is there on the other's game.
 import test from 'node:test';
 import assert from 'node:assert/strict'; // (never assert.equal on things out of the game: it would write all of it out)
 import { game, V, DT } from './whole.js';
@@ -11,6 +11,8 @@ import { RemotePlayers } from '../src/net/remote-players.js';
 import { LAKE_SOUNDS } from '../src/sfx.js';
 import { STOCK } from '../src/game/fish.js';
 import { DOCK, WATER } from '../src/levels/lake-layout.js';
+import { FLOOR } from '../src/levels/cabin-build.js';
+import { AT, TOP } from '../src/levels/pulley.js';
 
 /** Everything sent arrives, that many frames of the game later. */
 class Post extends LoopbackHub {
@@ -204,6 +206,48 @@ test('everyone hears you go in, and come up; and drowned at night you are dead o
   assert.ok(!host.level.swim.others.has(guestId));
   const about = (g) => g.told.filter((s) => !/^There are planks/.test(s)).join(' | ');
   assert.ok(!about(host) && /^Pull the water back.*Until sunrise you can go about and look on/.test(about(guest)), `${about(host)} / ${about(guest)}`);
+});
+
+test('on the first day already they are fed by the two of you: one lays the fish on the stone, either pulls, and it is gone in both games', async () => {
+  const { host, guest } = await two(), { fish, items, pulley, spiders } = host.level, theirs = guest.level, rope = (y) => V(AT.x + 0.86, y, AT.z + 0.013);
+  for (const [kind, puller, other] of [[3, guest, host], [11, host, guest]]) {
+    spiders.fed = false;
+    host.step(10);
+    assert.ok(host.director.clock.night === 1 && spiders.hungry && theirs.spiders.hungry, 'hungry, for both of you');
+    // The guest picks one up beside the stone, and lets go of it over the tray.
+    guest.stand(V(-0.75, FLOOR + 0.62, 0.35), -1.1);
+    const one = fish.land(kind, 3), same = theirs.items[items.indexOf(one)];
+    one.object.position.set(-0.95, FLOOR + 0.3, 0.05);
+    one.resting = false;
+    host.step(110);
+    guest.reach('right', same.object.position.clone(), 24);
+    guest.squeeze('right');
+    assert.ok(guest.player.right.held === same);
+    guest.step(20);
+    const over = V(AT.x, AT.y + TOP + 0.2, AT.z);
+    guest.step(50, () => { guest.palm('right', guest.player.right.position.clone().addScaledVector(over.clone().sub(same.object.position), 0.2)); });
+    await guest.putDown('right');
+    guest.step(20);
+    assert.ok(pulley.load === one && theirs.pulley.load === same, 'there it lies, in both games');
+    // Hand over hand, up it goes.
+    guest.stand(V(-2.5, FLOOR + 0.62, 2.6), 0);
+    puller.stand(V(1.3, FLOOR + 0.62, 0.42), 0.75);
+    const gone = () => pulley.taken !== null;
+    for (let i = 0; i < 6 && !gone(); i++) {
+      const hand = i % 2 ? 'left' : 'right';
+      puller.reach(hand, rope(1.35), 16);
+      puller.squeeze(hand);
+      puller.step(36, (j) => { puller.palm(hand, rope(1.35 - 0.95 * j / 36)); return gone(); });
+      puller.squeeze(hand, false);
+    }
+    assert.ok(gone(), `it only got to ${pulley.open.toFixed(2)}`);
+    host.step(20);
+    assert.ok(theirs.pulley.taken !== null && !host.player.hands.concat(guest.player.hands).some((h) => h.fixture), 'torn out of the hands');
+    host.step(72 * 8, () => pulley.taken === null && theirs.pulley.taken === null);
+    assert.ok(!one.caught && !same.caught && !same.object.visible && pulley.open === 0 && theirs.pulley.open === 0, 'the tray is back, and nothing on it');
+    assert.ok(spiders.fed && theirs.spiders.fed);
+    other.stand(V(-2.5, FLOOR + 0.62, 2.6), 0);
+  }
 });
 
 test('what there is to hear at the lake every headset works out for itself', () => {

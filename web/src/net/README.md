@@ -18,7 +18,7 @@ the microphone and connections to other players.
 - **Each player** sends 20 times a second (`codec.js`): their head and hands, what they hold, the
   doors they push shut and how hard, how loud they are and how they sound, what is left in their
   flashlight, how far they have the generator's lever or one of the cabin's workings (the stove's door, the
-  freezer's lid, the trapdoor, the pulley's rope), and where the line of their fishing rod ends. They ask the host to
+  freezer's lid, the pulley's rope, the trapdoor), and where the line of their fishing rod ends. They ask the host to
   change the world: grab, release, nail, draw a nail, hit a monster, start the generator, swing a
   door, work a bolt, send the current through a lock, call for their own hammer or flashlight, set
   off the big flashlight, open a crate, land a fish, start a night, skip a phase. Your own hands act at once on
@@ -72,7 +72,7 @@ the microphone and connections to other players.
 - `ctx.net.doorShove(id)`: how hard the other players push that door shut, together.
   `ctx.net.leverPull()`: how far one of them has the generator's lever down. `ctx.net.torchOf(id)`: what is
   left in their flashlight. `ctx.net.rodsOut()`: the lines that other players have out (`Fishing.mine` in `game/rod.js`).
-- `level.workings` lists what else there is to move by hand (the stove's door, the freezer's lid, the trapdoor, the pulley). Each has
+- `level.workings` lists what else there is to move by hand (the stove's door, the freezer's lid, the pulley, the trapdoor). Each has
   `open`, how far it is; `mine`, the same while you are moving it yourself and null when you aren't; and
   `settle(open)`, for what the host's game says, which it heeds only once nobody has touched it for a while.
   `ctx.net.working(i)` is how far another player has the i-th of them just now (null: nobody has it).

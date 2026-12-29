@@ -22,11 +22,8 @@ export const reached = (phaseId, from) => ORDER.indexOf(phaseId) >= ORDER.indexO
 /** Is it dark: anything could be out there? */
 export const isNight = (phaseId) => reached(phaseId, 'nightfall') && phaseId !== 'sunrise';
 
-/** The long game, not the one with nights half as long? */
-export const isLong = (lengthScale) => lengthScale > 0.75;
-
-/** How many nights a run of that length has. */
-export const nightsIn = (lengthScale = 1) => (isLong(lengthScale) ? 7 : 5);
+/** How many nights a run of that length has: the long game, or the one with nights half as long. */
+export const nightsIn = (lengthScale = 1) => (lengthScale > 0.75 ? 7 : 5);
 
 // Each night of a run is harder than the last. visit: the gap between creature visits (x); attack: the
 // extra chance that a visit is a real attack; strike: the time between strikes (x); pairs: the phase from
@@ -124,7 +121,6 @@ export class RoundClock {
   /** 0..1 through the current phase. */
   get progress() { return this.duration > 0 ? Math.min(1, this.timeInPhase / this.duration) : 1; }
   is(id) { return this.phase.id === id; }
-  get long() { return isLong(this.lengthScale); }
   /** How many nights this run has. */
   get nights() { return nightsIn(this.lengthScale); }
   /** The last night of the run (surviving it wins the run). */

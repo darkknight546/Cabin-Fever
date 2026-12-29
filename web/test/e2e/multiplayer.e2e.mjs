@@ -599,12 +599,11 @@ try {
   // ---------- the attic ----------
   await Promise.all([birch, cedar].map((page) => page.waitForFunction(() => window.__ctx.level.pulley.parts, null, { timeout: 30000 })));
   await Promise.all([birch, cedar].map((page) => get(page, async () => { const { spiders } = window.__ctx.level; await spiders.dolls?.loaded; for (let i = 0; i < 20 && !spiders.ready; i++) spiders.prepare(1e9); }))); // (all their ways through the house, straight away)
-  // Day 3 of the long game: Birch lays a fish on the tray, and Cedar pulls it up.
-  await get(cedar, () => { window.__ctx.level.director.clock.lengthScale = 1; });
+  // Day 1 of the short game: Birch lays a fish on the tray, and Cedar pulls it up.
+  await get(birch, () => { const { clock } = window.__ctx.level.director; clock.night = 1; clock.skipTo('day'); });
+  await Promise.all([birch, cedar].map((page) => waitFor(page, () => { const { spiders, director: { clock } } = window.__ctx.level; return clock.lengthScale === 0.5 && clock.night === 1 && clock.is('day') && spiders.hungry; }, null, page === birch ? 'On the very first day of the short game they are hungry' : 'On Cedar\'s game too')));
   await get(birch, () => {
-    const L = window.__ctx.level, { clock } = L.director, fish = L.fish.land(0, 3);
-    clock.lengthScale = 1; clock.night = 3;
-    clock.skipTo('day');
+    const L = window.__ctx.level, fish = L.fish.land(0, 3);
     fish.object.position.set(0, 0.75, -0.05);
     L.fish.putDown(fish);
   });
@@ -616,7 +615,7 @@ try {
   await Promise.all([[birch, 'Up there it is taken, and they have been fed'], [cedar, 'For Cedar as well']].map(([page, what]) => waitFor(page, () => window.__ctx.level.spiders.fed && !window.__ctx.level.fish.all.some((f) => f.caught), null, what, 30000)));
   await waitFor(cedar, () => window.__ctx.level.pulley.taken === null && window.__ctx.level.pulley.open === 0, null, 'The tray comes back, with nothing on it', 40000);
   // The next night nobody has fed them. Birch is outside, Cedar isn't.
-  await get(birch, () => { const L = window.__ctx.level, { clock } = L.director; clock.night = 4; L.spiders.fed = false; clock.skipTo('nightfall'); clock.timeInPhase = clock.duration - 6; window.__go(L.pulley.middle.clone().set(1.2, 0, 7.6)); });
+  await get(birch, () => { const L = window.__ctx.level, { clock } = L.director; clock.night = 2; L.spiders.fed = false; clock.skipTo('nightfall'); clock.timeInPhase = clock.duration - 6; window.__go(L.pulley.middle.clone().set(1.2, 0, 7.6)); });
   await get(cedar, () => window.__go(window.__ctx.level.pulley.middle.clone().set(0.9, 0, 1.3)));
   await waitFor(cedar, () => { const { spiders } = window.__ctx.level; return spiders.stage === 'restless' && spiders.bigs.filter((b) => b.awake).length > 5; }, null, 'Just before midnight they wake up over their heads, in both games');
   await waitFor(cedar, () => window.__ctx.level.spiders.holds, null, 'Midnight: the cabin is theirs');

@@ -166,7 +166,8 @@ export class Fish extends Grabbable {
  *                hands. On a keyboard it hangs in front of your face, so standing near is near enough).
  *   keeps        true: a fish in here is still there in the morning
  * and fish.place says where one is until somebody picks it up again. The host may move one that's in a place
- * about as it likes: everyone sees it go.
+ * about as it likes: everyone sees it go. It may also put one there that nobody has let go of just now
+ * (levels/pulley.js: one that falls onto the tray).
  */
 export class FishStock {
   constructor(level) {

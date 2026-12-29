@@ -167,7 +167,7 @@ export class CabinLevel extends Level {
     this.generator = new Generator(this, b);
     this.stove = new Stove(this, new THREE.Vector3(STOVE.x, FLOOR + 0.05, STOVE.z), new THREE.Vector3(CHIMNEY.x + 0.04, CHIMNEY.top, CHIMNEY.z));
     // What there is to move by hand besides the doors, for the others to see it move (net/README.md): add new ones at the end.
-    this.workings = [this.stove, this.freezer, this.attic.hatch, this.pulley];
+    this.workings = [this.stove, this.freezer, this.pulley, this.attic.hatch]; // (the trapdoor after what's on the rope: that pushes it open)
     this.lake = new Lake(this, b);
     this.unseen = new Unseen(this.group, [IN_X, IN_Z], this.lake.group);
     b.build(this.group, mats);

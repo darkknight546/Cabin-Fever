@@ -17,8 +17,8 @@
 //    generator is down has it after them, furious, until they're out of the woods.
 //  - Late at night there are voices round the cabin, out in the dark, and they sound like your friends. It's
 //    never one of them.
-//  - In the long game something in the attic wants feeding from day 3 on (spiders.js). On a night that
-//    it hasn't been, the cabin is no place to be from midnight on, for anyone. Then everybody is
+//  - Something in the attic wants feeding every day, from the very first one on (spiders.js). On a night
+//    that it hasn't been, the cabin is no place to be from midnight on, for anyone. Then everybody is
 //    outside, and so the others leave the cabin alone and go for them round the yard and up on the roof,
 //    without having been in, but not all at once.
 //  - Nobody is told what's going on: that you hear and see. All there is to read is how something is done, when
@@ -162,10 +162,16 @@ export class Director {
     if (c.state === 'won') return [`Night ${c.night}`, c.lastNight ? `You survived all ${c.nights}` : 'Sunrise', ''];
     if (c.state === 'lost') return [`Night ${c.night}`, c.lostReason, ''];
     const s = Math.ceil(c.timeLeft), mm = Math.floor(s / 60), ss = String(s % 60).padStart(2, '0');
-    const hint = this.out.has(this.ctx.player.id) ? 'Until sunrise you can go about and look on. Only others who are dead can hear you.'
-      : this.level.spiders.hint
-      ?? (this.powerOn ? c.phase.hint : 'Shake your flashlight and follow the wire from behind the cabin to the generator. Pull its lever all the way down, and do not run out there.');
-    return [c.is('day') ? `Day ${c.night}` : `Night ${c.night} · ${c.phase.name}`, `${mm}:${ss}`, hint];
+    return [c.is('day') ? `Day ${c.night}` : `Night ${c.night} · ${c.phase.name}`, `${mm}:${ss}`, this._todo()];
+  }
+
+  /** What to do about now. */
+  _todo() {
+    const { spiders } = this.level;
+    if (this.out.has(this.ctx.player.id)) return 'Until sunrise you can go about and look on. Only others who are dead can hear you.';
+    if (spiders.holds) return spiders.hint;
+    const first = this.powerOn ? this.clock.phase.hint : 'Shake your flashlight and follow the wire from behind the cabin to the generator. Pull its lever all the way down, and do not run out there.';
+    return [first, spiders.hint].filter(Boolean).join(' ');
   }
 
   // ---------- the power ----------
